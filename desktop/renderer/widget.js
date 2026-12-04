@@ -41,8 +41,11 @@ function render(view) {
     const t = view.theme;
     widget.className = view.small ? 'small' : '';
     widget.style.backgroundColor = t.bg;
+    widget.style.setProperty('--accent', t.accent);
     widget.style.borderColor = view.border;
-    widget.style.opacity = view.ghost ? (view.hover ? 0 : GHOST_OPACITY) : 1;
+    // Click through mode only fades the widget when asked to; otherwise the
+    // border alone shows it is locked.
+    widget.style.opacity = view.fade ? (view.hover ? 0 : GHOST_OPACITY) : 1;
     widget.replaceChildren();
 
     if (view.small) {
@@ -51,6 +54,8 @@ function render(view) {
             const item = el('div', 'mini-item');
             item.dataset.row = row.key;
             item.append(icon(row.icon, row.look.icon));
+            if (row.open)
+                item.classList.add('open');
             if (row.running > 0)
                 item.append(chip(view, row.running));
             if (row.miniCount)
@@ -64,7 +69,9 @@ function render(view) {
             const line = el('div', 'row');
             line.dataset.row = row.key;
             line.append(icon(row.icon, row.look.icon));
-            const name = el('span', 'name', {color: row.look.name, textDecoration: row.look.strike ? 'line-through' : ''});
+            // The open list's row is underlined, so it is clear what the list belongs to.
+            const name = el('span', 'name', {color: row.look.name, textDecoration: row.look.strike ? 'line-through' : (row.open ? 'underline' : ''),
+                textDecorationColor: view.theme.accent, textUnderlineOffset: '3px'});
             name.textContent = row.name;
             line.append(name);
             if (row.running > 0)
@@ -77,6 +84,9 @@ function render(view) {
 
     if (view.list) {
         const list = el('div', 'dropdown');
+        const head = el('div', 'heading', {color: t.accent, textDecorationColor: t.accent});
+        head.textContent = view.list.title;
+        list.append(head);
         for (const group of view.list.groups) {
             if (group.title) {
                 const title = el('div', 'group', {color: t.faint});

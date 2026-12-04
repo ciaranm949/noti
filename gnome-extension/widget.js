@@ -190,6 +190,7 @@ export default class NotiWidget {
     constructor(extension) {
         this.dir = extension.dir;
         this.uuid = extension.uuid;
+        this._extension = extension;
     }
 
     enable() {
@@ -267,6 +268,12 @@ export default class NotiWidget {
                 this._refresh();
             },
             'changed::hidden-rows', () => this._refresh(),
+            'changed::hide-empty-rows', () => this._refresh(),
+            'changed::monitor', () => this._reposition(),
+            'changed::opacity', () => this._refresh(),
+            'changed::border-color', () => this._refresh(),
+            'changed::locked-border-color', () => this._refresh(),
+            'changed::fade-on-hover', () => this._applyMode(),
             this);
 
         // Shortcuts are off while a menu is open, so the tray menu can
@@ -618,15 +625,20 @@ export default class NotiWidget {
     }
 
     _rebuildDropdown() {
-        const theme = this._settings.get_string('theme');
+        const theme = JSON.stringify([this._settings.get_string('theme'), this._look()]);
         const groups = this._listFor(this._openList) ?? [];
         const signature = JSON.stringify([this._openList, theme, groups.map(g =>
             [g.title, g.items.map(i => [i.id, i.text, i.note, i.status, i.icon])])]);
         if (signature === this._dropdownSignature)
             return;
         this._dropdownSignature = signature;
-        const t = paletteFor(theme);
+        const t = this._palette();
         this._clearDropdown();
+        // The list's heading names the app it belongs to, underlined to match its row.
+        this._dropdown.add_child(new St.Label({
+            style_class: 'noti-heading', text: SOURCES[this._openList].name,
+            style: `color: ${t.accent}; text-decoration: underline;`,
+        }));
         let shown = 0;
         let hidden = 0;
         for (const group of groups) {
@@ -718,10 +730,31 @@ export default class NotiWidget {
         }
     }
 
+    // The monitor the widget lives on: the chosen one, or the primary monitor.
+    _monitor() {
+        const index = this._settings.get_int('monitor');
+        return Main.layoutManager.monitors[index] ?? Main.layoutManager.primaryMonitor;
+    }
+
+    // The monitor nearest a point, so a drag can cross onto another monitor.
+    _monitorNear(x, y) {
+        let best = null;
+        let bestDistance = Infinity;
+        for (const m of Main.layoutManager.monitors) {
+            const dx = Math.max(m.x - x, 0, x - (m.x + m.width));
+            const dy = Math.max(m.y - y, 0, y - (m.y + m.height));
+            if (Math.hypot(dx, dy) < bestDistance) {
+                best = m;
+                bestDistance = Math.hypot(dx, dy);
+            }
+        }
+        return best ?? Main.layoutManager.primaryMonitor;
+    }
+
     _reposition() {
         if (!this._actor)
             return;
-        const monitor = Main.layoutManager.primaryMonitor;
+        const monitor = this._monitor();
         if (!monitor)
             return;
         const savedX = this._settings.get_int('x');
@@ -761,8 +794,11 @@ export default class NotiWidget {
         this._paint();
         this._actor.remove_all_transitions();
         this._hovered = false;
-        this._actor.opacity = ghost ? GHOST_OPACITY : 255;
-        if (ghost && !hidden)
+        // A click through widget stays solid, with only its border showing it
+        // is locked, unless fading is switched on.
+        const fade = ghost && this._settings.get_boolean('fade-on-hover');
+        this._actor.opacity = fade ? GHOST_OPACITY : 255;
+        if (fade && !hidden)
             this._startHoverWatch();
         else
             this._stopHoverWatch();
@@ -839,8 +875,8 @@ export default class NotiWidget {
     }
 
     _moveTo(x, y) {
-        const monitor = Main.layoutManager.primaryMonitor;
         const [w, h] = this._actor.get_size();
+        const monitor = this._monitorNear(x + w / 2, y + h / 2);
         this._actor.set_position(
             Math.round(Math.min(Math.max(x, monitor.x), monitor.x + monitor.width - w)),
             Math.round(Math.min(Math.max(y, monitor.y), monitor.y + monitor.height - h)));
@@ -848,9 +884,10 @@ export default class NotiWidget {
 
     // Snap to a corner when dropped near one, otherwise remember the spot.
     _finishDrag() {
-        const monitor = Main.layoutManager.primaryMonitor;
         const [x, y] = this._actor.get_position();
         const [w, h] = this._actor.get_size();
+        const monitor = this._monitorNear(x + w / 2, y + h / 2);
+        this._settings.set_int('monitor', Main.layoutManager.monitors.indexOf(monitor));
         const left = x - monitor.x;
         const right = monitor.x + monitor.width - (x + w);
         const top = y - monitor.y;
@@ -887,6 +924,12 @@ export default class NotiWidget {
             return;
         this._pending[key].clear();
         this._refresh();
+        // An open tab is brought forward; a new one only opens when there is none.
+        if (this._webMode() === 'live' && this._web[key].open) {
+            this._tellChrome({focusApp: key});
+            this._raiseTeams(key);
+            return;
+        }
         Gio.AppInfo.launch_default_for_uri(SOURCES[key].uri, global.create_app_launch_context(0, -1));
     }
 
@@ -929,10 +972,11 @@ export default class NotiWidget {
         this._raiseTeams();
     }
 
-    _raiseTeams() {
+    // Raises the Chrome window showing the Teams or Outlook tab.
+    _raiseTeams(key = 'teams') {
         const raise = () => {
             const win = global.get_window_actors().map(a => a.meta_window).find(w =>
-                /chrome|chromium/i.test(w.get_wm_class() ?? '') && /teams/i.test(w.get_title() ?? ''));
+                /chrome|chromium/i.test(w.get_wm_class() ?? '') && SOURCES[key].match.test(w.get_title() ?? ''));
             if (win)
                 Main.activateWindow(win);
             return GLib.SOURCE_REMOVE;
@@ -1011,6 +1055,7 @@ export default class NotiWidget {
         if (!this._actor)
             return;
         const hiddenRows = this._settings.get_strv('hidden-rows');
+        const hideEmpty = this._settings.get_strv('hide-empty-rows');
         const small = this._settings.get_string('size') === 'small';
         let total = 0;
         const call = this._currentCall();
@@ -1019,14 +1064,15 @@ export default class NotiWidget {
         this._visibleRows = new Set();
         for (const key of Object.keys(SOURCES)) {
             const state = this._rowState(key, call);
-            const visible = state.available && !hiddenRows.includes(key);
+            const visible = state.available && !hiddenRows.includes(key) &&
+                !(hideEmpty.includes(key) && rowIsEmpty(state));
             const n = state.count;
             this._counts[key] = n;
             if (visible && !state.closed)
                 total += n;
             if (visible)
                 this._visibleRows.add(key);
-            this._state[key] = {kind: state.kind};
+            this._state[key] = {kind: state.kind, open: this._openList === key};
 
             const {row, name, count, chip} = this._rows[key];
             const mini = this._minis[key];
@@ -1094,12 +1140,26 @@ export default class NotiWidget {
         this._rows.teams.name.clutter_text.ellipsize = 3;
     }
 
+    // The settings that change how the widget looks, for paletteFor.
+    _look() {
+        const opacity = this._settings.get_double('opacity');
+        return {
+            opacity: opacity >= 0 ? opacity : null,
+            border: this._settings.get_string('border-color'),
+            lockedBorder: this._settings.get_string('locked-border-color'),
+        };
+    }
+
+    _palette() {
+        return paletteFor(this._settings.get_string('theme'), this._look());
+    }
+
     // Colours are set inline from the theme, so the stylesheet only has layout.
     _paint() {
-        const t = paletteFor(this._settings.get_string('theme'));
+        const t = this._palette();
         const ghost = this._settings.get_boolean('ghost');
         // The border doubles as the click through indicator.
-        let border = ghost ? t.ghost : t.border;
+        let border = ghost ? t.lockedBorder : t.border;
         if (this._alerting)
             border = t.accent;
         if (this._ringing && this._ringPhase)
@@ -1120,10 +1180,12 @@ export default class NotiWidget {
             const badge = `color: ${look.badgeText}; background-color: ${look.badge};`;
             const {icon, name, count, chip} = this._rows[key];
             icon.style = `color: ${look.icon};`;
-            name.style = `color: ${look.name};${look.strike ? ' text-decoration: line-through;' : ''}`;
+            const decoration = look.strike ? 'line-through' : (this._state[key].open ? 'underline' : '');
+            name.style = `color: ${look.name};${decoration ? ` text-decoration: ${decoration};` : ''}`;
             count.style = badge;
             this._minis[key].icon.style = `color: ${look.icon};`;
             this._minis[key].count.style = badge;
+            this._minis[key].box.style = this._state[key].open ? `border-bottom: 2px solid ${t.accent};` : '';
             for (const c of [chip, this._minis[key].chip]) {
                 if (!c)
                     continue;
@@ -1183,6 +1245,14 @@ export default class NotiWidget {
             radios.push({item, setting, id});
         };
 
+        const settingsItem = new PopupMenu.PopupMenuItem('Settings…');
+        settingsItem.activate = () => {
+            this._openSettings();
+            menu.close();
+        };
+        menu.addMenuItem(settingsItem);
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
         addSwitch(menu, 'Show widget', 'show', state => this._settings.set_boolean('hidden', !state));
         addSwitch(menu, 'Click through', 'ghost', state => this._settings.set_boolean('ghost', state));
         addSwitch(menu, 'Show for incoming calls', 'calls', state => this._settings.set_boolean('show-for-calls', state));
@@ -1209,6 +1279,23 @@ export default class NotiWidget {
             });
         }
         menu.addMenuItem(rows);
+
+        const empty = new PopupMenu.PopupSubMenuMenuItem('Hide rows when empty');
+        for (const [key, source] of Object.entries(SOURCES)) {
+            addSwitch(empty.menu, source.name, `empty-${key}`, state => {
+                const hidden = new Set(this._settings.get_strv('hide-empty-rows'));
+                if (state)
+                    hidden.add(key);
+                else
+                    hidden.delete(key);
+                this._settings.set_strv('hide-empty-rows', [...hidden]);
+            });
+        }
+        menu.addMenuItem(empty);
+
+        // The monitors can change, so this submenu is filled when the menu opens.
+        this._displayMenu = new PopupMenu.PopupSubMenuMenuItem('Display');
+        menu.addMenuItem(this._displayMenu);
 
         const corners = new PopupMenu.PopupSubMenuMenuItem('Move to corner');
         CORNER_NAMES.forEach((name, corner) => {
@@ -1252,9 +1339,9 @@ export default class NotiWidget {
             integrations.menu.addMenuItem(item);
             return {key, item, status};
         });
-        const editSettings = new PopupMenu.PopupMenuItem('Edit settings file…');
+        const editSettings = new PopupMenu.PopupMenuItem('Set up integrations…');
         editSettings.activate = () => {
-            this._editConfig();
+            this._openSettings('integrations');
             menu.close();
         };
         integrations.menu.addMenuItem(editSettings);
@@ -1286,8 +1373,11 @@ export default class NotiWidget {
             switches.show.setToggleState(!this._settings.get_boolean('hidden'));
             switches.ghost.setToggleState(this._settings.get_boolean('ghost'));
             switches.calls.setToggleState(this._settings.get_boolean('show-for-calls'));
-            for (const key of Object.keys(SOURCES))
+            const emptyRows = this._settings.get_strv('hide-empty-rows');
+            for (const key of Object.keys(SOURCES)) {
                 switches[`row-${key}`].setToggleState(!hiddenRows.includes(key));
+                switches[`empty-${key}`].setToggleState(emptyRows.includes(key));
+            }
             for (const {item, setting, id} of radios) {
                 item.setOrnament(this._settings.get_string(setting) === id
                     ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NONE);
@@ -1323,7 +1413,7 @@ export default class NotiWidget {
                 current: ' · up to date',
                 available: ` · ${update.latest} available`,
                 installing: ` · installing ${update.latest}…`,
-                'no-gh': ' · update checks need the GitHub CLI',
+                'no-token': ' · add a GitHub token to check for updates',
                 error: ' · update check failed',
             };
             this._versionItem.label.text = `Version ${version}${notes[update.state]}`;
@@ -1334,6 +1424,7 @@ export default class NotiWidget {
 
         menu.connect('open-state-changed', (_m, open) => {
             if (open) {
+                this._buildDisplayMenu();
                 this._checkChromePolicy();
                 this._checkHooks();
                 this._syncMenu();
@@ -1342,6 +1433,26 @@ export default class NotiWidget {
             }
         });
         Main.panel.addToStatusArea(this.uuid, this._indicator);
+    }
+
+    _buildDisplayMenu() {
+        const menu = this._displayMenu.menu;
+        menu.removeAll();
+        const chosen = this._settings.get_int('monitor');
+        const monitors = Main.layoutManager.monitors;
+        const add = (label, index) => {
+            const item = new PopupMenu.PopupMenuItem(label);
+            const active = chosen === index || (index === -1 && !monitors[chosen]);
+            item.setOrnament(active ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NONE);
+            item.activate = () => {
+                this._settings.set_int('x', -1);
+                this._settings.set_int('y', -1);
+                this._settings.set_int('monitor', index);
+            };
+            menu.addMenuItem(item);
+        };
+        add('Main display', -1);
+        monitors.forEach((m, i) => add(`Display ${i + 1} (${m.width}×${m.height})${i === Main.layoutManager.primaryIndex ? ' · main' : ''}`, i));
     }
 
     // Waits for the next key press in the open tray menu and saves it as the
@@ -1449,19 +1560,15 @@ export default class NotiWidget {
         }
     }
 
-    // Opens the settings file in a text editor, creating it first.
-    _editConfig() {
-        const path = this._configPath();
-        if (!GLib.file_test(path, GLib.FileTest.EXISTS)) {
-            GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o700);
-            GLib.file_set_contents(path, `${JSON.stringify(DEFAULT_CONFIG, null, 2)}\n`);
-            GLib.chmod(path, 0o600);
+    // Opens the settings window, on a page when given. The window runs in its
+    // own process, so the page is passed in a file it reads at startup.
+    _openSettings(page = null) {
+        if (page) {
+            const file = GLib.build_filenamev([GLib.get_user_cache_dir(), 'noti', 'prefs-page']);
+            GLib.mkdir_with_parents(GLib.path_get_dirname(file), 0o700);
+            GLib.file_set_contents(file, page);
         }
-        const editor = firstProgram(['gnome-text-editor', 'gedit', 'kate', 'mousepad', 'xed']);
-        if (editor)
-            Gio.Subprocess.new([editor, path], Gio.SubprocessFlags.NONE);
-        else
-            this._openUri(GLib.filename_to_uri(path, null));
+        this._extension.openPreferences();
     }
 
     // Noti's own data, such as sessions and jobs: ~/.local/share/noti
@@ -1640,7 +1747,7 @@ export default class NotiWidget {
     }
 
     // HTTP for the integrations. Throws on a status outside 2xx.
-    async _fetch(url, {method = 'GET', headers = {}, body = null, contentType = 'application/json'} = {}) {
+    async _fetch(url, {method = 'GET', headers = {}, body = null, contentType = 'application/json', raw = false} = {}) {
         const msg = Soup.Message.new(method, url);
         if (!msg)
             throw new Error(`not a valid URL: ${url}`);
@@ -1649,11 +1756,10 @@ export default class NotiWidget {
         if (body !== null)
             msg.set_request_body_from_bytes(contentType, new GLib.Bytes(new TextEncoder().encode(body)));
         const bytes = await this._http.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, this._cancellable);
-        const text = new TextDecoder().decode(bytes.get_data() ?? new Uint8Array());
         const status = msg.get_status();
         if (status < 200 || status >= 300)
             throw new Error(`${url.replace(/\?.*/, '')} answered ${status}`);
-        return text;
+        return raw ? bytes.get_data() : new TextDecoder().decode(bytes.get_data() ?? new Uint8Array());
     }
 
     async _poll(name, fn) {
@@ -1675,16 +1781,21 @@ export default class NotiWidget {
         }
     }
 
-    // Pull requests, through the GitHub CLI and its login.
+    // Pull requests, from GitHub's API with the token set in the settings window.
     _pollGitHub() {
         return this._poll('github', async () => {
-            const gh = GLib.find_program_in_path('gh');
-            if (this._config.github.enabled === false || !gh) {
+            const {enabled, token} = this._config.github;
+            if (enabled === false || !token) {
                 this._prs = null;
                 return;
             }
-            const out = await run([gh, 'api', 'graphql', '-f', `query=${GITHUB_QUERY}`], this._cancellable, 30);
-            this._prs = parsePullRequests(JSON.parse(out));
+            const out = await this._fetch(`${GITHUB_API}/graphql`, {
+                method: 'POST', body: JSON.stringify({query: githubQuery(this._config.github)}),
+                headers: {Authorization: `Bearer ${token}`, 'User-Agent': 'Noti'},
+            }).catch(e => {
+                throw new Error(/answered 401/.test(e.message) ? 'GitHub rejected the token' : e.message);
+            });
+            this._prs = parsePullRequests(JSON.parse(out), this._config.github);
         });
     }
 
@@ -1713,7 +1824,7 @@ export default class NotiWidget {
     _ticktickSignIn() {
         const {clientId} = this._config.ticktick;
         if (!clientId) {
-            this._editConfig();
+            this._openSettings('ticktick');
             return;
         }
         this._ticktickState = GLib.uuid_string_random();
@@ -1882,18 +1993,18 @@ export default class NotiWidget {
                 return ['not installed', null];
             return ['connect', () => this._connectHooks(key)];
         case 'github':
-            if (!GLib.find_program_in_path('gh'))
-                return ['needs the GitHub CLI', null];
             if (this._config.github.enabled === false)
-                return ['off', () => this._editConfig()];
+                return ['off', () => this._openSettings('github')];
+            if (!this._config.github.token)
+                return ['add a token', () => this._openSettings('github')];
             if (error.github)
-                return ['check gh auth status', () => this._editConfig()];
+                return [error.github === 'GitHub rejected the token' ? 'token rejected' : 'cannot connect', () => this._openSettings('github')];
             return [this._prs ? `${this._prs.items.length} pull requests` : 'checking…', null];
         case 'jenkins':
             if (!jenkinsUrls(this._config.jenkins).length)
-                return ['set up', () => this._editConfig()];
+                return ['set up', () => this._openSettings('jenkins')];
             if (error.jenkins)
-                return ['cannot connect', () => this._editConfig()];
+                return ['cannot connect', () => this._openSettings('jenkins')];
             return [this._jenkins ? `${this._jenkins.items.length} jobs` : 'checking…', null];
         case 'calendar': {
             const links = (this._config.calendar.ics ?? []).length;
@@ -1903,12 +2014,12 @@ export default class NotiWidget {
             if (links)
                 parts.push(`${links} link${links > 1 ? 's' : ''}`);
             if (error.calendar)
-                return ['link failed', () => this._editConfig()];
-            return [parts.join(' + ') || 'off', () => this._editConfig()];
+                return ['link failed', () => this._openSettings('calendar')];
+            return [parts.join(' + ') || 'off', () => this._openSettings('calendar')];
         }
         case 'ticktick':
             if (!this._config.ticktick.clientId || !this._config.ticktick.clientSecret)
-                return ['set up', () => this._editConfig()];
+                return ['set up', () => this._openSettings('ticktick')];
             if (!this._readData('ticktick.json')?.access_token)
                 return ['sign in', () => this._ticktickSignIn()];
             if (error.ticktick)
@@ -1916,7 +2027,7 @@ export default class NotiWidget {
             return [this._tasks ? `${this._tasks.items.length} due` : 'checking…', null];
         case 'apps': {
             if (this._config.appBadges.enabled === false)
-                return ['off', () => this._editConfig()];
+                return ['off', () => this._openSettings('apps')];
             const n = this._badgeApps().length;
             return [n ? `${n} with badges` : 'none yet', null];
         }
@@ -1925,8 +2036,8 @@ export default class NotiWidget {
         }
     }
 
-    // Updates. The repository is private, so releases are read through the
-    // GitHub CLI, which carries the user's login.
+    // Updates. The repository is private, so releases are read with the same
+    // token as the GitHub row. The GitHub CLI is the fallback.
 
     _repo() {
         return (this._metadata.url ?? '').match(/github\.com\/([^/]+\/[^/]+?)(\.git)?\/?$/)?.[1] ?? null;
@@ -1937,30 +2048,44 @@ export default class NotiWidget {
         this._syncMenu?.();
     }
 
+    _githubHeaders(accept = 'application/vnd.github+json') {
+        return {Authorization: `Bearer ${this._config.github.token}`, 'User-Agent': 'Noti', Accept: accept};
+    }
+
+    // The newest release: {tag, assets: [{name, url}]}.
+    async _latestRelease() {
+        const repo = this._repo();
+        if (this._config.github.token && repo) {
+            const release = JSON.parse(await this._fetch(`${GITHUB_API}/repos/${repo}/releases/latest`, {headers: this._githubHeaders()}));
+            return {tag: release.tag_name, assets: (release.assets ?? []).map(a => ({name: a.name, url: a.url}))};
+        }
+        const gh = firstProgram(['gh']);
+        if (!gh || !repo)
+            throw Object.assign(new Error('no token'), {code: 'no-token'});
+        const out = await run([gh, 'release', 'view', '--repo', repo, '--json', 'tagName', '--jq', '.tagName'], this._cancellable);
+        return {tag: out.trim(), assets: []};
+    }
+
     async _checkForUpdates() {
         if (this._update.state === 'checking' || this._update.state === 'installing')
             return;
-        const gh = firstProgram(['gh']);
-        const repo = this._repo();
-        if (!gh || !repo) {
-            this._setUpdate('no-gh');
-            return;
-        }
         this._setUpdate('checking');
         try {
-            const out = await run([gh, 'release', 'view', '--repo', repo, '--json', 'tagName', '--jq', '.tagName'], this._cancellable);
-            const latest = out.trim().replace(/^v/, '');
+            const release = await this._latestRelease();
+            const latest = release.tag.replace(/^v/, '');
             if (!newerThan(latest, this._metadata['version-name'])) {
                 this._setUpdate('current');
                 return;
             }
-            this._setUpdate('available', {latest});
+            this._setUpdate('available', {latest, release});
             if (this._settings.get_string('notified-version') !== latest) {
                 this._settings.set_string('notified-version', latest);
                 Main.notify('Noti update', `Version ${latest} is available. Install it from the tray menu.`);
             }
         } catch (e) {
-            if (!this._cancellable.is_cancelled()) {
+            if (e.code === 'no-token') {
+                this._setUpdate('no-token');
+            } else if (!this._cancellable.is_cancelled()) {
                 console.error(`noti: update check failed: ${e.message}`);
                 this._setUpdate('error');
             }
@@ -1968,17 +2093,23 @@ export default class NotiWidget {
     }
 
     async _installUpdate() {
-        const latest = this._update.latest;
-        const gh = firstProgram(['gh']);
+        const {latest, release} = this._update;
         const tool = firstProgram(['gnome-extensions']);
-        if (!gh || !tool)
+        if (!tool || !release)
             return;
         this._setUpdate('installing');
         const folder = GLib.dir_make_tmp('noti-XXXXXX');
-        const zip = GLib.build_filenamev([folder, `${this.uuid}.shell-extension.zip`]);
+        const name = `${this.uuid}.shell-extension.zip`;
+        const zip = GLib.build_filenamev([folder, name]);
         try {
-            await run([gh, 'release', 'download', `v${latest}`, '--repo', this._repo(),
-                '--pattern', `${this.uuid}.shell-extension.zip`, '--dir', folder], this._cancellable);
+            const asset = release.assets.find(a => a.name === name);
+            if (asset) {
+                const bytes = await this._fetch(asset.url, {headers: this._githubHeaders('application/octet-stream'), raw: true});
+                GLib.file_set_contents(zip, bytes);
+            } else {
+                const gh = firstProgram(['gh']);
+                await run([gh, 'release', 'download', release.tag, '--repo', this._repo(), '--pattern', name, '--dir', folder], this._cancellable);
+            }
             await run([tool, 'install', '--force', zip], this._cancellable);
         } catch (e) {
             console.error(`noti: update failed: ${e.message}`);

@@ -22,6 +22,16 @@ export const DEFAULT_SETTINGS = {
     size: 'big',
     theme: 'dark',
     hiddenRows: [],
+    // Rows that disappear while they have nothing to show.
+    hideEmpty: [],
+    // The display the widget is on: its id, or null for the primary display.
+    display: null,
+    // Looks. null and '' mean the theme's own.
+    opacity: null,
+    borderColor: '',
+    lockedBorderColor: '',
+    // Click through mode fades the widget while the pointer is over it.
+    fadeOnHover: false,
     browserExtSeen: false,
     notifiedVersion: '',
     shortcuts: {

@@ -41,11 +41,23 @@ export function contrastOn(hex) {
     return 1.05 / (luminance + 0.05) > (luminance + 0.05) / 0.05 ? '#ffffff' : '#111111';
 }
 
-export function paletteFor(id) {
+export const OPACITY_MIN = 0.2;
+
+export function validHex(value) {
+    return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+}
+
+// look overrides the theme: opacity (the background's, 0.2 to 1, or null
+// for the theme's own), border (a #rrggbb colour, or '' for the theme's) and
+// lockedBorder (the border while the widget is click through, or '' for the
+// theme's blue).
+export function paletteFor(id, look = {}) {
     const t = THEMES[id] ?? THEMES.dark;
+    const opacity = typeof look.opacity === 'number' && look.opacity >= OPACITY_MIN && look.opacity <= 1 ? look.opacity : t.alpha;
     return {
-        bg: rgba(t.bg, t.alpha),
-        border: rgba(t.text, 0.14),
+        bg: rgba(t.bg, opacity),
+        border: validHex(look.border) ? look.border : rgba(t.text, 0.14),
+        lockedBorder: validHex(look.lockedBorder) ? look.lockedBorder : t.ghost,
         text: t.text,
         dim: rgba(t.text, 0.62),
         faint: rgba(t.text, 0.34),

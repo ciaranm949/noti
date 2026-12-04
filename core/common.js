@@ -1,6 +1,8 @@
 // Rows, statuses and parsers shared by the GNOME widget and the Windows and
 // Mac app.
 
+import {GITHUB_DEFAULTS} from './github.js';
+
 export const STATUS_ORDER = {blocked: 0, done: 1, working: 2, idle: 3, unknown: 4};
 export const STATUS_WORDS = {
     blocked: 'waiting', waiting: 'waiting', done: 'done', working: 'running', idle: 'idle', unknown: 'unknown', failed: 'failed',
@@ -27,10 +29,11 @@ export const SOURCES = {
 export const CHIP_ROWS = new Set(['agents', 'claude', 'codex', 'jobs', 'prs', 'jenkins']);
 export const WEB_KEYS = ['teams', 'outlook'];
 
-// Integration settings, in config.json.
+// Integration settings, in config.json. The settings window writes it, so
+// nobody needs to edit it by hand.
 export const DEFAULT_CONFIG = {
     _about: 'Noti integrations. See https://github.com/ciaranm949/noti#integrations',
-    github: {enabled: true},
+    github: {...GITHUB_DEFAULTS},
     jenkins: {url: '', user: '', token: '', jobs: []},
     calendar: {outlook: true, ics: []},
     ticktick: {clientId: '', clientSecret: ''},
@@ -132,4 +135,10 @@ export function parseWebEntry(entry) {
         call: typeof caller === 'string' ? {caller: caller.slice(0, 80)} : null,
         sections: parseSections(entry?.sections),
     };
+}
+
+// A row with nothing to show: no count and nothing running. Rows set to
+// hide when empty disappear until that changes.
+export function rowIsEmpty(state) {
+    return !state.badge && state.count === 0 && !(state.running > 0) && state.kind !== 'ringing';
 }

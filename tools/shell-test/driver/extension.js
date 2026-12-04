@@ -94,16 +94,16 @@ export default class ShotsDriver extends Extension {
             await sleep(400);
         };
         await click(ext._rows.agents.row);
-        // Two machine headers plus six agents.
-        const opened = ext._openList === 'agents' && ext._dropdown.visible && ext._dropdown.get_n_children() === 8;
+        // The app's heading, two machine headers and six agents.
+        const opened = ext._openList === 'agents' && ext._dropdown.visible && ext._dropdown.get_n_children() === 9;
         await click(ext._rows.agents.row);
         const closed = !ext._openList && !ext._dropdown.visible;
         report(`click test: ${opened && closed ? 'PASS' : 'FAIL'} (opened=${opened}, closed again=${closed})`);
 
-        // The Teams row lists its sections: a header, three with something new, then Open Teams.
+        // The Teams row lists its sections: a heading, a header, three with something new, then Open Teams.
         await click(ext._rows.teams.row);
-        const teamsOpened = ext._openList === 'teams' && ext._dropdown.visible && ext._dropdown.get_n_children() === 5;
-        const socketResult = await this._socketTest(ext, () => click(ext._dropdown.get_child_at_index(3)));
+        const teamsOpened = ext._openList === 'teams' && ext._dropdown.visible && ext._dropdown.get_n_children() === 6;
+        const socketResult = await this._socketTest(ext, () => click(ext._dropdown.get_child_at_index(4)));
         await click(ext._rows.teams.row);
         const teamsClosed = !ext._openList && !ext._dropdown.visible;
         report(`teams test: ${teamsOpened && teamsClosed ? 'PASS' : 'FAIL'} (opened=${teamsOpened}, closed again=${teamsClosed})`);
@@ -138,6 +138,10 @@ export default class ShotsDriver extends Extension {
             ext._openList = open ? 'agents' : null;
             ext._refresh();
         };
+
+        report(`looks test: ${await this._looksTest(ext, web)}`);
+        report(`prefs test: ${await this._prefsTest(ext, shot, 'appearance')}`);
+        report(`prefs github test: ${await this._prefsTest(ext, shot, 'github')}`);
 
         agents(false);
         await shot('widget-big');
@@ -230,6 +234,76 @@ export default class ShotsDriver extends Extension {
         report(`chrome pack test: ${/^[a-p]{32}$/.test(ext._chromeId ?? '') ? 'PASS' : 'FAIL'} (id=${ext._chromeId})`);
 
         await this._reloadTest();
+    }
+
+    // Appearance settings: a locked widget stays solid, opacity and border
+    // colours apply, rows hide when empty, a bad monitor falls back to the
+    // primary one, and an open list is named and underlined.
+    async _looksTest(ext, web) {
+        const s = ext._settings;
+        s.set_boolean('ghost', true);
+        await sleep(300);
+        const solid = ext._actor.opacity === 255;
+        s.set_string('locked-border-color', '#ff00ff');
+        await sleep(100);
+        const border = ext._actor.style.includes('#ff00ff');
+        s.set_boolean('fade-on-hover', true);
+        await sleep(300);
+        const fades = ext._actor.opacity < 255;
+        s.set_boolean('fade-on-hover', false);
+        s.set_boolean('ghost', false);
+        s.set_string('locked-border-color', '');
+        s.set_double('opacity', 0.5);
+        await sleep(100);
+        const translucent = ext._actor.style.includes('0.5)');
+        s.set_double('opacity', -1);
+
+        ext._web.outlook = {open: true, count: 0, sections: []};
+        s.set_strv('hide-empty-rows', ['outlook']);
+        ext._refresh();
+        const hidden = !ext._rows.outlook.row.visible;
+        s.set_strv('hide-empty-rows', []);
+        web();
+        const shown = ext._rows.outlook.row.visible;
+
+        s.set_int('monitor', 7);
+        await sleep(100);
+        const [x, y] = ext._actor.get_position();
+        const onScreen = x >= 0 && y >= 0;
+        s.set_int('monitor', -1);
+
+        ext._openList = 'prs';
+        ext._refresh();
+        const heading = ext._dropdown.get_child_at_index(0).text === 'GitHub';
+        const underlined = ext._rows.prs.name.style.includes('underline');
+        ext._openList = null;
+        ext._refresh();
+        const ok = solid && border && fades && translucent && hidden && shown && onScreen && heading && underlined;
+        return `${ok ? 'PASS' : 'FAIL'} (solid=${solid}, locked border=${border}, fade option=${fades}, opacity=${translucent}, hide empty=${hidden}/${shown}, bad monitor=${onScreen}, heading=${heading}, underline=${underlined})`;
+    }
+
+    // The settings window opens as its own window.
+    async _prefsTest(ext, shot, page) {
+        // The tray menu passes the page to open in a file.
+        const file = `${GLib.get_user_cache_dir()}/noti/prefs-page`;
+        GLib.mkdir_with_parents(GLib.path_get_dirname(file), 0o700);
+        GLib.file_set_contents(file, page);
+        Gio.Subprocess.new(['gnome-extensions', 'prefs', TARGET], Gio.SubprocessFlags.NONE);
+        let win = null;
+        for (let i = 0; i < 40 && !win; i++) {
+            await sleep(500);
+            win = global.get_window_actors().map(a => a.meta_window).find(w => /Extensions|noti/i.test(w.get_wm_class() ?? '') || w.get_title() === 'Noti') ?? null;
+        }
+        if (!win)
+            return `FAIL (no window; windows: ${global.get_window_actors().map(a => `${a.meta_window.get_wm_class()}/${a.meta_window.get_title()}`).join(', ')})`;
+        win.move_frame(true, 40, 40);
+        await sleep(1500);
+        const actor = win.get_compositor_private();
+        await shot(`prefs-${page}`, actor, 0);
+        const title = win.get_title();
+        win.delete(global.get_current_time());
+        await sleep(1000);
+        return `PASS (window "${title}")`;
     }
 
     // Sample data for every integration row. The pollers are stubbed so the

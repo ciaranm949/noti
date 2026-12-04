@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
 import {expireJobs, parseJob, seeJob, setJob, summarizeJobs} from '../jobs.js';
-import {parsePullRequests} from '../github.js';
+import {githubQuery, parsePullRequests} from '../github.js';
 import {jenkinsUrls, parseJenkins} from '../jenkins.js';
 import {dueTasks} from '../ticktick.js';
 
@@ -74,4 +74,20 @@ test('ticktick: due today and overdue tasks', () => {
     const result = dueTasks(projects, now, end);
     assert.deepEqual(result.items.map(i => [i.title, i.status]), [['Overdue', 'failed'], ['Later today', 'waiting']]);
     assert.equal(result.overdue, 1);
+});
+
+test('github: drafts, review requests and bad tokens follow the settings', () => {
+    const data = {data: {
+        viewer: {pullRequests: {nodes: [
+            {number: 1, title: 'Ready', url: 'u1', isDraft: false, repository: {nameWithOwner: 'a/b'}},
+            {number: 2, title: 'Wip', url: 'u2', isDraft: true, repository: {nameWithOwner: 'a/b'}},
+        ]}},
+        search: {nodes: [{number: 3, title: 'Look', url: 'u3', repository: {nameWithOwner: 'a/c'}}]},
+    }};
+    assert.equal(parsePullRequests(data).items.length, 3);
+    assert.deepEqual(parsePullRequests(data, {drafts: false}).items.map(i => i.number).sort(), [1, 3]);
+    assert.ok(!/review-requested/.test(githubQuery({reviewRequests: false})));
+    assert.ok(!/pullRequests/.test(githubQuery({mine: false})));
+    assert.ok(/pullRequests/.test(githubQuery({})) && /review-requested/.test(githubQuery({})));
+    assert.throws(() => parsePullRequests({errors: [{message: 'Bad credentials'}]}), /Bad credentials/);
 });

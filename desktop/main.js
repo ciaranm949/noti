@@ -13,10 +13,10 @@ import {
 import {setHooks} from './cli.js';
 import {desktopReader} from './lib/desktop/index.js';
 import {Herdr} from './lib/herdr.js';
-import {Model, PORT, REPO} from './lib/model.js';
+import {Model, PORT} from './lib/model.js';
 import {Server} from './lib/server.js';
-import {SHORTCUTS, Settings} from './lib/settings.js';
-import {run, which, writePrivate} from './lib/util.js';
+import {DEFAULT_SETTINGS, SHORTCUTS, Settings} from './lib/settings.js';
+import {run, writePrivate} from './lib/util.js';
 import {DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
 import {SESSION_APPS} from './shared/core/sessions.js';
 import {THEMES} from './shared/core/themes.js';
@@ -80,7 +80,7 @@ class NotiApp {
             home: os.homedir(),
             notify: (title, body, action) => this.notify(title, body, action),
             openUri: uri => uri && shell.openExternal(uri).catch(e => console.error(`noti: cannot open ${uri}: ${e.message}`)),
-            editConfig: () => this.editConfig(),
+            openSettings: section => this.openSettings(section),
             connectHooks: key => this.connectHooks(key),
         };
     }
@@ -177,8 +177,15 @@ class NotiApp {
         }
     }
 
+    // The display the widget lives on: the one chosen in the menu or the
+    // settings window, or the primary display.
+    display() {
+        const id = this.settings.get('display');
+        return screen.getAllDisplays().find(d => d.id === id) ?? screen.getPrimaryDisplay();
+    }
+
     workArea() {
-        return screen.getPrimaryDisplay().workArea;
+        return this.display().workArea;
     }
 
     reposition() {
@@ -204,9 +211,11 @@ class NotiApp {
         this.placed = true;
     }
 
+    // Moves within the display nearest the window's centre, so a drag can
+    // cross from one display to another.
     moveTo(x, y) {
-        const area = this.workArea();
         const {width, height} = this.size;
+        const area = screen.getDisplayNearestPoint({x: Math.round(x + width / 2), y: Math.round(y + height / 2)}).workArea;
         this.win.setBounds({
             x: Math.round(Math.min(Math.max(x, area.x), area.x + area.width - width)),
             y: Math.round(Math.min(Math.max(y, area.y), area.y + area.height - height)),
@@ -225,7 +234,7 @@ class NotiApp {
             this.win.showInactive();
         else if (!visible && this.win.isVisible())
             this.win.hide();
-        if (ghost && visible)
+        if (ghost && visible && this.settings.get('fadeOnHover'))
             this.startHoverWatch();
         else
             this.stopHoverWatch();
@@ -295,9 +304,11 @@ class NotiApp {
 
     // Snap to a corner when dropped near one, otherwise remember the spot.
     finishDrag() {
-        const area = this.workArea();
         const [x, y] = this.win.getPosition();
         const {width: w, height: h} = this.size;
+        const display = screen.getDisplayNearestPoint({x: Math.round(x + w / 2), y: Math.round(y + h / 2)});
+        const area = display.workArea;
+        this.settings.set('display', display.id);
         const left = x - area.x;
         const right = area.x + area.width - (x + w);
         const top = y - area.y;
@@ -383,6 +394,7 @@ class NotiApp {
     menuTemplate() {
         const s = this.settings;
         const hiddenRows = s.get('hiddenRows');
+        const hideEmpty = s.get('hideEmpty');
         const radio = (label, key, id) => ({label, type: 'radio', checked: s.get(key) === id, click: () => s.set(key, id)});
         const webLive = this.model.webLive();
         let chromeStatus = webLive ? 'Chrome extension: connected' : 'Chrome extension: not connected';
@@ -391,10 +403,12 @@ class NotiApp {
         const update = this.model.update;
         const notes = {
             idle: '', checking: ' · checking…', current: ' · up to date', available: ` · ${update.latest} available`,
-            installing: ` · installing ${update.latest}…`, 'no-gh': ' · update checks need the GitHub CLI', error: ' · update check failed',
+            installing: ` · installing ${update.latest}…`, 'no-token': ' · add a GitHub token to check for updates', error: ' · update check failed',
         };
         const shortcuts = this.settings.get('shortcuts');
         return [
+            {label: 'Settings…', click: () => this.openSettings()},
+            {type: 'separator'},
             {label: 'Show widget', type: 'checkbox', checked: !s.get('hidden'), click: () => s.toggle('hidden')},
             {label: 'Click through', type: 'checkbox', checked: s.get('ghost'), click: () => this.toggle('ghost')},
             {label: 'Show for incoming calls', type: 'checkbox', checked: s.get('showForCalls'), click: () => s.toggle('showForCalls')},
@@ -402,10 +416,19 @@ class NotiApp {
             {label: 'Theme', submenu: Object.entries(THEMES).map(([id, {name}]) => radio(name, 'theme', id))},
             {
                 label: 'Rows', submenu: Object.entries(SOURCES).map(([key, source]) => ({
-                    label: source.name, type: 'checkbox', checked: !hiddenRows.includes(key),
-                    click: () => s.set('hiddenRows', hiddenRows.includes(key) ? hiddenRows.filter(k => k !== key) : [...hiddenRows, key]),
+                    label: source.name, submenu: [
+                        {
+                            label: 'Show', type: 'checkbox', checked: !hiddenRows.includes(key),
+                            click: () => s.set('hiddenRows', hiddenRows.includes(key) ? hiddenRows.filter(k => k !== key) : [...hiddenRows, key]),
+                        },
+                        {
+                            label: 'Hide when empty', type: 'checkbox', checked: hideEmpty.includes(key),
+                            click: () => s.set('hideEmpty', hideEmpty.includes(key) ? hideEmpty.filter(k => k !== key) : [...hideEmpty, key]),
+                        },
+                    ],
                 })),
             },
+            {label: 'Display', submenu: this.displayItems()},
             {label: 'Move to corner', submenu: CORNER_NAMES.map((label, corner) => ({label, click: () => this.snapTo(corner)}))},
             {
                 label: 'Keyboard shortcuts', submenu: [
@@ -424,7 +447,7 @@ class NotiApp {
                         return {label: `${label}:  ${status}`, enabled: Boolean(action), click: () => action?.()};
                     }),
                     {type: 'separator'},
-                    {label: 'Edit settings file…', click: () => this.editConfig()},
+                    {label: 'Settings…', click: () => this.openSettings('integrations')},
                 ],
             },
             {type: 'separator'},
@@ -454,6 +477,23 @@ class NotiApp {
             return;
         this.menuSignature = signature;
         this.tray.setContextMenu(Menu.buildFromTemplate(template));
+    }
+
+    displayItems() {
+        const chosen = this.settings.get('display');
+        const displays = screen.getAllDisplays();
+        const primary = screen.getPrimaryDisplay().id;
+        const pick = id => {
+            this.settings.set('display', id);
+            this.snapTo(this.settings.get('corner'));
+        };
+        return [
+            {label: 'Main display', type: 'radio', checked: chosen === null || !displays.some(d => d.id === chosen), click: () => pick(null)},
+            ...displays.map((d, i) => ({
+                label: `Display ${i + 1} (${d.bounds.width}×${d.bounds.height})${d.id === primary ? ' · main' : ''}`,
+                type: 'radio', checked: chosen === d.id, click: () => pick(d.id),
+            })),
+        ];
     }
 
     setOpenAtLogin(on) {
@@ -506,14 +546,126 @@ class NotiApp {
         return path.join(this.dir, 'config.json');
     }
 
-    editConfig() {
-        const file = this.configPath();
-        if (!fs.existsSync(file))
-            writePrivate(file, `${JSON.stringify(DEFAULT_CONFIG, null, 2)}\n`);
-        shell.openPath(file).then(error => {
-            if (error)
-                shell.showItemInFolder(file);
+    // Settings window
+
+    openSettings(section = null) {
+        if (this.settingsWindow && !this.settingsWindow.isDestroyed()) {
+            this.settingsWindow.show();
+            this.settingsWindow.focus();
+            if (section)
+                this.settingsWindow.webContents.send('section', section);
+            return;
+        }
+        const win = new BrowserWindow({
+            width: 860, height: 640, minWidth: 640, minHeight: 440, title: 'Noti settings', autoHideMenuBar: true, show: false,
+            webPreferences: {preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false},
         });
+        this.settingsWindow = win;
+        win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
+        win.webContents.on('will-navigate', event => event.preventDefault());
+        win.loadFile(path.join(here, 'renderer', 'settings.html'), {query: section ? {section} : {}});
+        win.once('ready-to-show', () => win.show());
+        win.on('closed', () => {
+            this.settingsWindow = null;
+        });
+    }
+
+    // Everything the settings window shows.
+    settingsData() {
+        const displays = screen.getAllDisplays();
+        const primary = screen.getPrimaryDisplay().id;
+        const status = {};
+        for (const [key] of INTEGRATIONS) {
+            const [text, action] = this.model.integrationStatus(key);
+            status[key] = {text, action: Boolean(action)};
+        }
+        return {
+            settings: this.settings.values,
+            config: this.model.config,
+            themes: Object.entries(THEMES).map(([id, {name}]) => [id, name]),
+            rows: Object.entries(SOURCES).map(([key, source]) => [key, source.name]),
+            displays: displays.map((d, i) => ({id: d.id, label: `Display ${i + 1} (${d.bounds.width}×${d.bounds.height})${d.id === primary ? ', main' : ''}`})),
+            status,
+            hooks: {
+                claude: {installed: this.model.hookApps.claude, connected: this.model.hooks.claude},
+                codex: {installed: this.model.hookApps.codex, connected: this.model.hooks.codex},
+            },
+            platform: process.platform,
+            version: app.getVersion(),
+            redirect: this.model.ticktickRedirect(),
+            ticktickSignedIn: Boolean(this.model.readData('ticktick.json')?.access_token),
+            chromeConnected: this.model.webLive(),
+            openAtLogin: app.getLoginItemSettings(loginOptions()).openAtLogin,
+            desktopSupported: this.desktop.supported,
+        };
+    }
+
+    // Saves values into one section of config.json. Only keys that exist in
+    // the defaults are accepted, with the same type as the default.
+    saveConfig(section, values) {
+        const defaults = DEFAULT_CONFIG[section];
+        if (!defaults || typeof defaults !== 'object' || !values || typeof values !== 'object')
+            return;
+        let raw = {};
+        try {
+            raw = JSON.parse(fs.readFileSync(this.configPath(), 'utf8'));
+        } catch (_e) {
+            // No file yet.
+        }
+        const next = {...(raw[section] ?? {})};
+        for (const [key, value] of Object.entries(values)) {
+            if (!(key in defaults))
+                continue;
+            const want = defaults[key];
+            if (Array.isArray(want) ? (Array.isArray(value) && value.every(v => typeof v === 'string')) : typeof value === typeof want)
+                next[key] = typeof value === 'string' ? value.trim() : value;
+        }
+        raw[section] = next;
+        writePrivate(this.configPath(), `${JSON.stringify(raw, null, 2)}\n`);
+        this.model.reloadConfig();
+    }
+
+    async settingsAction(name, arg) {
+        switch (name) {
+        case 'connect':
+            if (arg === 'claude' || arg === 'codex')
+                this.connectHooks(arg);
+            return this.settingsData();
+        case 'disconnect':
+            if (arg === 'claude' || arg === 'codex') {
+                try {
+                    setHooks(arg, false);
+                } catch (e) {
+                    this.notify(`Could not disconnect ${arg}`, e.message);
+                }
+                this.model.checkHooks();
+                this.model.changed();
+            }
+            return this.settingsData();
+        case 'test':
+            return {error: await this.model.test(arg), data: this.settingsData()};
+        case 'ticktick-sign-in':
+            this.model.ticktickSignIn();
+            return null;
+        case 'chrome':
+            this.setUpChrome();
+            return null;
+        case 'open-url':
+            if (typeof arg === 'string' && /^https:\/\/[\w.-]+(\/|$)/.test(arg))
+                shell.openExternal(arg);
+            return null;
+        case 'login':
+            this.setOpenAtLogin(Boolean(arg));
+            return null;
+        case 'shortcuts':
+            this.openShortcuts();
+            return null;
+        case 'config-file':
+            shell.showItemInFolder(this.configPath());
+            return null;
+        default:
+            return null;
+        }
     }
 
     connectHooks(key) {
@@ -658,16 +810,14 @@ class NotiApp {
 
     // Updates come from the GitHub release through the GitHub CLI.
     async installUpdate() {
-        const latest = this.model.update.latest;
-        const gh = which('gh');
-        if (!gh || !latest)
+        const {latest, release} = this.model.update;
+        if (!latest || !release)
             return;
         this.model.setUpdate('installing');
         const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-update-'));
         try {
             const asset = isWindows ? `Noti-${latest}-win-x64.exe` : `Noti-${latest}-mac-${process.arch}.zip`;
-            await run(gh, ['release', 'download', `v${latest}`, '--repo', REPO, '--pattern', asset, '--dir', folder], {timeout: 600});
-            const file = path.join(folder, asset);
+            const file = await this.model.downloadAsset(release, asset, folder);
             if (isWindows) {
                 // The installer replaces this copy and starts the new one,
                 // then its folder is removed.
@@ -731,6 +881,22 @@ app.whenReady().then(async () => {
     if (isMac)
         app.dock?.hide();
     noti = new NotiApp();
+    const fromSettings = event => noti.settingsWindow && !noti.settingsWindow.isDestroyed() && event.sender === noti.settingsWindow.webContents;
+    ipcMain.handle('settings:get', event => (fromSettings(event) ? noti.settingsData() : null));
+    ipcMain.handle('settings:set', (_e, {key, value}) => {
+        const want = DEFAULT_SETTINGS[key];
+        const sameType = Array.isArray(want) ? Array.isArray(value) && value.every(v => typeof v === 'string') : typeof value === typeof want;
+        // display and opacity default to null, which also means "the default".
+        if (key in DEFAULT_SETTINGS && key !== 'shortcuts' && (sameType || (want === null && (value === null || typeof value === 'number'))))
+            noti.settings.set(key, value);
+        return noti.settingsData();
+    });
+    ipcMain.handle('config:set', (event, {section, values}) => {
+        if (fromSettings(event))
+            noti.saveConfig(section, values);
+        return noti.settingsData();
+    });
+    ipcMain.handle('settings:action', (event, {name, arg}) => (fromSettings(event) ? noti.settingsAction(name, arg) : null));
     ipcMain.handle('shortcuts', () => ({
         list: SHORTCUTS, values: noti.settings.get('shortcuts'), mac: isMac,
     }));

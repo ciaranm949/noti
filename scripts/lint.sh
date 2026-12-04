@@ -7,7 +7,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp:?}"' EXIT
 
 echo "JavaScript syntax"
-for file in extension widget; do
+for file in extension widget prefs; do
     cp "$root/gnome-extension/$file.js" "$tmp/$file.mjs"
     node --check "$tmp/$file.mjs"
 done
@@ -27,6 +27,10 @@ cp "$root/gnome-extension/widget.js" "$tmp/widget-built.js"
 python3 "$root/scripts/inline-core.py" "$root" "$tmp/widget-built.js"
 cp "$tmp/widget-built.js" "$tmp/widget-built.mjs"
 node --check "$tmp/widget-built.mjs"
+cp "$root/gnome-extension/prefs.js" "$tmp/prefs-built.js"
+python3 "$root/scripts/inline-core.py" "$root" "$tmp/prefs-built.js"
+cp "$tmp/prefs-built.js" "$tmp/prefs-built.mjs"
+node --check "$tmp/prefs-built.mjs"
 
 echo "Desktop app"
 node "$root/desktop/scripts/prepare.js" > /dev/null

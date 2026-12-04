@@ -68,12 +68,19 @@ async function report() {
     connect();
 }
 
-// Commands from the widget: focusCall when its ringing Teams row is clicked,
+// Commands from the widget: focusApp with teams or outlook when its row is
+// clicked, focusCall when its ringing Teams row is clicked,
 // openTeams with a section name, such as Calls, when one is clicked in its
 // Teams list, or an empty name to just show Teams.
 async function runCommand(command) {
     if (command.focusCall) {
         const tab = await ringingTab();
+        if (tab)
+            await focusTab(tab);
+    }
+    // focusApp brings the open Teams or Outlook tab forward, and never opens a new one.
+    if (command.focusApp === 'teams' || command.focusApp === 'outlook') {
+        const tab = await appTab(command.focusApp);
         if (tab)
             await focusTab(tab);
     }
@@ -92,6 +99,13 @@ async function ringingTab() {
     const tabs = await chrome.tabs.query({url: PATTERNS.teams});
     return tabs.find(tab => typeof readings[tab.id]?.call === 'string' &&
         Date.now() - readings[tab.id].callAt < CALL_STALE_MS) ?? null;
+}
+
+// The open tab for Teams or Outlook with the most unread, or the first one.
+async function appTab(app) {
+    const readings = await loadReadings();
+    const tabs = await chrome.tabs.query({url: PATTERNS[app]});
+    return [...tabs].sort((a, b) => (readings[b.id]?.count ?? 0) - (readings[a.id]?.count ?? 0))[0] ?? null;
 }
 
 // The Teams tab with the most unread, or the first one.

@@ -8,9 +8,9 @@ import path from 'node:path';
 
 import {
     CHIP_ROWS, MAX_LIST_ITEMS, SOURCES, STATUS_WORDS, WEB_KEYS, byStatus, mergeConfig, newerThan,
-    parseWebEntry, parseWebMeetings, statusIcon,
+    parseWebEntry, parseWebMeetings, rowIsEmpty, statusIcon,
 } from '../shared/core/common.js';
-import {GITHUB_QUERY, parsePullRequests} from '../shared/core/github.js';
+import {GITHUB_API, githubQuery, parsePullRequests} from '../shared/core/github.js';
 import {hasHooks} from '../shared/core/hooks.js';
 import {eventsBetween} from '../shared/core/ics.js';
 import {jenkinsUrls, parseJenkins} from '../shared/core/jenkins.js';
@@ -149,13 +149,26 @@ export class Model extends EventEmitter {
     }
 
     watchConfig() {
-        fs.watchFile(this.configPath, {interval: 2000}, () => {
-            this.config = this.loadConfig();
-            this.pollGitHub();
-            this.pollJenkins();
-            this.pollTickTick();
-            this.pollCalendars();
-        });
+        fs.watchFile(this.configPath, {interval: 2000}, () => this.reloadConfig());
+    }
+
+    reloadConfig() {
+        this.config = this.loadConfig();
+        this.pollGitHub();
+        this.pollJenkins();
+        this.pollTickTick();
+        this.pollCalendars();
+        this.changed();
+    }
+
+    // Polls one integration now, for the settings window's Test buttons.
+    // Resolves to the error message, or null when it worked.
+    async test(name) {
+        const polls = {github: 'pollGitHub', jenkins: 'pollJenkins', ticktick: 'pollTickTick', calendar: 'pollCalendars'};
+        while (this.busy[name])
+            await new Promise(resolve => setTimeout(resolve, 200));
+        await this[polls[name]]();
+        return this.errors[name] ?? null;
     }
 
     dataPath(name) {
@@ -190,25 +203,27 @@ export class Model extends EventEmitter {
         return this.webSeen > 0 && Date.now() - this.webSeen < WEB_STALE_MS;
     }
 
-    // Where a Teams or Outlook count comes from: the Chrome tab, the desktop
-    // app, both, or neither. Closed means Noti knows neither is open.
+    // Where a Teams or Outlook count comes from: the desktop app when it is
+    // open, otherwise the Chrome tab. When both are open the desktop app
+    // wins, so the same messages are not counted twice. Closed means Noti
+    // knows neither is open.
     appState(key) {
         const live = this.webLive();
         const web = live && this.web[key].open;
         const app = this.desktop.state[key];
         const desktop = Boolean(app?.running);
-        const count = Math.max(web ? this.web[key].count : 0, desktop ? app.count : 0);
+        const count = desktop ? app.count : (web ? this.web[key].count : 0);
         const known = live || this.desktop.supported || this.settings.get('browserExtSeen');
-        return {web, desktop, count, closed: known && !web && !desktop};
+        return {web, desktop, count, closed: known && !web && !desktop, source: desktop ? 'desktop' : (web ? 'web' : null)};
     }
 
-    // The ringing call: from the Teams page, or from the desktop app.
+    // The ringing call: from the desktop app, or else from the Teams page.
     currentCall() {
+        const call = this.desktop.state.teams?.call;
+        if (call && this.desktop.state.teams.running)
+            return {...call, from: 'desktop'};
         if (this.webLive() && this.web.teams.open && this.web.teams.call && Date.now() - this.webSeen < CALL_QUIET_MS)
             return {...this.web.teams.call, from: 'web'};
-        const call = this.desktop.state.teams?.call;
-        if (call)
-            return {...call, from: 'desktop'};
         return null;
     }
 
@@ -243,16 +258,20 @@ export class Model extends EventEmitter {
         return {version: this.version, ...this.takeChromeCommand()};
     }
 
+    // Brings the running app forward: the desktop app, or the Chrome tab that
+    // is already open. Only when neither is running does it start one, the
+    // desktop app if it is installed, otherwise the web app.
     openApp(key) {
-        if (this.appState(key).desktop || this.desktop.installed?.[key]) {
+        const state = this.appState(key);
+        if (state.desktop) {
             this.desktop.open(key);
-            return;
+        } else if (state.web) {
+            this.tellChrome({focusApp: key});
+        } else if (this.desktop.installed?.[key]) {
+            this.desktop.open(key);
+        } else {
+            this.host.openUri(SOURCES[key].uri);
         }
-        if (key === 'teams' && this.appState('teams').web) {
-            this.showTeams('');
-            return;
-        }
-        this.host.openUri(SOURCES[key].uri);
     }
 
     showTeams(section) {
@@ -264,6 +283,12 @@ export class Model extends EventEmitter {
             this.tellChrome({focusCall: true});
         else
             this.desktop.open('teams');
+    }
+
+    // Teams sections come from the Chrome extension only.
+    teamsListAvailable() {
+        const state = this.appState('teams');
+        return state.web && !state.desktop;
     }
 
     // Claude Code and Codex
@@ -356,15 +381,21 @@ export class Model extends EventEmitter {
         }
     }
 
+    // Pull requests, from GitHub's API with the token set in the settings window.
     pollGitHub() {
         return this.poll('github', async () => {
-            const gh = which('gh');
-            if (this.config.github.enabled === false || !gh) {
+            const {enabled, token} = this.config.github;
+            if (enabled === false || !token) {
                 this.prs = null;
                 return;
             }
-            const out = await run(gh, ['api', 'graphql', '-f', `query=${GITHUB_QUERY}`]);
-            this.prs = parsePullRequests(JSON.parse(out));
+            const out = await fetchText(`${GITHUB_API}/graphql`, {
+                method: 'POST', body: JSON.stringify({query: githubQuery(this.config.github)}),
+                headers: {Authorization: `Bearer ${token}`, 'User-Agent': 'Noti'},
+            }).catch(e => {
+                throw new Error(/answered 401/.test(e.message) ? 'GitHub rejected the token' : e.message);
+            });
+            this.prs = parsePullRequests(JSON.parse(out), this.config.github);
         });
     }
 
@@ -391,7 +422,7 @@ export class Model extends EventEmitter {
     ticktickSignIn() {
         const {clientId} = this.config.ticktick;
         if (!clientId) {
-            this.host.editConfig();
+            this.host.openSettings('ticktick');
             return;
         }
         this.ticktickState = randomUUID();
@@ -554,8 +585,7 @@ export class Model extends EventEmitter {
             ({id, text, note, status, icon: icon ?? statusIcon(status), action});
         switch (key) {
         case 'teams': {
-            const state = this.appState('teams');
-            if (!state.web || state.desktop)
+            if (!this.teamsListAvailable())
                 return null;
             const sections = this.web.teams.sections ?? [];
             return [{
@@ -644,6 +674,7 @@ export class Model extends EventEmitter {
 
     refresh() {
         const hiddenRows = this.settings.get('hiddenRows');
+        const hideEmpty = this.settings.get('hideEmpty');
         const call = this.currentCall();
         const wasRinging = Boolean(this.ringing);
         this.ringing = call;
@@ -651,7 +682,8 @@ export class Model extends EventEmitter {
         this.visibleRows = new Set();
         for (const key of Object.keys(SOURCES)) {
             const state = this.rowState(key, call);
-            const visible = state.available && !hiddenRows.includes(key);
+            const visible = state.available && !hiddenRows.includes(key) &&
+                !(hideEmpty.includes(key) && rowIsEmpty(state));
             this.rows[key] = {...state, visible};
             this.counts[key] = state.count;
             if (visible && !state.closed)
@@ -697,9 +729,9 @@ export class Model extends EventEmitter {
     // What the window draws. Colours come from the theme here, so the page
     // only lays things out.
     view() {
-        const t = paletteFor(this.settings.get('theme'));
+        const t = paletteFor(this.settings.get('theme'), this.look());
         const ghost = this.settings.get('ghost');
-        let border = ghost ? t.ghost : t.border;
+        let border = ghost ? t.lockedBorder : t.border;
         if (this.alerting)
             border = t.accent;
         if (this.ringing && this.ringPhase)
@@ -722,6 +754,7 @@ export class Model extends EventEmitter {
                 count: state.closed ? '–' : state.badge ?? number,
                 miniCount: !state.closed && (state.badge ? true : state.count > 0),
                 running: CHIP_ROWS.has(key) ? state.running ?? 0 : 0,
+                open: this.openList === key,
                 look: looks[state.kind],
                 pulse: this.pulses?.[key] ?? 0,
             };
@@ -747,13 +780,20 @@ export class Model extends EventEmitter {
                 }
                 out.push({title: group.title, items});
             }
-            list = {key: this.openList, groups: out, more: hidden};
+            list = {key: this.openList, title: SOURCES[this.openList].name, groups: out, more: hidden};
         }
         return {
-            theme: t, ghost, border, hover: this.hover,
+            theme: t, ghost, border, hover: this.hover && this.settings.get('fadeOnHover'),
+            fade: ghost && this.settings.get('fadeOnHover'),
             small: this.settings.get('size') === 'small',
             rows, list,
         };
+    }
+
+    // The settings that change how the widget looks, for paletteFor.
+    look() {
+        const s = this.settings;
+        return {opacity: s.get('opacity'), border: s.get('borderColor'), lockedBorder: s.get('lockedBorderColor')};
     }
 
     statusColor(t, status) {
@@ -781,35 +821,67 @@ export class Model extends EventEmitter {
         action?.();
     }
 
-    // Updates, read through the GitHub CLI because the repository is private.
+    // Updates, read from GitHub's releases with the same token as the GitHub
+    // row, because the repository is private. The GitHub CLI is the fallback.
 
     setUpdate(state, extra = {}) {
         this.update = {...this.update, state, ...extra};
         this.emit('menu');
     }
 
+    githubHeaders(accept = 'application/vnd.github+json') {
+        return {Authorization: `Bearer ${this.config.github.token}`, 'User-Agent': 'Noti', Accept: accept};
+    }
+
+    // The newest release: {tag, assets: [{name, url}]}.
+    async latestRelease() {
+        if (this.config.github.token) {
+            const release = JSON.parse(await fetchText(`${GITHUB_API}/repos/${REPO}/releases/latest`, {headers: this.githubHeaders()}));
+            return {tag: release.tag_name, assets: (release.assets ?? []).map(a => ({name: a.name, url: a.url}))};
+        }
+        const gh = which('gh');
+        if (!gh)
+            throw Object.assign(new Error('no token'), {code: 'no-token'});
+        const out = await run(gh, ['release', 'view', '--repo', REPO, '--json', 'tagName', '--jq', '.tagName']);
+        return {tag: out.trim(), assets: []};
+    }
+
+    // Saves a release asset into a folder, and returns its path.
+    async downloadAsset(release, name, folder) {
+        const file = path.join(folder, name);
+        const asset = release.assets.find(a => a.name === name);
+        if (asset) {
+            const response = await fetch(asset.url, {headers: this.githubHeaders('application/octet-stream'), signal: AbortSignal.timeout(600000)});
+            if (!response.ok)
+                throw new Error(`download answered ${response.status}`);
+            fs.writeFileSync(file, Buffer.from(await response.arrayBuffer()));
+        } else {
+            await run(which('gh'), ['release', 'download', release.tag, '--repo', REPO, '--pattern', name, '--dir', folder], {timeout: 600});
+        }
+        return file;
+    }
+
     async checkForUpdates() {
         if (this.update.state === 'checking' || this.update.state === 'installing')
             return;
-        const gh = which('gh');
-        if (!gh) {
-            this.setUpdate('no-gh');
-            return;
-        }
         this.setUpdate('checking');
         try {
-            const out = await run(gh, ['release', 'view', '--repo', REPO, '--json', 'tagName', '--jq', '.tagName']);
-            const latest = out.trim().replace(/^v/, '');
+            const release = await this.latestRelease();
+            const latest = release.tag.replace(/^v/, '');
             if (!newerThan(latest, this.version)) {
                 this.setUpdate('current');
                 return;
             }
-            this.setUpdate('available', {latest});
+            this.setUpdate('available', {latest, release});
             if (this.settings.get('notifiedVersion') !== latest) {
                 this.settings.set('notifiedVersion', latest);
                 this.host.notify('Noti update', `Version ${latest} is available. Install it from the Noti menu.`);
             }
         } catch (e) {
+            if (e.code === 'no-token') {
+                this.setUpdate('no-token');
+                return;
+            }
             console.error(`noti: update check failed: ${e.message}`);
             this.setUpdate('error');
         }
@@ -827,18 +899,18 @@ export class Model extends EventEmitter {
                 return ['not installed', null];
             return ['connect', () => this.host.connectHooks(key)];
         case 'github':
-            if (!which('gh'))
-                return ['needs the GitHub CLI', () => this.host.openUri('https://cli.github.com')];
             if (this.config.github.enabled === false)
-                return ['off', () => this.host.editConfig()];
+                return ['off', () => this.host.openSettings('github')];
+            if (!this.config.github.token)
+                return ['add a token', () => this.host.openSettings('github')];
             if (error.github)
-                return ['check gh auth status', () => this.host.editConfig()];
+                return [error.github === 'GitHub rejected the token' ? 'token rejected' : 'cannot connect', () => this.host.openSettings('github')];
             return [this.prs ? `${this.prs.items.length} pull requests` : 'checking…', null];
         case 'jenkins':
             if (!jenkinsUrls(this.config.jenkins).length)
-                return ['set up', () => this.host.editConfig()];
+                return ['set up', () => this.host.openSettings('jenkins')];
             if (error.jenkins)
-                return ['cannot connect', () => this.host.editConfig()];
+                return ['cannot connect', () => this.host.openSettings('jenkins')];
             return [this.jenkins ? `${this.jenkins.items.length} jobs` : 'checking…', null];
         case 'calendar': {
             const links = (this.config.calendar.ics ?? []).length;
@@ -848,12 +920,12 @@ export class Model extends EventEmitter {
             if (links)
                 parts.push(`${links} link${links > 1 ? 's' : ''}`);
             if (error.calendar)
-                return ['link failed', () => this.host.editConfig()];
-            return [parts.join(' + ') || 'off', () => this.host.editConfig()];
+                return ['link failed', () => this.host.openSettings('calendar')];
+            return [parts.join(' + ') || 'off', () => this.host.openSettings('calendar')];
         }
         case 'ticktick':
             if (!this.config.ticktick.clientId || !this.config.ticktick.clientSecret)
-                return ['set up', () => this.host.editConfig()];
+                return ['set up', () => this.host.openSettings('ticktick')];
             if (!this.readData('ticktick.json')?.access_token)
                 return ['sign in', () => this.ticktickSignIn()];
             if (error.ticktick)
@@ -861,7 +933,7 @@ export class Model extends EventEmitter {
             return [this.tasks ? `${this.tasks.items.length} due` : 'checking…', null];
         case 'apps': {
             if (this.config.appBadges.enabled === false)
-                return ['off', () => this.host.editConfig()];
+                return ['off', () => this.host.openSettings('apps')];
             const n = this.badgeApps().length;
             return [n ? `${n} with badges` : 'none yet', null];
         }

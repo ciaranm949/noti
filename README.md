@@ -39,7 +39,7 @@ Teams and Outlook can be the desktop apps or the web apps in Chrome. On Linux, N
 | **Agent list.** Click the Agents row to see each herdr workspace and its status, grouped by machine. The blue chip counts running agents, the red badge counts agents waiting for you or done. | <img src="docs/screenshots/widget-agents.png" alt="Agent list"> |
 | **Small mode.** A compact strip, with the same agent list and call alert. | <img src="docs/screenshots/widget-small-agents.png" alt="Small mode with agent list"> |
 | **No tab open.** Outlook is struck through because no Outlook tab is open in Chrome. | <img src="docs/screenshots/widget-tab-closed.png" alt="Outlook row struck through"> |
-| **Click through mode.** A blue border shows that clicks pass through to the window underneath. | <img src="docs/screenshots/widget-click-through.png" alt="Widget with blue click through border"> |
+| **Click through mode.** A solid widget with a coloured border shows that clicks pass through to the window underneath. | <img src="docs/screenshots/widget-click-through.png" alt="Widget with blue click through border"> |
 | **Tray icon.** The Noti logo in the top bar, with the total unread count beside it. | <img src="docs/screenshots/tray-icon.png" alt="Tray icon"> |
 | **Tray menu.** All options live here, so the widget stays uncluttered. Open **Keyboard shortcuts** to see and change every shortcut. | <img src="docs/screenshots/tray-shortcuts.png" alt="Tray menu with keyboard shortcuts"> |
 
@@ -54,7 +54,7 @@ Teams and Outlook can be the desktop apps or the web apps in Chrome. On Linux, N
 - Event driven: herdr agent changes arrive over herdr's event socket, and Teams and Outlook changes are pushed by the companion Chrome extension, Noti for Chrome, as the pages change.
 - Strikes through Teams or Outlook when no tab for it is open.
 - Agent list with each agent's herdr workspace and status, grouped by machine when you have saved herdr remote machines. Click one to focus it in herdr.
-- Click through mode: clicks pass to the window underneath, and the widget fades out while the pointer is over it.
+- Click through mode: clicks pass to the window underneath. The widget stays solid with a border, and can optionally fade out while the pointer is over it.
 - Big or Small layout, 16 colour themes, and badge text that always contrasts with its badge.
 - Drag to move. Dropping near a corner snaps it there.
 - Installs its Chrome extension for you, and keeps it updated.
@@ -65,7 +65,7 @@ Teams and Outlook can be the desktop apps or the web apps in Chrome. On Linux, N
 - GNOME Shell 46 (Ubuntu 24.04), Wayland or X11
 - Google Chrome or Chromium, for Teams and Outlook
 - `python3`, `openssl` and `curl`, which Ubuntu includes
-- Optional: [herdr](https://herdr.dev) for the Agents row, the GitHub CLI (`gh`) for the GitHub row
+- Optional: [herdr](https://herdr.dev) for the Agents row, a GitHub token for the GitHub row (entered in Settings)
 
 ## Install
 
@@ -130,7 +130,7 @@ On macOS, Noti reads the badges on Teams, Outlook and other Dock icons, and inco
 
 **Settings and data** live in `%APPDATA%\Noti` on Windows and `~/Library/Application Support/Noti` on macOS: `config.json` is the same integration settings file as on Linux.
 
-**Updates** work as on Linux, through the GitHub CLI: **Install update** downloads the new version, replaces the app and restarts it.
+**Updates** work as on Linux, through your GitHub token: **Install update** downloads the new version, replaces the app and restarts it.
 
 **Uninstall.** On Windows, remove Noti in **Settings > Apps**; this also takes the noti command off your Path and stops Noti starting at login. On macOS, quit Noti and delete Noti.app, and delete `/usr/local/bin/noti` if you installed the command. To remove Claude Code and Codex hooks first, run `noti disconnect claude` and `noti disconnect codex`.
 
@@ -138,7 +138,7 @@ On macOS, Noti reads the badges on Teams, Outlook and other Dock icons, and inco
 
 Noti checks the latest GitHub release every 6 hours, and the tray menu shows the installed version with **Check for updates**. When a newer release exists you get a notification, and the menu offers **Install update**, which downloads the release, installs it and reloads Noti. No logout is needed.
 
-Because the repository is private, update checks go through the GitHub CLI using your login. Run `gh auth login` once if the menu says update checks need the GitHub CLI.
+Because the repository is private, update checks use the GitHub token from Settings, then GitHub, with the GitHub CLI as a fallback. The menu says so if no token is set.
 
 Noti for Chrome updates with Noti: when it sees Noti's version change, it asks Chrome to fetch the new package from Noti straight away.
 
@@ -158,11 +158,13 @@ GNOME Shell on Wayland loads each extension's `extension.js` once per login and 
 | Show agents | `Super+Shift+A`, or click the Agents row, then click an agent to focus it |
 | Move | Drag the widget; drop near a corner to snap |
 
-In click through mode the widget ignores the mouse, so use the shortcut or the tray menu to leave it. The Teams and Agents shortcuts still open their lists in click through mode, and show the widget if it is hidden. Press the same shortcut again to close the list. **Show for incoming calls** in the tray menu controls whether a hidden widget appears while a call rings.
+In click through mode the widget ignores the mouse and keeps a solid look with a border, so use the shortcut or the tray menu to leave it. The Teams and Agents shortcuts still open their lists in click through mode, and show the widget if it is hidden. Press the same shortcut again to close the list. **Show for incoming calls** in the tray menu controls whether a hidden widget appears while a call rings.
 
 ## Integrations
 
-Open **Integrations** in the tray menu to see each one's state. Claude Code, Codex and TickTick connect from there; the rest are set in the settings file, which **Edit settings file…** opens: `~/.config/noti/config.json`.
+Open **Settings…** in the tray menu. Each integration has a page with a short setup guide, masked fields for credentials and a **Test** button, so you never edit a file by hand. **Integrations** in the tray menu shows each one's state and opens the matching page. Claude Code, Codex and TickTick connect from there.
+
+The settings are saved in `~/.config/noti/config.json` (on the desktop app, in the app data folder), as in this example:
 
 ```json
 {
@@ -175,6 +177,16 @@ Open **Integrations** in the tray menu to see each one's state. Claude Code, Cod
 ```
 
 Noti reloads the file when you save it. It is readable only by you, as it can hold tokens.
+
+### Appearance and rows
+
+Settings also covers how the widget looks and where it sits:
+
+- **Hide when empty** for each row separately, plus the tray's Rows menu.
+- **Display:** pick the monitor, or drag the widget onto another one and it stays there.
+- **Border colour** (normal and click through) and **opacity**.
+- The open list's app is underlined, with a heading, so you can tell what it belongs to.
+- Teams and Outlook prefer the desktop app when both it and the browser tab are open, and clicking a row brings the existing app or tab forward instead of opening a new one.
 
 ### Claude Code and Codex
 
@@ -200,7 +212,7 @@ Noti for Chrome reads today's meetings from Outlook on the web while an Outlook 
 
 ### GitHub and Jenkins
 
-The GitHub row uses the GitHub CLI and its login (`gh auth login`), every 2 minutes. For Jenkins, set the server URL, your user name and an API token (your Jenkins user page, Configure, API Token), and optionally the jobs to watch as `folder/job` paths. Without jobs, every top level job is watched. Jenkins is checked every minute.
+The GitHub row uses a personal access token (scopes `repo` and `read:user`), created from the link in Settings, GitHub, and checked every 2 minutes. Toggle your own PRs, drafts and review requests there; turn drafts off to show only open PRs. For Jenkins, set the server URL, your user name and an API token (your Jenkins user page, Configure, API Token), and optionally the jobs to watch as `folder/job` paths. Without jobs, every top level job is watched. Jenkins is checked every minute.
 
 ### TickTick
 
@@ -208,7 +220,7 @@ TickTick needs an app registration, once:
 
 1. Go to [developer.ticktick.com](https://developer.ticktick.com), sign in and create an app.
 2. Set its redirect URL to `http://127.0.0.1:47821/ticktick/callback`.
-3. Put its client ID and secret in the settings file under `ticktick`.
+3. Enter its client ID and secret in Settings, TickTick.
 4. Choose **Integrations**, **TickTick** in the tray menu and approve access in the browser.
 
 Noti only asks to read tasks, and checks every 5 minutes.
@@ -234,7 +246,7 @@ Everything is in the tray menu. To change a shortcut, open **Keyboard shortcuts*
 
 - **Nothing appears after installing:** on Wayland, log out and back in once. Check `gnome-extensions info noti@ciaranm949.github.io` reports `ACTIVE`.
 - **Chrome extension does not install:** make sure Noti is running, then restart Chrome. `chrome://policy` should list `ExtensionInstallForcelist`, and `chrome://extensions` should show Noti for Chrome.
-- **Update check failed:** run `gh auth status`, and `gh auth login` if needed.
+- **Update check failed:** check the GitHub token in Settings, GitHub, and press Test.
 - **Errors:** `journalctl --user -b -o cat | grep noti:`
 - **Agents row is empty:** make sure herdr is running (`herdr status`).
 

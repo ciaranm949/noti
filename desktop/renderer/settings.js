@@ -1,0 +1,370 @@
+// The settings window: looks, rows, and every integration with its setup
+// guide. Credentials are typed here and saved by the app; nobody edits the
+// settings file by hand.
+let data = null;
+let current = new URLSearchParams(location.search).get('section') || 'appearance';
+const nav = document.getElementById('nav');
+const page = document.getElementById('page');
+
+const GITHUB_TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=repo,read:user&description=Noti';
+
+// Text with `code` and [link](url) pieces, built without innerHTML.
+function rich(text) {
+    const fragment = document.createDocumentFragment();
+    const pattern = /`([^`]+)`|\[([^\]]+)\]\((https:[^)]+)\)/g;
+    let last = 0;
+    for (const match of text.matchAll(pattern)) {
+        fragment.append(text.slice(last, match.index));
+        if (match[1]) {
+            const code = document.createElement('code');
+            code.textContent = match[1];
+            fragment.append(code);
+        } else {
+            const link = document.createElement('a');
+            link.href = '#';
+            link.textContent = match[2];
+            link.addEventListener('click', event => {
+                event.preventDefault();
+                act('open-url', match[3]);
+            });
+            fragment.append(link);
+        }
+        last = match.index + match[0].length;
+    }
+    fragment.append(text.slice(last));
+    return fragment;
+}
+
+function el(tag, props = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+        if (key === 'class')
+            node.className = value;
+        else if (key.startsWith('on'))
+            node.addEventListener(key.slice(2), value);
+        else if (value !== undefined && value !== null)
+            node[key] = value;
+    }
+    for (const child of children.flat())
+        node.append(child instanceof Node ? child : document.createTextNode(String(child ?? '')));
+    return node;
+}
+
+async function act(name, arg) {
+    return window.noti.invoke('settings:action', {name, arg});
+}
+
+async function setSetting(key, value) {
+    data = await window.noti.invoke('settings:set', {key, value});
+}
+
+async function setConfig(section, values) {
+    data = await window.noti.invoke('config:set', {section, values});
+    drawNav();
+}
+
+function field(label, hint, control, stack = false) {
+    return el('div', {class: `field${stack ? ' stack' : ''}`},
+        el('div', {class: 'label'}, label, hint ? el('small', {}, rich(hint)) : null), control);
+}
+
+function toggle(checked, onChange) {
+    const input = el('input', {type: 'checkbox', checked, onchange: () => onChange(input.checked)});
+    return el('label', {class: 'switch'}, input, el('span'));
+}
+
+function select(options, value, onChange) {
+    const node = el('select', {onchange: () => onChange(node.value)},
+        options.map(([id, name]) => el('option', {value: id, textContent: name, selected: String(id) === String(value)})));
+    return node;
+}
+
+const settingToggle = (label, hint, key) => field(label, hint, toggle(data.settings[key], v => setSetting(key, v)));
+const configToggle = (section, key, label, hint) =>
+    field(label, hint, toggle(data.config[section][key], v => setConfig(section, {[key]: v})));
+
+function configText(section, key, label, hint, {secret = false, placeholder = ''} = {}) {
+    const input = el('input', {type: secret ? 'password' : 'text', value: data.config[section][key] ?? '', placeholder,
+        autocomplete: 'off', spellcheck: false, onchange: () => setConfig(section, {[key]: input.value})});
+    return field(label, hint, input);
+}
+
+function configList(section, key, label, hint, placeholder) {
+    const area = el('textarea', {value: (data.config[section][key] ?? []).join('\n'), placeholder, spellcheck: false,
+        onchange: () => setConfig(section, {[key]: area.value.split('\n').map(l => l.trim()).filter(Boolean)})});
+    return field(label, hint, area, true);
+}
+
+// A colour that can also be "the theme's own".
+function colorField(label, hint, key, fallback) {
+    const value = data.settings[key];
+    const input = el('input', {type: 'color', value: value || fallback, disabled: !value,
+        onchange: () => setSetting(key, input.value)});
+    const useTheme = toggle(!value, on => {
+        input.disabled = on;
+        setSetting(key, on ? '' : input.value);
+    });
+    return field(label, hint, el('div', {class: 'row-actions', style: 'padding:0'}, el('span', {class: 'result'}, 'Theme\'s own'), useTheme, input));
+}
+
+function guide(title, steps) {
+    return el('div', {class: 'guide'}, el('h2', {}, title), el('ol', {}, steps.map(step => el('li', {}, rich(step)))));
+}
+
+function testButton(name, label = 'Test connection') {
+    const result = el('span', {class: 'result'});
+    const button = el('button', {class: 'action', textContent: label, onclick: async () => {
+        result.className = 'result';
+        result.textContent = 'Checking…';
+        const reply = await act('test', name);
+        data = reply.data;
+        drawNav();
+        result.className = `result ${reply.error ? 'bad' : 'ok'}`;
+        result.textContent = reply.error ? reply.error : 'Connected';
+    }});
+    return el('div', {class: 'row-actions'}, button, result);
+}
+
+const SECTIONS = {
+    appearance: {
+        name: 'Appearance',
+        build: () => [
+            el('h1', {}, 'Appearance'),
+            el('p', {class: 'lead'}, 'How the widget looks and where it sits.'),
+            el('div', {class: 'card'},
+                field('Theme', null, select(data.themes, data.settings.theme, v => setSetting('theme', v))),
+                field('Size', null, select([['big', 'Big'], ['small', 'Small']], data.settings.size, v => setSetting('size', v))),
+                field('Background opacity', 'How see through the widget is. Turn the switch on to use the theme\'s own.',
+                    (() => {
+                        const value = data.settings.opacity;
+                        const range = el('input', {type: 'range', min: 20, max: 100, value: Math.round((value ?? 0.95) * 100), disabled: value === null,
+                            onchange: () => setSetting('opacity', Number(range.value) / 100)});
+                        const useTheme = toggle(value === null, on => {
+                            range.disabled = on;
+                            setSetting('opacity', on ? null : Number(range.value) / 100);
+                        });
+                        return el('div', {class: 'row-actions', style: 'padding:0'}, el('span', {class: 'result'}, 'Theme\'s own'), useTheme, range);
+                    })()),
+                colorField('Border colour', 'The widget\'s outline.', 'borderColor', '#808080'),
+                colorField('Locked border colour', 'The outline while the widget is click through, so you can tell it is locked.', 'lockedBorderColor', '#5ac8fa'),
+                settingToggle('Fade while the pointer is over it', 'In click through mode, fade the widget out when the pointer is over it. Off keeps it solid, with only the border showing it is locked.', 'fadeOnHover'),
+                settingToggle('Show for incoming calls', 'A hidden widget appears while a Teams call rings.', 'showForCalls')),
+            el('div', {class: 'card'},
+                field('Display', 'Which screen the widget is on. You can also drag it onto another screen.',
+                    select([['', 'Main display'], ...data.displays.map(d => [d.id, d.label])], data.settings.display ?? '',
+                        v => setSetting('display', v === '' ? null : Number(v)).then(() => setSetting('x', -1)).then(() => setSetting('y', -1)))),
+                field('Corner', 'Where on that screen.',
+                    select([[0, 'Top left'], [1, 'Top right'], [2, 'Bottom left'], [3, 'Bottom right']], data.settings.corner,
+                        v => setSetting('corner', Number(v)).then(() => setSetting('x', -1)).then(() => setSetting('y', -1))))),
+            el('div', {class: 'card'},
+                field('Start at login', null, toggle(data.openAtLogin, v => act('login', v).then(() => window.noti.invoke('settings:get').then(d => {
+                    data = d;
+                })))),
+                field('Keyboard shortcuts', 'Show or hide, click through, and the Teams and agent lists.',
+                    el('button', {class: 'action', textContent: 'Change…', onclick: () => act('shortcuts')}))),
+        ],
+    },
+    rows: {
+        name: 'Rows',
+        build: () => {
+            // Read at click time, so a second change starts from the first.
+            const list = key => data.settings[key];
+            const flip = (key, row, add) => setSetting(key, add ? [...list(key), row] : list(key).filter(k => k !== row));
+            const body = data.rows.map(([key, name]) => el('tr', {},
+                el('td', {}, name),
+                el('td', {class: 'check'}, toggle(!list('hiddenRows').includes(key), on => flip('hiddenRows', key, !on))),
+                el('td', {class: 'check'}, toggle(list('hideEmpty').includes(key), on => flip('hideEmpty', key, on)))));
+            return [
+                el('h1', {}, 'Rows'),
+                el('p', {class: 'lead'}, 'Choose which rows can appear. A row that has nothing to show can also hide until it does.'),
+                el('div', {class: 'card'}, el('table', {},
+                    el('thead', {}, el('tr', {}, el('th', {}, 'Row'), el('th', {class: 'check'}, 'Show'), el('th', {class: 'check'}, 'Hide when empty'))),
+                    el('tbody', {}, body))),
+            ];
+        },
+    },
+    chrome: {
+        name: 'Teams and Outlook',
+        status: () => (data.chromeConnected ? ['Chrome connected', true] : ['', false]),
+        build: () => [
+            el('h1', {}, 'Teams and Outlook'),
+            el('p', {class: 'lead'}, 'Noti reads the Teams and Outlook desktop apps, and the web apps in Chrome. When both are open it uses the desktop app.'),
+            data.desktopSupported ? guide('The desktop apps', data.platform === 'darwin' ? [
+                'Open Teams or Outlook. Noti reads the badge on their Dock icons.',
+                'The first time, macOS asks to let Noti control System Events and use Accessibility. Allow both under System Settings, Privacy & Security.',
+                'Click the Teams row to bring the app forward, or the Teams row while it rings to answer the call.',
+            ] : [
+                'Open new Teams or new Outlook. Noti reads the badge Windows shows on their taskbar icons.',
+                'Incoming Teams calls show with the caller\'s name. Classic Outlook\'s unread count is read from the running Outlook.',
+                'Keep notifications for Teams switched on in Windows settings, because the badges come from them.',
+            ]) : null,
+            guide('Chrome', [
+                'Choose **Set up Chrome extension** below and follow the steps. Until Noti for Chrome is in the Chrome Web Store, Chrome loads it from a folder.',
+                'Once connected, this page shows Chrome connected. The extension also sends your Outlook calendar for the Meetings row.',
+            ].map(t => t.replace(/\*\*/g, ''))),
+            el('div', {class: 'card'},
+                field('Chrome extension', data.chromeConnected ? 'Connected.' : 'Not connected.',
+                    el('button', {class: 'action', textContent: 'Set up Chrome extension…', onclick: () => act('chrome')}))),
+        ],
+    },
+    github: {
+        name: 'GitHub',
+        status: () => statusTag('github'),
+        build: () => [
+            el('h1', {}, 'GitHub'),
+            el('p', {class: 'lead'}, 'Failing checks on your pull requests, and reviews asked of you.'),
+            guide('Set up', [
+                `[Create a token](${GITHUB_TOKEN_URL}) on GitHub. The page opens with the right access already ticked: \`repo\` and \`read:user\`.`,
+                'Choose an expiry, click **Generate token** and copy it.',
+                'Paste it below. It is saved on this computer only, and sent only to GitHub.',
+            ].map(t => t.replace(/\*\*/g, ''))),
+            el('div', {class: 'card'},
+                configToggle('github', 'enabled', 'Show GitHub', null),
+                configText('github', 'token', 'Access token', 'Starts with ghp_ or github_pat_.', {secret: true, placeholder: 'Paste your token'}),
+                testButton('github')),
+            el('div', {class: 'card'},
+                configToggle('github', 'mine', 'My pull requests', 'Your open pull requests, with whether their checks pass.'),
+                configToggle('github', 'drafts', 'Include drafts', 'Off shows only pull requests that are ready for review.'),
+                configToggle('github', 'reviewRequests', 'Review requests', 'Open pull requests where someone asked you to review.')),
+        ],
+    },
+    jenkins: {
+        name: 'Jenkins',
+        status: () => statusTag('jenkins'),
+        build: () => [
+            el('h1', {}, 'Jenkins'),
+            el('p', {class: 'lead'}, 'Failed and running builds.'),
+            guide('Set up', [
+                'Enter your Jenkins address, for example `https://jenkins.example.com`.',
+                'To see private jobs, open your Jenkins user page, then **Configure**, then **Add new Token**, and paste it below with your user name.',
+                'Leave Jobs empty to show every job, or list the ones you want, one per line. Use `folder/job` for jobs inside folders.',
+            ].map(t => t.replace(/\*\*/g, ''))),
+            el('div', {class: 'card'},
+                configText('jenkins', 'url', 'Jenkins address', null, {placeholder: 'https://jenkins.example.com'}),
+                configText('jenkins', 'user', 'User name', 'Only needed for private jobs.'),
+                configText('jenkins', 'token', 'API token', null, {secret: true}),
+                configList('jenkins', 'jobs', 'Jobs', 'One per line. Empty shows all.', 'firmware-release\nteam/nightly-tests'),
+                testButton('jenkins')),
+        ],
+    },
+    calendar: {
+        name: 'Calendar',
+        status: () => statusTag('calendar'),
+        build: () => [
+            el('h1', {}, 'Calendar'),
+            el('p', {class: 'lead'}, 'The Meetings row counts down to your next meeting and reminds you five minutes before.'),
+            guide('Set up', [
+                'Outlook on the web needs nothing more than the Chrome extension: it reads your calendar while an Outlook tab is open.',
+                'For any other calendar, find its secret iCal link. In Google Calendar: Settings, your calendar, **Secret address in iCal format**. In Outlook: Calendar, Share, Publish, then copy the **ICS** link.',
+                'Paste the links below, one per line.',
+            ].map(t => t.replace(/\*\*/g, ''))),
+            el('div', {class: 'card'},
+                configToggle('calendar', 'outlook', 'Outlook on the web', 'Use the meetings the Chrome extension reads from Outlook.'),
+                configList('calendar', 'ics', 'Calendar links', 'Treat these links like passwords: anyone with one can read your calendar.', 'https://calendar.google.com/calendar/ical/.../basic.ics'),
+                testButton('calendar', 'Check links')),
+        ],
+    },
+    ticktick: {
+        name: 'TickTick',
+        status: () => statusTag('ticktick'),
+        build: () => [
+            el('h1', {}, 'TickTick'),
+            el('p', {class: 'lead'}, 'Tasks due today, and overdue ones.'),
+            guide('Set up', [
+                '[Open the TickTick developer site](https://developer.ticktick.com/manage), sign in and click **New App**.',
+                'Set its **OAuth redirect URL** to the address below, exactly, and save.',
+                'Copy the app\'s client ID and client secret into the fields below.',
+                'Click **Sign in to TickTick** and approve access in your browser. Noti only asks to read tasks.',
+            ].map(t => t.replace(/\*\*/g, ''))),
+            el('div', {class: 'card'},
+                field('Redirect URL', 'Copy this into your TickTick app.', el('code', {textContent: data.redirect})),
+                configText('ticktick', 'clientId', 'Client ID', null),
+                configText('ticktick', 'clientSecret', 'Client secret', null, {secret: true}),
+                field('Account', data.ticktickSignedIn ? 'Signed in.' : 'Not signed in.',
+                    el('button', {class: 'action primary', textContent: data.ticktickSignedIn ? 'Sign in again' : 'Sign in to TickTick', onclick: () => act('ticktick-sign-in')})),
+                testButton('ticktick', 'Check tasks')),
+        ],
+    },
+    agents: {
+        name: 'Claude and Codex',
+        status: () => {
+            const connected = ['claude', 'codex'].filter(k => data.hooks[k].connected).length;
+            return [connected ? `${connected} connected` : '', connected > 0];
+        },
+        build: () => [
+            el('h1', {}, 'Claude and Codex'),
+            el('p', {class: 'lead'}, 'Whether Claude Code and Codex are working, waiting for you or done.'),
+            guide('Set up', [
+                'Click **Connect** for the app. Noti adds hooks to its settings file, keeping a backup of the original and leaving your own hooks alone.',
+                'Start a new session. Sessions already running are not reported.',
+                'Codex asks you to approve the new hooks the first time it starts. Disconnect removes only Noti\'s hooks.',
+            ].map(t => t.replace(/\*\*/g, ''))),
+            el('div', {class: 'card'}, ...['claude', 'codex'].map(key => {
+                const info = data.hooks[key];
+                const name = key === 'claude' ? 'Claude Code' : 'Codex';
+                return field(name, !info.installed ? 'Not installed on this computer.' : (info.connected ? 'Connected.' : 'Not connected.'),
+                    info.installed ? el('button', {class: `action${info.connected ? '' : ' primary'}`, textContent: info.connected ? 'Disconnect' : 'Connect',
+                        onclick: async () => {
+                            data = await act(info.connected ? 'disconnect' : 'connect', key);
+                            setTimeout(async () => {
+                                data = await window.noti.invoke('settings:get');
+                                show(current);
+                            }, 600);
+                        }}) : el('span'));
+            })),
+            el('p', {class: 'lead'}, 'The herdr Agents row needs no setup: it appears when herdr is installed.'),
+        ],
+    },
+    apps: {
+        name: 'App badges',
+        status: () => statusTag('apps'),
+        build: () => [
+            el('h1', {}, 'App badges'),
+            el('p', {class: 'lead'}, `Unread badges other apps show on their ${data.platform === 'darwin' ? 'Dock' : 'taskbar'} icons, such as Slack or Signal.`),
+            el('div', {class: 'card'},
+                configToggle('appBadges', 'enabled', 'Show the Apps row', null),
+                configList('appBadges', 'ignore', 'Ignore these apps', 'One per line, by name.', 'Slack')),
+        ],
+    },
+};
+
+function statusTag(key) {
+    const status = data.status[key];
+    if (!status)
+        return ['', false];
+    return [status.text, /^(connected|\d)/.test(status.text) || /pull requests|jobs|due|Outlook|links|with badges/.test(status.text)];
+}
+
+const GROUPS = [
+    ['Widget', ['appearance', 'rows']],
+    ['Integrations', ['chrome', 'github', 'jenkins', 'calendar', 'ticktick', 'agents', 'apps']],
+];
+
+function drawNav() {
+    nav.replaceChildren();
+    for (const [title, keys] of GROUPS) {
+        nav.append(el('h3', {}, title));
+        for (const key of keys) {
+            const section = SECTIONS[key];
+            const [text, ok] = section.status ? section.status() : ['', false];
+            nav.append(el('button', {class: key === current ? 'current' : '', onclick: () => show(key)},
+                el('span', {}, section.name), el('span', {class: `tag${ok ? ' ok' : ''}`}, text)));
+        }
+    }
+}
+
+function show(key) {
+    current = SECTIONS[key] ? key : 'appearance';
+    drawNav();
+    page.replaceChildren(...SECTIONS[current].build());
+}
+
+window.noti.on('section', key => {
+    const map = {integrations: 'chrome', github: 'github', jenkins: 'jenkins', calendar: 'calendar', ticktick: 'ticktick', apps: 'apps'};
+    show(map[key] ?? key);
+});
+
+window.noti.invoke('settings:get').then(value => {
+    data = value;
+    show(current === 'integrations' ? 'chrome' : current);
+});

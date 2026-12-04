@@ -111,6 +111,7 @@ export async function selfTest(noti, dir) {
     loadSample(model);
     settings.set('hiddenRows', []);
     await sleep(800);
+    noti.settingsAction = noti.settingsAction.bind(noti);
 
     await attempt('rows', async () => {
         const view = model.view();
@@ -151,11 +152,85 @@ export async function selfTest(noti, dir) {
     settings.set('theme', 'dark');
 
     await attempt('ghost', async () => {
+        settings.set('lockedBorderColor', '#ff00ff');
         settings.set('ghost', true);
         await sleep(300);
-        const ghost = model.view().ghost;
+        const view = model.view();
+        // Locked mode keeps the widget solid and shows only the border.
+        const solid = view.fade === false && view.border === '#ff00ff';
+        await shot('widget-locked');
+        settings.set('fadeOnHover', true);
+        const fades = model.view().fade === true;
+        settings.set('fadeOnHover', false);
         settings.set('ghost', false);
-        report('ghost', ghost, '');
+        settings.set('lockedBorderColor', '');
+        report('ghost', view.ghost && solid && fades, `solid=${solid} border=${view.border} fade option=${fades}`);
+    });
+
+    await attempt('looks', async () => {
+        settings.set('opacity', 0.5);
+        settings.set('borderColor', '#00ff00');
+        const view = model.view();
+        const ok = view.theme.bg === 'rgba(22, 22, 28, 0.5)' && view.border === '#00ff00';
+        await shot('widget-looks');
+        settings.set('opacity', null);
+        settings.set('borderColor', '');
+        report('looks', ok, `bg=${view.theme.bg} border=${view.border}`);
+    });
+
+    await attempt('hide empty', async () => {
+        const saved = model.desktop.state;
+        model.desktop.state = {...saved, outlook: {running: true, count: 0, call: null}};
+        settings.set('hideEmpty', ['outlook', 'teams']);
+        model.refresh();
+        const hidden = !model.view().rows.some(r => r.key === 'outlook');
+        const stays = model.view().rows.some(r => r.key === 'teams');
+        settings.set('hideEmpty', []);
+        model.desktop.state = saved;
+        model.refresh();
+        const back = model.view().rows.some(r => r.key === 'outlook');
+        report('hide empty', hidden && stays && back, `empty row hidden=${hidden} row with a count stays=${stays} shows again=${back}`);
+    });
+
+    await attempt('list heading', async () => {
+        model.clickRow('prs');
+        const view = model.view();
+        const ok = view.list.title === 'GitHub' && view.rows.find(r => r.key === 'prs').open && !view.rows.find(r => r.key === 'agents').open;
+        model.clickRow('prs');
+        report('list heading', ok, `title=${view.list.title}`);
+    });
+
+    await attempt('displays', async () => {
+        const items = noti.displayItems();
+        const area = noti.workArea();
+        report('displays', items.length >= 2 && area.width > 0, `menu items=${items.length}`);
+    });
+
+    await attempt('settings', async () => {
+        noti.saveConfig('github', {token: 'ghp_selftest', drafts: false, mine: 'not a boolean', unknown: 1});
+        noti.saveConfig('jenkins', {url: 'https://jenkins.example.com', jobs: ['a', 'b/c']});
+        const file = JSON.parse(fs.readFileSync(noti.configPath(), 'utf8'));
+        const saved = file.github.token === 'ghp_selftest' && file.github.drafts === false && file.github.mine === undefined && !('unknown' in file.github);
+        const mode = process.platform === 'win32' ? 0o600 : fs.statSync(noti.configPath()).mode & 0o777;
+        const live = model.config.github.token === 'ghp_selftest' && model.config.jenkins.jobs.length === 2;
+        for (const section of ['github', 'appearance', 'rows', 'ticktick', 'agents']) {
+            noti.openSettings(section);
+            await sleep(900);
+            if (section === 'github' || section === 'appearance' || section === 'ticktick') {
+                try {
+                    const image = await Promise.race([noti.settingsWindow.webContents.capturePage(), sleep(10000).then(() => {
+                        throw new Error('capture timed out');
+                    })]);
+                    fs.writeFileSync(path.join(dir, `settings-${section}.png`), image.toPNG());
+                } catch (e) {
+                    report(`shot settings-${section}`, false, e.message);
+                }
+            }
+        }
+        const text = await noti.settingsWindow.webContents.executeJavaScript('document.getElementById("page").innerText');
+        const drawn = /Claude and Codex|Connect/.test(text);
+        noti.settingsWindow.close();
+        report('settings', saved && mode === 0o600 && live && drawn, `saved=${saved} mode=${mode.toString(8)} live=${live} page drawn=${drawn}`);
     });
 
     await attempt('endpoints', async () => {
@@ -170,9 +245,11 @@ export async function selfTest(noti, dir) {
         const state = await (await post('/state', {teams: {open: true, count: 4, sections: [{name: 'Chat', count: 4}]}, outlook: {open: false}, version: 'x'})).json();
         await sleep(100);
         model.refresh();
+        // The desktop app is open in the sample, so its count of 3 wins over Chrome's 4.
+        const preferred = model.counts.teams === 3 && model.web.teams.count === 4;
         const ok = noHeader === 403 && created === 200 && listed.some(j => j.id === 'selftest') && hook === 204 && unknown === 404 &&
-            model.sessions.has('claude|st') && state.version === app.getVersion() && model.counts.teams === 4;
-        report('endpoints', ok, `403=${noHeader} job=${created} listed=${listed.length} hook=${hook} unknown=${unknown} teams=${model.counts.teams}`);
+            model.sessions.has('claude|st') && state.version === app.getVersion() && preferred;
+        report('endpoints', ok, `403=${noHeader} job=${created} listed=${listed.length} hook=${hook} unknown=${unknown} teams=${model.counts.teams} web=${model.web.teams.count}`);
     });
 
     await attempt('socket', async () => {
@@ -187,10 +264,23 @@ export async function selfTest(noti, dir) {
         const extension = await open('chrome-extension://abcdefghijklmnopabcdefghijklmnop');
         await sleep(100);
         model.tellChrome({openTeams: 'Chat'});
+        // Opening an app that only runs in Chrome focuses its tab, and opening
+        // one that runs on the desktop does not touch Chrome.
+        const saved = model.desktop.state;
+        model.desktop.state = {...saved, teams: {running: false, count: 0, call: null}};
+        model.openApp('teams');
+        let opened = '';
+        model.desktop.open = key => {
+            opened = key;
+        };
+        model.desktop.state = saved;
+        model.openApp('teams');
         await sleep(300);
         extension.ws.close();
         const got = extension.messages.some(m => JSON.parse(m).openTeams === 'Chat');
-        report('socket', !page.ok && extension.ok && got, `page refused=${!page.ok} extension=${extension.ok} command=${got}`);
+        const focused = extension.messages.some(m => JSON.parse(m).focusApp === 'teams');
+        report('socket', !page.ok && extension.ok && got && focused && opened === 'teams',
+            `page refused=${!page.ok} extension=${extension.ok} command=${got} focus tab=${focused} desktop app=${opened}`);
     });
 
     await attempt('call', async () => {

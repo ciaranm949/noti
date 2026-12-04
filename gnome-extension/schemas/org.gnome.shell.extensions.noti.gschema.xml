@@ -5,7 +5,31 @@
     <key name="ghost" type="b">
       <default>false</default>
       <summary>Click through mode</summary>
-      <description>The widget ignores clicks and fades out while the pointer is over it.</description>
+      <description>The widget ignores clicks. Its border shows it is locked.</description>
+    </key>
+    <key name="fade-on-hover" type="b">
+      <default>false</default>
+      <summary>Fade a click through widget while the pointer is over it</summary>
+    </key>
+    <key name="hide-empty-rows" type="as">
+      <default>[]</default>
+      <summary>Rows that disappear while they have nothing to show</summary>
+    </key>
+    <key name="monitor" type="i">
+      <default>-1</default>
+      <summary>Monitor number the widget is on, or -1 for the primary monitor</summary>
+    </key>
+    <key name="opacity" type="d">
+      <default>-1.0</default>
+      <summary>Background opacity from 0.2 to 1, or -1 for the theme's own</summary>
+    </key>
+    <key name="border-color" type="s">
+      <default>''</default>
+      <summary>Border colour as #rrggbb, or empty for the theme's own</summary>
+    </key>
+    <key name="locked-border-color" type="s">
+      <default>''</default>
+      <summary>Border colour while click through, as #rrggbb, or empty for the theme's own</summary>
     </key>
     <key name="hidden" type="b">
       <default>false</default>

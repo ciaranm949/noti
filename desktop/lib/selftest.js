@@ -309,7 +309,7 @@ function removeWhenGone(folder) {
         fs.rmSync(folder, {recursive: true, force: true});
         return;
     }
-    const script = `$p = ${process.pid}; while (Get-Process -Id $p -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 200 }; ` +
+    const script = `$p = ${process.pid}; while (Get-Process -Id $p -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 200 }; Start-Sleep 2; ` +
         `Remove-Item -LiteralPath '${folder.replace(/'/g, "''")}' -Recurse -Force -ErrorAction SilentlyContinue`;
     spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {detached: true, stdio: 'ignore', windowsHide: true}).unref();
 }

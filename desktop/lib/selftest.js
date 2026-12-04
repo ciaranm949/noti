@@ -3,6 +3,7 @@
 // screenshots and results.txt in FOLDER, and exits 1 if a check failed.
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -231,6 +232,30 @@ export async function selfTest(noti, dir) {
         const drawn = /Claude and Codex|Connect/.test(text);
         noti.settingsWindow.close();
         report('settings', saved && mode === 0o600 && live && drawn, `saved=${saved} mode=${mode.toString(8)} live=${live} page drawn=${drawn}`);
+    });
+
+    await attempt('services', async () => {
+        // A local stand in for Sentry, and the Chrome extension reporting a Gmail tab.
+        const stub = http.createServer((req, res) => {
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify(req.headers.authorization === 'Bearer selftest'
+                ? [{id: '1', title: 'Boom', level: 'error', count: '3', project: {slug: 'api'}, permalink: 'https://sentry.example/1'}]
+                : []));
+        });
+        await new Promise(resolve => stub.listen(0, '127.0.0.1', resolve));
+        try {
+            noti.saveConfig('sentry', {token: 'selftest', organization: 'org', host: `http://127.0.0.1:${stub.address().port}`});
+            const error = await model.test('sentry');
+            model.onState({gmail: {open: true, count: 5}, slack: {open: false}, version: 'x'});
+            model.refresh();
+            const sentry = model.rows.sentry;
+            const gmail = model.rows.gmail;
+            const ok = error === null && sentry?.visible && sentry.count === 1 && model.listFor('sentry')[0].items[0].text === 'Boom' &&
+                gmail?.visible && gmail.count === 5 && !model.rows.slack.visible;
+            report('services', ok, `error=${error} sentry=${sentry?.count} gmail=${gmail?.count} slack visible=${model.rows.slack.visible}`);
+        } finally {
+            stub.close();
+        }
     });
 
     await attempt('endpoints', async () => {

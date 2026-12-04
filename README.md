@@ -214,6 +214,38 @@ Noti for Chrome reads today's meetings from Outlook on the web while an Outlook 
 
 The GitHub row uses a personal access token (scopes `repo` and `read:user`), created from the link in Settings, GitHub, and checked every 2 minutes. Toggle your own PRs, drafts and review requests there; turn drafts off to show only open PRs. For Jenkins, set the server URL, your user name and an API token (your Jenkins user page, Configure, API Token), and optionally the jobs to watch as `folder/job` paths. Without jobs, every top level job is watched. Jenkins is checked every minute.
 
+### More services
+
+Each of these has its own page in Settings with a setup guide, masked credentials and a **Test** button. A row shows only once its service is set up.
+
+| Service | What the row shows | Credential |
+|---|---|---|
+| GitLab | Your merge requests, ones assigned to you and review requests | Access token (`read_api`) |
+| Sentry | Unresolved issues | Auth token and organisation |
+| Linear | Issues assigned to you | API key |
+| Jira Cloud | Issues assigned to you | Site, email and API token |
+| Todoist | Tasks due today and overdue | API token |
+| Asana | Tasks due today and overdue | Access token and workspace |
+| Notion | Not done pages in a database | Integration token and database |
+| PagerDuty | Triggered and acknowledged incidents | Read only API key |
+| Vercel | The latest deployment of each project | Token |
+| Netlify | The state of each site's live deploy | Token |
+
+### Mail and chat tabs
+
+Noti for Chrome also reads the unread count from open Gmail, Slack, Discord, WhatsApp Web and Telegram Web tabs, with nothing to set up. The row appears while the tab is open, and clicking it brings the tab forward. The extension asks for access to those sites when it updates. The desktop apps of the same services show in the Apps row through their badges.
+
+### Terminal commands
+
+Add one line to your shell startup file and any command that runs longer than 10 seconds shows in the Jobs list, then turns done or failed:
+
+```sh
+eval "$(noti shell-hook zsh)"    # in ~/.zshrc; use bash in ~/.bashrc
+noti shell-hook fish | source    # in ~/.config/fish/config.fish
+```
+
+Set `NOTI_SHELL_MIN` to change the 10 seconds, and `NOTI_SHELL_IGNORE` to list commands that are never reported (editors, `ssh` and `less` are skipped by default).
+
 ### TickTick
 
 TickTick needs an app registration, once:

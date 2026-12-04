@@ -69,6 +69,11 @@ export default class ShotsDriver extends Extension {
             ext._web = {
                 teams: {open: true, count: 4, sections},
                 outlook: {open: outlookOpen, count: outlookOpen ? 12 : 0, sections: []},
+                gmail: {open: true, count: 7},
+                slack: {open: true, count: 2},
+                discord: {open: false, count: 0},
+                whatsapp: {open: false, count: 0},
+                telegram: {open: false, count: 0},
             };
             ext._webSeen = GLib.get_monotonic_time();
             ext._refresh();
@@ -346,6 +351,13 @@ export default class ShotsDriver extends Extension {
             location: '', url: '', description: 'Join: https://teams.microsoft.com/l/meetup-join/sample',
         });
         ext._icsEvents = new Map([['sample', [meeting('Design review', 12, 30), meeting('Sprint planning', 180, 60)]]]);
+        ext._providerData = {
+            sentry: {attention: 2, working: 0, items: [
+                {id: 's1', title: 'TypeError in checkout', note: '42× · web', status: 'failed', url: ''},
+                {id: 's2', title: 'Slow query warning', note: '5× · api', status: 'waiting', url: ''},
+            ]},
+            gitlab: {attention: 1, working: 0, items: [{id: 'g1', title: 'api!14 Add retry', note: 'review requested', status: 'waiting', url: ''}]},
+        };
         ext._refresh();
     }
 
@@ -355,7 +367,10 @@ export default class ShotsDriver extends Extension {
         ext._settings.set_strv('hidden-rows', []);
         await sleep(200);
         const shown = Object.keys(ext._rows).filter(key => ext._rows[key].row.visible);
-        const all = shown.length === Object.keys(ext._rows).length;
+        // Services nobody set up, and tabs that are closed, stay out of the way.
+        const expected = ['teams', 'outlook', 'meeting', 'agents', 'claude', 'codex', 'jobs', 'prs', 'jenkins', 'tasks', 'apps',
+            'gmail', 'slack', 'sentry', 'gitlab'];
+        const all = shown.length === expected.length && expected.every(key => shown.includes(key));
         const before = ext._counts.claude;
         ext._openList = 'claude';
         ext._refresh();

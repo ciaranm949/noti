@@ -486,7 +486,7 @@ export default class NotiWidget {
     // ringing) and how many things are running.
     _rowState(key, call) {
         if (WEB_APPS[key]) {
-            const web = this._web[key];
+            const web = this._web[key] ?? {open: false, count: 0};
             const open = this._webMode() === 'live' && web.open;
             return {available: open, count: open ? web.count : 0, kind: open && web.count > 0 ? 'active' : 'idle'};
         }

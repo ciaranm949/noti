@@ -1,0 +1,196 @@
+// noti: report jobs to the Noti widget, and connect Claude Code and Codex.
+// The Windows and Mac version of gnome-extension/noti-cli.py; Noti runs it
+// with its own copy of Node.
+import {spawn} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+import {HOOK_PORT, withCodexHooksFeature, withHooks} from './shared/core/hooks.js';
+
+const BASE = `http://127.0.0.1:${process.env.NOTI_PORT || HOOK_PORT}`;
+const STATUSES = ['working', 'waiting', 'done', 'failed', 'idle'];
+const APPS = ['claude', 'codex'];
+const USAGE = `Usage:
+  noti set ID [--title T] [--status S] [--detail D] [--url U] [--ttl SECONDS] [--quiet]
+  noti run ID [--title T] [--detail D] [--url U] -- COMMAND [ARGS...]
+  noti clear ID
+  noti list
+  noti connect claude|codex
+  noti disconnect claude|codex
+
+Statuses: ${STATUSES.join(', ')}. A done or failed job shows in Noti until
+you click it, and clears itself after a day.`;
+
+export function hookFile(app, home = os.homedir()) {
+    return app === 'claude' ? path.join(home, '.claude', 'settings.json') : path.join(home, '.codex', 'hooks.json');
+}
+
+// Writes through a temporary file, keeping one backup of the file as it was
+// before Noti first changed it.
+function writeKeepingBackup(file, text) {
+    const backup = `${file}.noti-backup`;
+    if (fs.existsSync(file) && !fs.existsSync(backup))
+        fs.copyFileSync(file, backup);
+    fs.mkdirSync(path.dirname(file), {recursive: true});
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, text);
+    fs.renameSync(tmp, file);
+}
+
+// Adds or removes Noti's hooks. Throws when the app is not installed.
+export function setHooks(app, connect, {home = os.homedir(), platform = process.platform} = {}) {
+    const file = hookFile(app, home);
+    if (!fs.existsSync(path.dirname(file)))
+        throw new Error(`${path.dirname(file)} not found; is ${app} installed?`);
+    const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    const data = withHooks(text.trim() ? JSON.parse(text) : {}, app, connect, platform);
+    writeKeepingBackup(file, `${JSON.stringify(data, null, 2)}\n`);
+    if (app === 'codex' && connect) {
+        const config = path.join(home, '.codex', 'config.toml');
+        const before = fs.existsSync(config) ? fs.readFileSync(config, 'utf8') : '';
+        const after = withCodexHooksFeature(before);
+        if (after !== before)
+            writeKeepingBackup(config, after);
+    }
+    return file;
+}
+
+async function request(method, route, body) {
+    const response = await fetch(`${BASE}${route}`, {
+        method, signal: AbortSignal.timeout(3000),
+        headers: {'X-Noti': '1', 'Content-Type': 'application/json'},
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await response.text();
+    const value = text ? JSON.parse(text) : null;
+    if (!response.ok)
+        throw Object.assign(new Error(value?.error ?? `Noti answered ${response.status}`), {answered: true});
+    return value;
+}
+
+async function sendJob(job) {
+    try {
+        await request('POST', '/jobs', job);
+        return true;
+    } catch (e) {
+        console.error(`noti: ${e.answered ? e.message : 'Noti is not running'}`);
+        return false;
+    }
+}
+
+function parseOptions(args, names) {
+    const options = {};
+    const rest = [];
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i];
+        if (arg === '--') {
+            options.command = args.slice(i + 1);
+            break;
+        }
+        const name = arg.startsWith('--') ? arg.slice(2) : null;
+        if (name === 'quiet') {
+            options.quiet = true;
+        } else if (name && names.includes(name)) {
+            if (i + 1 >= args.length)
+                throw new Error(`--${name} needs a value`);
+            options[name] = args[++i];
+        } else if (name) {
+            throw new Error(`unknown option --${name}`);
+        } else {
+            rest.push(arg);
+        }
+    }
+    return {options, rest};
+}
+
+function compact(object) {
+    return Object.fromEntries(Object.entries(object).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+}
+
+export async function main(argv) {
+    const [command, ...args] = argv;
+    if (!command || command === '-h' || command === '--help' || command === 'help') {
+        console.log(USAGE);
+        return command ? 0 : 2;
+    }
+    if (command === 'set') {
+        const {options, rest} = parseOptions(args, ['title', 'status', 'detail', 'url', 'ttl']);
+        if (rest.length !== 1)
+            throw new Error('set needs one job ID');
+        const status = options.status ?? 'working';
+        if (!STATUSES.includes(status))
+            throw new Error(`status must be one of ${STATUSES.join(', ')}`);
+        const job = compact({id: rest[0], title: options.title, status, detail: options.detail, url: options.url,
+            ttl: options.ttl === undefined ? undefined : Number(options.ttl)});
+        if (options.quiet)
+            job.notify = false;
+        return await sendJob(job) ? 0 : 1;
+    }
+    if (command === 'run') {
+        const {options, rest} = parseOptions(args, ['title', 'detail', 'url']);
+        if (rest.length !== 1 || !options.command?.length)
+            throw new Error('run needs a job ID, then -- and a command');
+        const base = compact({id: rest[0], title: options.title || options.command.join(' ').slice(0, 80), url: options.url});
+        await sendJob({...base, status: 'working', detail: options.detail ?? ''});
+        const code = await new Promise(resolve => {
+            const child = spawn(options.command[0], options.command.slice(1), {stdio: 'inherit', shell: process.platform === 'win32'});
+            child.on('error', e => {
+                console.error(`noti: ${e.message}`);
+                resolve(127);
+            });
+            child.on('exit', (c, signal) => resolve(c ?? (signal ? 1 : 0)));
+        });
+        await sendJob({...base, status: code === 0 ? 'done' : 'failed', detail: options.detail ?? (code === 0 ? '' : `exit code ${code}`)});
+        return code;
+    }
+    if (command === 'clear') {
+        if (args.length !== 1)
+            throw new Error('clear needs one job ID');
+        return await sendJob({clear: args[0]}) ? 0 : 1;
+    }
+    if (command === 'list') {
+        let jobs;
+        try {
+            jobs = await request('GET', '/jobs');
+        } catch (_e) {
+            console.error('noti: Noti is not running');
+            return 1;
+        }
+        for (const job of jobs)
+            console.log(`${job.status.padEnd(8)} ${job.id.padEnd(24)} ${job.title}${job.detail ? `  (${job.detail})` : ''}`);
+        return 0;
+    }
+    if (command === 'connect' || command === 'disconnect') {
+        const app = args[0];
+        if (!APPS.includes(app))
+            throw new Error(`${command} needs claude or codex`);
+        const file = setHooks(app, command === 'connect');
+        console.log(`${command === 'connect' ? 'Connected' : 'Disconnected'} ${app} (${file})`);
+        if (app === 'codex' && command === 'connect')
+            console.log('Codex asks you to approve the new hooks the next time it starts.');
+        return 0;
+    }
+    if (command === 'hook') {
+        // Kept for hooks written by other versions; the hooks Noti writes post with curl.
+        try {
+            const input = fs.readFileSync(0, 'utf8');
+            await request('POST', `/hook/${args[0]}`, JSON.parse(input || '{}'));
+        } catch (_e) {
+            // Never fail the agent.
+        }
+        return 0;
+    }
+    throw new Error(`unknown command ${command}\n\n${USAGE}`);
+}
+
+// Run as a command, rather than imported by the app.
+if (process.argv[1] && path.basename(process.argv[1]) === path.basename(fileURLToPath(import.meta.url))) {
+    main(process.argv.slice(2)).then(code => {
+        process.exitCode = code;
+    }, e => {
+        console.error(`noti: ${e.message}`);
+        process.exitCode = 2;
+    });
+}

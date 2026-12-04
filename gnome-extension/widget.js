@@ -23,6 +23,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/ticktick.js
 // @include core/ics.js
 // @include core/meetings.js
+// @include core/common.js
 
 // Updates are event driven. This slow poll only recovers from missed events.
 const SAFETY_POLL_SECONDS = 30;
@@ -66,11 +67,6 @@ const ARM_PULSE_SECONDS = 8;
 // herdr only pushes events for this computer, so saved remote machines are polled.
 const REMOTE_POLL_SECONDS = 10;
 const REMOTE_TIMEOUT_SECONDS = 8;
-const STATUS_ORDER = {blocked: 0, done: 1, working: 2, idle: 3, unknown: 4};
-const STATUS_WORDS = {
-    blocked: 'waiting', waiting: 'waiting', done: 'done', working: 'running', idle: 'idle', unknown: 'unknown', failed: 'failed',
-};
-const MAX_LIST_ITEMS = 12;
 // Integrations are polled; everything else is pushed to Noti.
 const GITHUB_POLL_SECONDS = 120;
 const JENKINS_POLL_SECONDS = 60;
@@ -85,53 +81,11 @@ const SIZES = {big: 'Big', small: 'Small'};
 const UPDATE_CHECK_SECONDS = 6 * 3600;
 // Desktop notifications for Teams calls, used when the Chrome extension is
 // not connected. A notification that is never dismissed stops ringing here.
-const CALL_TEXT = /\b(incoming (video |audio )?call|is calling|calling you|call from)\b/i;
 const NOTIFIED_CALL_SECONDS = 60;
 const RING_PULSE_MS = 650;
 const CALL_QUIET_SECONDS = 5;
 
-// True when version a is newer than b, comparing dotted numbers.
-function newerThan(a, b) {
-    const pa = a.split('.').map(Number);
-    const pb = b.split('.').map(Number);
-    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-        if ((pa[i] || 0) !== (pb[i] || 0))
-            return (pa[i] || 0) > (pb[i] || 0);
-    }
-    return false;
-}
-
 const CORNER_NAMES = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
-
-// Teams and Outlook counts come from the Chrome extension in chrome-extension/.
-// Without it, window titles and desktop notifications are used as a fallback.
-// Rows in order. Rows other than Teams and Outlook only show once their
-// source has something: herdr installed, hooks connected, a token set up.
-const SOURCES = {
-    teams: {name: 'Teams', icon: 'teams', uri: 'https://teams.microsoft.com', match: /teams/i},
-    outlook: {name: 'Outlook', icon: 'outlook', uri: 'https://outlook.office.com/mail', match: /outlook/i},
-    meeting: {name: 'Meetings', icon: 'meeting'},
-    agents: {name: 'Agents', icon: 'agents'},
-    claude: {name: 'Claude', icon: 'claude'},
-    codex: {name: 'Codex', icon: 'codex'},
-    jobs: {name: 'Jobs', icon: 'jobs'},
-    prs: {name: 'GitHub', icon: 'prs'},
-    jenkins: {name: 'Jenkins', icon: 'jenkins'},
-    tasks: {name: 'Tasks', icon: 'tasks'},
-    apps: {name: 'Apps', icon: 'apps'},
-};
-// Rows with a chip counting things in progress.
-const CHIP_ROWS = new Set(['agents', 'claude', 'codex', 'jobs', 'prs', 'jenkins']);
-// Integration settings live in a file shared with the Windows and Mac app.
-const DEFAULT_CONFIG = {
-    _about: 'Noti integrations. See https://github.com/ciaranm949/noti#integrations',
-    github: {enabled: true},
-    jenkins: {url: '', user: '', token: '', jobs: []},
-    calendar: {outlook: true, ics: []},
-    ticktick: {clientId: '', clientSecret: ''},
-    appBadges: {enabled: true, ignore: []},
-};
-const WEB_KEYS = ['teams', 'outlook'];
 
 // Runs a command and returns its output. With a timeout, the process is
 // killed if it runs longer, for example an SSH call to a machine that is off.
@@ -157,55 +111,6 @@ async function run(argv, cancellable, timeoutSeconds = 0) {
         if (timer)
             GLib.source_remove(timer);
     }
-}
-
-// Turns herdr agent and workspace lists into the widget's agent records.
-// machine is null for this computer, or a saved herdr machine label.
-function parseAgents(agentOut, workspaceOut, machine) {
-    const labels = new Map();
-    try {
-        for (const w of JSON.parse(workspaceOut).result.workspaces ?? [])
-            labels.set(w.workspace_id, w.label);
-    } catch (_e) {
-        // Fall back to folder names when workspace names are unavailable.
-    }
-    return (JSON.parse(agentOut).result.agents ?? []).map(a => ({
-        machine,
-        pane: a.pane_id,
-        status: a.agent_status,
-        completion: a.completion_seq ?? null,
-        focused: Boolean(a.focused),
-        workspace: labels.get(a.workspace_id) || GLib.path_get_basename(a.cwd ?? '') || a.pane_id,
-    }));
-}
-
-// Meetings the Chrome extension read from Outlook on the web.
-function parseWebMeetings(list) {
-    const out = [];
-    for (const m of list.slice(0, 50)) {
-        const start = Date.parse(m?.start);
-        const end = Date.parse(m?.end);
-        if (Number.isNaN(start) || Number.isNaN(end) || typeof m.title !== 'string')
-            continue;
-        const joinUrl = typeof m.joinUrl === 'string' && /^https:\/\//.test(m.joinUrl) ? m.joinUrl : '';
-        out.push({
-            title: m.title.slice(0, 120) || 'Busy', start, end, joinUrl,
-            location: typeof m.location === 'string' ? m.location.slice(0, 200) : '',
-            allDay: m.allDay === true, cancelled: m.cancelled === true || m.declined === true,
-        });
-    }
-    return out;
-}
-
-// Teams app bar sections with something new, as the Chrome extension reports them.
-function parseSections(value) {
-    if (!Array.isArray(value))
-        return [];
-    return value.slice(0, 12).filter(s => typeof s?.name === 'string' && s.name.trim()).map(s => ({
-        name: s.name.trim().slice(0, 30),
-        count: Number.isInteger(s.count) && s.count > 0 ? s.count : 0,
-        dot: s.dot === true,
-    })).filter(s => s.count > 0 || s.dot);
 }
 
 // Turns a key press into an accelerator such as <Shift><Super>t. Returns
@@ -235,10 +140,6 @@ function acceleratorLabel(accelerator) {
     const names = MODIFIER_NAMES.filter(([, id]) => mods.includes(id) ||
         (id === 'Control' && mods.includes('Primary')) || (id === 'Super' && mods.includes('Mod4'))).map(([, , label]) => label);
     return [...names, key.length === 1 ? key.toUpperCase() : key].join('+');
-}
-
-function byStatus(a, b) {
-    return (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9);
 }
 
 function herdrSocketPath() {
@@ -620,7 +521,6 @@ export default class NotiWidget {
     // The list shown under the rows for a row, as groups of items, or null
     // when the row has no list. Items: {id, text, note, status, icon, action}.
     _listFor(key) {
-        const statusIcon = status => `status-${{waiting: 'blocked', failed: 'failed', unknown: 'idle'}[status] ?? status}`;
         const item = (id, text, note, status, action, icon) =>
             ({id, text, note, status, icon: icon ?? statusIcon(status), action});
         switch (key) {
@@ -1529,10 +1429,7 @@ export default class NotiWidget {
             if (!e.matches?.(GLib.FileError, GLib.FileError.NOENT))
                 this._integrationErrors.config = `settings file: ${e.message}`;
         }
-        const merged = {};
-        for (const [key, value] of Object.entries(DEFAULT_CONFIG))
-            merged[key] = typeof value === 'object' ? {...value, ...(config[key] ?? {})} : value;
-        return merged;
+        return mergeConfig(config);
     }
 
     _watchConfig() {
@@ -2514,16 +2411,8 @@ export default class NotiWidget {
         try {
             const body = msg.get_request_body().flatten();
             const data = JSON.parse(new TextDecoder().decode(body.get_data()));
-            for (const key of WEB_KEYS) {
-                const entry = data[key];
-                const caller = entry?.call?.caller;
-                this._web[key] = {
-                    open: entry?.open === true,
-                    count: Number.isInteger(entry?.count) && entry.count > 0 ? entry.count : 0,
-                    call: typeof caller === 'string' ? {caller: caller.slice(0, 80)} : null,
-                    sections: parseSections(entry?.sections),
-                };
-            }
+            for (const key of WEB_KEYS)
+                this._web[key] = parseWebEntry(data[key]);
             if (Array.isArray(data.outlook?.meetings)) {
                 this._webMeetings = parseWebMeetings(data.outlook.meetings);
                 this._webMeetingsAt = GLib.get_monotonic_time();
@@ -2585,10 +2474,7 @@ export default class NotiWidget {
 
     // Teams names the caller in the title, for example "Jane Doe is calling".
     _onCallNotification(notification) {
-        const caller = [notification.title, notification.body]
-            .map(text => (text ?? '').match(/^(.+?)\s+is calling\b/i)?.[1] ?? (text ?? '').match(/\bcall from\s+(.+)/i)?.[1])
-            .find(Boolean) ?? '';
-        const entry = {caller: caller.trim(), at: GLib.get_monotonic_time()};
+        const entry = {caller: callerFrom(notification.title, notification.body), at: GLib.get_monotonic_time()};
         this._notifiedCall = entry;
         notification.connect('destroy', () => {
             if (this._notifiedCall === entry) {

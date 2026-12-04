@@ -1,0 +1,135 @@
+// Draws the view the app sends, and reports presses and the widget's size.
+const widget = document.getElementById('widget');
+const GHOST_OPACITY = 190 / 255;
+const seenPulses = {};
+
+function el(tag, className, style) {
+    const node = document.createElement(tag);
+    if (className)
+        node.className = className;
+    if (style)
+        Object.assign(node.style, style);
+    return node;
+}
+
+function icon(name, color, size = 16) {
+    const node = el('span', `icon${size === 16 ? '' : ` s${size}`}`, {color});
+    node.style.setProperty('--icon', `url("../shared/icons/${name}-symbolic.svg")`);
+    return node;
+}
+
+function chip(view, running) {
+    const box = el('span', 'chip', {backgroundColor: view.theme.ghost});
+    box.append(icon('status-working', view.theme.ghostText, 10));
+    const label = el('span', '', {color: view.theme.ghostText});
+    label.textContent = `${running}`;
+    box.append(label);
+    return box;
+}
+
+function count(row) {
+    const node = el('span', 'count', {color: row.look.badgeText, backgroundColor: row.look.badge});
+    node.textContent = row.count;
+    if (row.pulse && seenPulses[row.key] !== row.pulse) {
+        seenPulses[row.key] = row.pulse;
+        node.classList.add('pulse');
+    }
+    return node;
+}
+
+function render(view) {
+    const t = view.theme;
+    widget.className = view.small ? 'small' : '';
+    widget.style.backgroundColor = t.bg;
+    widget.style.borderColor = view.border;
+    widget.style.opacity = view.ghost ? (view.hover ? 0 : GHOST_OPACITY) : 1;
+    widget.replaceChildren();
+
+    if (view.small) {
+        const mini = el('div', 'mini');
+        for (const row of view.rows) {
+            const item = el('div', 'mini-item');
+            item.dataset.row = row.key;
+            item.append(icon(row.icon, row.look.icon));
+            if (row.running > 0)
+                item.append(chip(view, row.running));
+            if (row.miniCount)
+                item.append(count(row));
+            mini.append(item);
+        }
+        widget.append(mini);
+    } else {
+        const full = el('div', 'full');
+        for (const row of view.rows) {
+            const line = el('div', 'row');
+            line.dataset.row = row.key;
+            line.append(icon(row.icon, row.look.icon));
+            const name = el('span', 'name', {color: row.look.name, textDecoration: row.look.strike ? 'line-through' : ''});
+            name.textContent = row.name;
+            line.append(name);
+            if (row.running > 0)
+                line.append(chip(view, row.running));
+            line.append(count(row));
+            full.append(line);
+        }
+        widget.append(full);
+    }
+
+    if (view.list) {
+        const list = el('div', 'dropdown');
+        for (const group of view.list.groups) {
+            if (group.title) {
+                const title = el('div', 'group', {color: t.faint});
+                title.textContent = group.title;
+                list.append(title);
+            }
+            for (const entry of group.items) {
+                const item = el('div', 'item');
+                item.dataset.item = entry.id;
+                if (entry.image) {
+                    const image = el('img', 'icon s12');
+                    image.src = entry.image;
+                    item.append(image);
+                } else {
+                    item.append(icon(entry.icon, entry.color, 12));
+                }
+                const title = el('span', 'title', {color: t.text});
+                title.textContent = entry.text;
+                const note = el('span', 'note', {color: entry.color});
+                note.textContent = entry.note;
+                item.append(title, note);
+                list.append(item);
+            }
+        }
+        if (view.list.more > 0) {
+            const more = el('div', 'group', {color: t.faint});
+            more.textContent = `and ${view.list.more} more`;
+            list.append(more);
+        }
+        widget.append(list);
+    }
+
+    const box = widget.getBoundingClientRect();
+    window.noti.send('size', {width: Math.ceil(box.width), height: Math.ceil(box.height)});
+}
+
+window.noti.on('view', render);
+
+// A press may become a drag; the app decides, because it can follow the
+// pointer outside this small window.
+widget.addEventListener('mousedown', event => {
+    if (event.button === 2) {
+        window.noti.send('ghost');
+        return;
+    }
+    if (event.button !== 0)
+        return;
+    const target = event.target.closest('[data-row], [data-item]');
+    window.noti.send('press', {row: target?.dataset.row ?? null, item: target?.dataset.item ?? null});
+});
+window.addEventListener('mouseup', event => {
+    if (event.button === 0)
+        window.noti.send('release');
+});
+window.addEventListener('contextmenu', event => event.preventDefault());
+window.noti.send('ready');

@@ -1,0 +1,100 @@
+{
+  "name": "noti",
+  "productName": "Noti",
+  "version": "2.4.0",
+  "description": "A floating widget for Teams, Outlook, meetings, Claude, Codex, builds and tasks.",
+  "homepage": "https://github.com/ciaranm949/noti",
+  "author": "Ciaran Maye",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "prepare-shared": "node scripts/prepare.js",
+    "start": "node scripts/prepare.js && electron .",
+    "self-test": "node scripts/prepare.js && electron . --self-test=self-test",
+    "test": "node scripts/prepare.js && node --test test/*.test.js",
+    "dist": "node scripts/prepare.js && electron-builder --publish never"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "io.github.ciaranm949.noti",
+    "productName": "Noti",
+    "artifactName": "Noti-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "main.js",
+      "preload.cjs",
+      "cli.js",
+      "lib/**",
+      "renderer/**",
+      "shared/core/**",
+      "shared/icons/**",
+      "assets/**",
+      "package.json"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "identity": "-",
+      "extendInfo": {
+        "LSUIElement": true,
+        "NSAppleEventsUsageDescription": "Noti reads the Teams and Outlook badges from the Dock through System Events."
+      },
+      "hardenedRuntime": false
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "include": "build/installer.nsh"
+    },
+    "publish": null,
+    "asarUnpack": [
+      "cli.js",
+      "shared/core/**"
+    ],
+    "extraResources": [
+      {
+        "from": "shared/chrome-extension",
+        "to": "chrome-extension"
+      }
+    ]
+  }
+}

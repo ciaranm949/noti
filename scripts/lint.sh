@@ -28,6 +28,13 @@ python3 "$root/scripts/inline-core.py" "$root" "$tmp/widget-built.js"
 cp "$tmp/widget-built.js" "$tmp/widget-built.mjs"
 node --check "$tmp/widget-built.mjs"
 
+echo "Desktop app"
+node "$root/desktop/scripts/prepare.js" > /dev/null
+for file in "$root"/desktop/*.js "$root"/desktop/lib/*.js "$root"/desktop/lib/desktop/*.js "$root"/desktop/renderer/*.js "$root"/desktop/scripts/*.js; do
+    node --check "$file"
+done
+node --test "$root"/desktop/test/*.test.js > "$tmp/desktop-tests.txt" || { cat "$tmp/desktop-tests.txt"; exit 1; }
+
 echo "Python"
 for file in "$root/gnome-extension/chrome-pack.py" "$root/gnome-extension/noti-cli.py" "$root/tools/shell-test/gallery.py" \
     "$root/scripts/inline-core.py" "$root/scripts/test-cli.py" "$root/scripts/render-icons.py"; do
@@ -36,7 +43,7 @@ done
 python3 -I "$root/scripts/test-cli.py"
 
 echo "JSON"
-for file in "$root/gnome-extension/metadata.json" "$root/chrome-extension/manifest.json"; do
+for file in "$root/gnome-extension/metadata.json" "$root/chrome-extension/manifest.json" "$root/desktop/package.json"; do
     python3 -m json.tool "$file" > /dev/null
 done
 
@@ -46,8 +53,9 @@ import json, sys
 root = sys.argv[1]
 shell = json.load(open(f"{root}/gnome-extension/metadata.json"))["version-name"]
 chrome = json.load(open(f"{root}/chrome-extension/manifest.json"))["version"]
-if shell != chrome:
-    sys.exit(f"version mismatch: extension {shell}, chrome extension {chrome}")
+desktop = json.load(open(f"{root}/desktop/package.json"))["version"]
+if not shell == chrome == desktop:
+    sys.exit(f"version mismatch: extension {shell}, chrome extension {chrome}, desktop app {desktop}")
 PY
 
 echo "GSettings schema"
@@ -56,7 +64,7 @@ glib-compile-schemas --strict --dry-run "$tmp/schemas"
 
 if command -v shellcheck > /dev/null; then
     echo "Shell scripts"
-    shellcheck "$root/install.sh" "$root"/scripts/*.sh "$root"/tools/shell-test/*.sh "$root/tools/shell-test/fake-herdr" "$root/gnome-extension/chrome-policy.sh"
+    shellcheck "$root/install.sh" "$root"/scripts/*.sh "$root"/desktop/scripts/*.sh "$root"/tools/shell-test/*.sh "$root/tools/shell-test/fake-herdr" "$root/gnome-extension/chrome-policy.sh"
 else
     echo "shellcheck not installed, skipping shell script checks"
 fi

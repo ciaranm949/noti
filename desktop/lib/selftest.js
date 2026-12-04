@@ -1,0 +1,293 @@
+// noti --self-test=FOLDER: runs Noti against sample data in a throwaway data
+// folder, checks its server, clicks and the desktop reader, saves
+// screenshots and results.txt in FOLDER, and exits 1 if a check failed.
+import {spawn} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import {app, desktopCapturer, screen} from 'electron';
+import WebSocket from 'ws';
+
+import {setHooks} from '../cli.js';
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// The same sample as the GNOME shell test, so screenshots match.
+export function loadSample(model) {
+    for (const name of ['pollGitHub', 'pollJenkins', 'pollTickTick', 'pollCalendars'])
+        model[name] = () => {};
+    const now = Date.now();
+    const session = (app, id, title, status, seen = true) =>
+        [`${app}|${id}`, {app, id, cwd: `/home/user/src/${title}`, title, status, seen, at: now}];
+    model.hooks = {claude: true, codex: true};
+    model.checkHooks = () => {};
+    model.sessions = new Map([
+        session('claude', 'a', 'api', 'blocked'),
+        session('claude', 'b', 'web', 'working'),
+        session('claude', 'c', 'docs', 'done', false),
+        session('codex', 'd', 'infra', 'working'),
+    ]);
+    const job = (id, title, status, detail = '') => [id, {id, title, status, detail, url: '', expires: 0, seen: status === 'working', at: now}];
+    model.jobs = new Map([job('nightly', 'Nightly build', 'working'), job('deploy', 'Deploy staging', 'failed', 'exit code 1')]);
+    const pr = (number, title, repo, status, note) => ({id: `${number}`, title, repo, number, url: '', status, note});
+    model.prs = {working: 1, attention: 2, items: [
+        pr(412, 'Fix login redirect', 'acme/web', 'failed', 'failing'),
+        pr(88, 'Add audit log', 'acme/api', 'waiting', 'review'),
+        pr(415, 'Bump dependencies', 'acme/web', 'working', 'running'),
+        pr(23, 'Dark mode', 'acme/app', 'done', 'approved'),
+    ]};
+    model.jenkins = {working: 1, attention: 1, items: [
+        {id: 'j1', title: 'firmware-release', url: '', status: 'failed', note: 'failed'},
+        {id: 'j2', title: 'nightly-tests', url: '', status: 'working', note: 'building'},
+        {id: 'j3', title: 'docs-site', url: '', status: 'done', note: 'passing'},
+    ]};
+    model.tasks = {attention: 2, overdue: 1, items: [
+        {id: 't1', title: 'Send invoice', url: '', status: 'failed', due: now - 86400000},
+        {id: 't2', title: 'Review quote', url: '', status: 'waiting', due: now + 3600000},
+    ]};
+    const meeting = (title, inMinutes, length) => ({
+        title, start: now + inMinutes * 60000, end: now + (inMinutes + length) * 60000, allDay: false, cancelled: false,
+        location: '', url: '', description: 'Join: https://teams.microsoft.com/l/meetup-join/sample',
+    });
+    model.icsEvents = new Map([['sample', [meeting('Design review', 12, 30), meeting('Sprint planning', 180, 60)]]]);
+    model.herdr.missing = false;
+    model.herdr.local = [
+        {machine: null, pane: 'p1', status: 'blocked', completion: null, focused: false, workspace: 'noti'},
+        {machine: null, pane: 'p2', status: 'working', completion: null, focused: false, workspace: 'website'},
+    ];
+    model.herdr.localLoaded = true;
+    model.herdr.merge();
+    model.desktop.supported = true;
+    model.desktop.open = () => {};
+    model.desktop.state = {
+        teams: {running: true, count: 3, call: null},
+        outlook: {running: true, count: 5, call: null},
+        apps: [{id: 'chat', name: 'Chat', count: 3}, {id: 'mail', name: 'Mail', count: 1}],
+    };
+    model.refresh();
+}
+
+export async function selfTest(noti, dir) {
+    fs.mkdirSync(dir, {recursive: true});
+    const lines = [];
+    let failed = 0;
+    const report = (name, ok, detail = '') => {
+        if (!ok)
+            failed++;
+        const line = `${name} test: ${ok ? 'PASS' : 'FAIL'}${detail ? ` (${detail})` : ''}`;
+        lines.push(line);
+        console.log(line);
+    };
+    const attempt = async (name, fn) => {
+        try {
+            await fn();
+        } catch (e) {
+            report(name, false, e.stack?.split('\n').slice(0, 3).join(' | ') ?? e.message);
+        }
+    };
+    const {model, settings, win, port} = noti;
+    const base = `http://127.0.0.1:${port}`;
+    const shot = async name => {
+        await sleep(500);
+        try {
+            const image = await win.webContents.capturePage();
+            fs.writeFileSync(path.join(dir, `${name}.png`), image.toPNG());
+        } catch (e) {
+            report(`shot ${name}`, false, e.message);
+        }
+    };
+
+    loadSample(model);
+    settings.set('hiddenRows', []);
+    await sleep(800);
+
+    await attempt('rows', async () => {
+        const view = model.view();
+        const keys = view.rows.map(r => r.key);
+        const before = model.counts.claude;
+        model.clickRow('claude');
+        const done = model.listFor('claude')[0].items.find(i => i.status === 'done');
+        model.view();
+        model.clickItem(done.id);
+        await sleep(100);
+        model.refresh();
+        const after = model.counts.claude;
+        model.clickRow('claude');
+        const ok = keys.length === 11 && before === 2 && after === 1 && model.rows.meeting.name === 'Design review';
+        report('rows', ok, `rows=${keys.join(' ')} claude ${before} -> ${after}`);
+    });
+    loadSample(model);
+    await shot('widget-all');
+
+    await attempt('window', async () => {
+        const bounds = win.getBounds();
+        const area = screen.getPrimaryDisplay().workArea;
+        const corner = bounds.x + bounds.width === area.x + area.width - 8 && bounds.y + bounds.height === area.y + area.height - 8;
+        report('window', win.isVisible() && win.isAlwaysOnTop() && corner, `visible=${win.isVisible()} bounds=${JSON.stringify(bounds)} area=${JSON.stringify(area)}`);
+    });
+
+    model.clickRow('prs');
+    await shot('widget-prs');
+    model.clickRow('prs');
+    model.clickRow('agents');
+    await shot('widget-agents');
+    model.clickRow('agents');
+    settings.set('size', 'small');
+    await shot('widget-small');
+    settings.set('size', 'big');
+    settings.set('theme', 'light');
+    await shot('widget-light');
+    settings.set('theme', 'dark');
+
+    await attempt('ghost', async () => {
+        settings.set('ghost', true);
+        await sleep(300);
+        const ghost = model.view().ghost;
+        settings.set('ghost', false);
+        report('ghost', ghost, '');
+    });
+
+    await attempt('endpoints', async () => {
+        const post = (route, body, headers = {'X-Noti': '1'}) => fetch(`${base}${route}`, {
+            method: 'POST', headers: {'Content-Type': 'application/json', ...headers}, body: JSON.stringify(body),
+        });
+        const noHeader = (await post('/jobs', {id: 'x', title: 'x'}, {})).status;
+        const created = (await post('/jobs', {id: 'selftest', title: 'Self test', status: 'working'})).status;
+        const listed = await (await fetch(`${base}/jobs`, {headers: {'X-Noti': '1'}})).json();
+        const hook = (await post('/hook/claude', {hook_event_name: 'UserPromptSubmit', session_id: 'st', cwd: '/tmp/selftest'})).status;
+        const unknown = (await post('/hook/nope', {})).status;
+        const state = await (await post('/state', {teams: {open: true, count: 4, sections: [{name: 'Chat', count: 4}]}, outlook: {open: false}, version: 'x'})).json();
+        await sleep(100);
+        model.refresh();
+        const ok = noHeader === 403 && created === 200 && listed.some(j => j.id === 'selftest') && hook === 204 && unknown === 404 &&
+            model.sessions.has('claude|st') && state.version === app.getVersion() && model.counts.teams === 4;
+        report('endpoints', ok, `403=${noHeader} job=${created} listed=${listed.length} hook=${hook} unknown=${unknown} teams=${model.counts.teams}`);
+    });
+
+    await attempt('socket', async () => {
+        const open = origin => new Promise(resolve => {
+            const ws = new WebSocket(`ws://127.0.0.1:${port}/events`, {origin});
+            const messages = [];
+            ws.on('message', data => messages.push(String(data)));
+            ws.on('open', () => resolve({ws, messages, ok: true}));
+            ws.on('error', () => resolve({ws, messages, ok: false}));
+        });
+        const page = await open('https://example.com');
+        const extension = await open('chrome-extension://abcdefghijklmnopabcdefghijklmnop');
+        await sleep(100);
+        model.tellChrome({openTeams: 'Chat'});
+        await sleep(300);
+        extension.ws.close();
+        const got = extension.messages.some(m => JSON.parse(m).openTeams === 'Chat');
+        report('socket', !page.ok && extension.ok && got, `page refused=${!page.ok} extension=${extension.ok} command=${got}`);
+    });
+
+    await attempt('call', async () => {
+        settings.set('hidden', true);
+        await sleep(200);
+        const hiddenBefore = !win.isVisible();
+        model.desktop.state = {...model.desktop.state, teams: {running: true, count: 3, call: {caller: 'Ann Smith'}}};
+        model.refresh();
+        await sleep(400);
+        const shown = win.isVisible() && model.rows.teams.kind === 'ringing';
+        await shot('widget-call');
+        model.desktop.state = {...model.desktop.state, teams: {running: true, count: 3, call: null}};
+        model.refresh();
+        await sleep(400);
+        const hiddenAfter = !win.isVisible();
+        settings.set('hidden', false);
+        report('call', hiddenBefore && shown && hiddenAfter, `hidden before=${hiddenBefore} shown=${shown} hidden after=${hiddenAfter}`);
+    });
+
+    await attempt('hooks', async () => {
+        const home = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-home-'));
+        try {
+            fs.mkdirSync(path.join(home, '.claude'));
+            fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({model: 'opus', hooks: {Stop: [{hooks: [{type: 'command', command: 'echo mine'}]}]}}));
+            fs.mkdirSync(path.join(home, '.codex'));
+            setHooks('claude', true, {home});
+            setHooks('codex', true, {home});
+            const claude = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+            const toml = fs.readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8');
+            const connected = claude.hooks.Stop.length === 2 && claude.model === 'opus' && /hooks = true/.test(toml);
+            setHooks('claude', false, {home});
+            const after = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+            const kept = after.hooks.Stop.length === 1 && after.hooks.Stop[0].hooks[0].command === 'echo mine';
+            report('hooks', connected && kept, `connected=${connected} kept own hook=${kept} command=${claude.hooks.Stop[1].hooks[0].command}`);
+        } finally {
+            fs.rmSync(home, {recursive: true, force: true});
+        }
+    });
+
+    // The noti command, run the way its launcher runs it.
+    await attempt('cli', async () => {
+        const script = noti.cliScript();
+        const runCli = args => new Promise(resolve => {
+            const child = spawn(process.execPath, [script, ...args], {env: {...process.env, ELECTRON_RUN_AS_NODE: '1', NOTI_PORT: String(port)}});
+            let out = '';
+            child.stdout.on('data', d => {
+                out += d;
+            });
+            child.stderr.on('data', d => {
+                out += d;
+            });
+            child.on('exit', code => resolve({code, out}));
+        });
+        const set = await runCli(['set', 'cli-job', '--title', 'From the CLI', '--status', 'done', '--quiet']);
+        const list = await runCli(['list']);
+        const bad = await runCli(['set', 'x', '--status', 'nope']);
+        const ok = set.code === 0 && list.code === 0 && /cli-job/.test(list.out) && bad.code === 2;
+        report('cli', ok, `set=${set.code} list=${list.code} listed=${/cli-job/.test(list.out)} bad status=${bad.code} ${set.out.trim()}`);
+    });
+
+    await attempt('reader', async () => {
+        const {desktopReader} = await import('./desktop/index.js');
+        const reader = desktopReader();
+        if (!reader.supported) {
+            report('reader', true, 'no desktop reader on this system');
+            return;
+        }
+        if (process.platform === 'win32') {
+            reader.tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-'));
+            try {
+                await reader.pollProcesses();
+                const rows = reader.readDatabase();
+                reader.poll();
+                const types = {};
+                for (const row of rows)
+                    types[row.type] = (types[row.type] ?? 0) + 1;
+                const apps = [...new Set(rows.map(r => r.app))].slice(0, 8).join(', ');
+                report('reader', !reader.error, `rows=${JSON.stringify(types)} apps=${apps} state=${JSON.stringify(reader.state)}`);
+            } finally {
+                reader.stop();
+            }
+        } else {
+            await reader.poll();
+            report('reader', true, `state=${JSON.stringify(reader.state)} error=${reader.error}`);
+        }
+    });
+
+    await attempt('tray', async () => {
+        const template = noti.menuTemplate();
+        report('tray', Boolean(noti.tray) && template.length > 10, `items=${template.length}`);
+    });
+
+    // The whole screen, to see the widget in place. Linux asks the user first.
+    await attempt('screen', async () => {
+        if (process.platform === 'linux') {
+            report('screen', true, 'skipped on Linux');
+            return;
+        }
+        const display = screen.getPrimaryDisplay();
+        const sources = await desktopCapturer.getSources({types: ['screen'], thumbnailSize: display.size});
+        if (sources[0])
+            fs.writeFileSync(path.join(dir, 'screen.png'), sources[0].thumbnail.toPNG());
+        report('screen', true, sources[0] ? 'saved' : 'no screen source');
+    });
+
+    fs.writeFileSync(path.join(dir, 'results.txt'), `${lines.join('\n')}\n`);
+    noti.stop();
+    fs.rmSync(app.getPath('userData'), {recursive: true, force: true, maxRetries: 3});
+    return failed;
+}

@@ -1,0 +1,135 @@
+// Rows, statuses and parsers shared by the GNOME widget and the Windows and
+// Mac app.
+
+export const STATUS_ORDER = {blocked: 0, done: 1, working: 2, idle: 3, unknown: 4};
+export const STATUS_WORDS = {
+    blocked: 'waiting', waiting: 'waiting', done: 'done', working: 'running', idle: 'idle', unknown: 'unknown', failed: 'failed',
+};
+export const MAX_LIST_ITEMS = 12;
+
+// Teams and Outlook counts come from the Chrome extension, or from the
+// desktop apps. Rows other than Teams and Outlook only show once their
+// source has something: herdr installed, hooks connected, a token set up.
+export const SOURCES = {
+    teams: {name: 'Teams', icon: 'teams', uri: 'https://teams.microsoft.com', match: /teams/i},
+    outlook: {name: 'Outlook', icon: 'outlook', uri: 'https://outlook.office.com/mail', match: /outlook/i},
+    meeting: {name: 'Meetings', icon: 'meeting'},
+    agents: {name: 'Agents', icon: 'agents'},
+    claude: {name: 'Claude', icon: 'claude'},
+    codex: {name: 'Codex', icon: 'codex'},
+    jobs: {name: 'Jobs', icon: 'jobs'},
+    prs: {name: 'GitHub', icon: 'prs'},
+    jenkins: {name: 'Jenkins', icon: 'jenkins'},
+    tasks: {name: 'Tasks', icon: 'tasks'},
+    apps: {name: 'Apps', icon: 'apps'},
+};
+// Rows with a chip counting things in progress.
+export const CHIP_ROWS = new Set(['agents', 'claude', 'codex', 'jobs', 'prs', 'jenkins']);
+export const WEB_KEYS = ['teams', 'outlook'];
+
+// Integration settings, in config.json.
+export const DEFAULT_CONFIG = {
+    _about: 'Noti integrations. See https://github.com/ciaranm949/noti#integrations',
+    github: {enabled: true},
+    jenkins: {url: '', user: '', token: '', jobs: []},
+    calendar: {outlook: true, ics: []},
+    ticktick: {clientId: '', clientSecret: ''},
+    appBadges: {enabled: true, ignore: []},
+};
+
+// Fills in missing sections of a settings file from the defaults.
+export function mergeConfig(config) {
+    const merged = {};
+    for (const [key, value] of Object.entries(DEFAULT_CONFIG))
+        merged[key] = typeof value === 'object' ? {...value, ...(config?.[key] ?? {})} : value;
+    return merged;
+}
+
+// An incoming Teams call, as a desktop notification words it.
+export const CALL_TEXT = /\b(incoming (video |audio )?call|is calling|calling you|call from)\b/i;
+
+// The caller in a call notification, for example "Jane Doe is calling".
+export function callerFrom(...texts) {
+    return texts.map(text => (text ?? '').match(/^(.+?)\s+is calling\b/i)?.[1] ?? (text ?? '').match(/\bcall from\s+(.+)/i)?.[1])
+        .find(Boolean)?.trim() ?? '';
+}
+
+// True when version a is newer than b, comparing dotted numbers.
+export function newerThan(a, b) {
+    const pa = a.split('.').map(Number);
+    const pb = b.split('.').map(Number);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+        if ((pa[i] || 0) !== (pb[i] || 0))
+            return (pa[i] || 0) > (pb[i] || 0);
+    }
+    return false;
+}
+
+export function byStatus(a, b) {
+    return (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9);
+}
+
+// The icon for a status in a list.
+export function statusIcon(status) {
+    return `status-${{waiting: 'blocked', failed: 'failed', unknown: 'idle'}[status] ?? status}`;
+}
+
+// Turns herdr agent and workspace lists into agent records. machine is
+// null for this computer, or a saved herdr machine label.
+export function parseAgents(agentOut, workspaceOut, machine) {
+    const labels = new Map();
+    try {
+        for (const w of JSON.parse(workspaceOut).result.workspaces ?? [])
+            labels.set(w.workspace_id, w.label);
+    } catch (_e) {
+        // Fall back to folder names when workspace names are unavailable.
+    }
+    return (JSON.parse(agentOut).result.agents ?? []).map(a => ({
+        machine,
+        pane: a.pane_id,
+        status: a.agent_status,
+        completion: a.completion_seq ?? null,
+        focused: Boolean(a.focused),
+        workspace: labels.get(a.workspace_id) || (a.cwd ?? '').split(/[\\/]/).filter(Boolean).pop() || a.pane_id,
+    }));
+}
+
+// Meetings the Chrome extension read from Outlook on the web.
+export function parseWebMeetings(list) {
+    const out = [];
+    for (const m of list.slice(0, 50)) {
+        const start = Date.parse(m?.start);
+        const end = Date.parse(m?.end);
+        if (Number.isNaN(start) || Number.isNaN(end) || typeof m.title !== 'string')
+            continue;
+        const joinUrl = typeof m.joinUrl === 'string' && /^https:\/\//.test(m.joinUrl) ? m.joinUrl : '';
+        out.push({
+            title: m.title.slice(0, 120) || 'Busy', start, end, joinUrl,
+            location: typeof m.location === 'string' ? m.location.slice(0, 200) : '',
+            allDay: m.allDay === true, cancelled: m.cancelled === true || m.declined === true,
+        });
+    }
+    return out;
+}
+
+// Teams app bar sections with something new, as the Chrome extension reports them.
+export function parseSections(value) {
+    if (!Array.isArray(value))
+        return [];
+    return value.slice(0, 12).filter(s => typeof s?.name === 'string' && s.name.trim()).map(s => ({
+        name: s.name.trim().slice(0, 30),
+        count: Number.isInteger(s.count) && s.count > 0 ? s.count : 0,
+        dot: s.dot === true,
+    })).filter(s => s.count > 0 || s.dot);
+}
+
+// One app's entry in a Chrome extension report.
+export function parseWebEntry(entry) {
+    const caller = entry?.call?.caller;
+    return {
+        open: entry?.open === true,
+        count: Number.isInteger(entry?.count) && entry.count > 0 ? entry.count : 0,
+        call: typeof caller === 'string' ? {caller: caller.slice(0, 80)} : null,
+        sections: parseSections(entry?.sections),
+    };
+}

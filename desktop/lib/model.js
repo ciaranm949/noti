@@ -1,0 +1,874 @@
+// Everything the widget shows, and what clicking it does. The same rows and
+// lists as the GNOME widget (gnome-extension/widget.js), with Teams and
+// Outlook read from the Chrome extension or from the desktop apps.
+import {randomUUID} from 'node:crypto';
+import {EventEmitter} from 'node:events';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import {
+    CHIP_ROWS, MAX_LIST_ITEMS, SOURCES, STATUS_WORDS, WEB_KEYS, byStatus, mergeConfig, newerThan,
+    parseWebEntry, parseWebMeetings, statusIcon,
+} from '../shared/core/common.js';
+import {GITHUB_QUERY, parsePullRequests} from '../shared/core/github.js';
+import {hasHooks} from '../shared/core/hooks.js';
+import {eventsBetween} from '../shared/core/ics.js';
+import {jenkinsUrls, parseJenkins} from '../shared/core/jenkins.js';
+import {expireJobs, parseJob, seeJob, setJob, summarizeJobs} from '../shared/core/jobs.js';
+import {MEETING_REMIND_MINUTES, MEETING_SOON_MINUTES, meetingWhen, upcomingMeetings} from '../shared/core/meetings.js';
+import {SESSION_APPS, applyHookEvent, forgetOldSessions, markSessionSeen, summarizeApp} from '../shared/core/sessions.js';
+import {paletteFor} from '../shared/core/themes.js';
+import {TICKTICK_API, TICKTICK_AUTHORIZE, TICKTICK_TOKEN, dueTasks} from '../shared/core/ticktick.js';
+import {clock, endOfToday, fetchText, readJson, run, which, writePrivate} from './util.js';
+
+export const PORT = 47821;
+const WEB_STALE_MS = 75 * 1000;
+const WEB_MEETINGS_STALE_MS = 3 * 3600 * 1000;
+const CALL_QUIET_MS = 5000;
+const RING_PULSE_MS = 650;
+const ARM_PULSE_MS = 8000;
+const POLLS = {github: 120, jenkins: 60, ticktick: 300, calendar: 900};
+const UPDATE_CHECK_SECONDS = 6 * 3600;
+export const REPO = 'ciaranm949/noti';
+
+export class Model extends EventEmitter {
+    // settings: Settings. dir: the app's data folder. desktop: the reader for
+    // the Teams and Outlook desktop apps. host: notify, openUri, editConfig
+    // and the other things only the Electron side can do.
+    // offline skips the polled integrations, for the self-test.
+    constructor({settings, dir, version, desktop, herdr, host, port = PORT, offline = false}) {
+        super();
+        this.settings = settings;
+        this.dir = dir;
+        this.version = version;
+        this.desktop = desktop;
+        this.herdr = herdr;
+        this.host = host;
+        this.port = port;
+        this.offline = offline;
+        this.configPath = path.join(dir, 'config.json');
+        this.timers = [];
+        this.web = {teams: {open: false, count: 0, sections: [], call: null}, outlook: {open: false, count: 0, sections: [], call: null}};
+        this.webSeen = 0;
+        this.chromeVersion = null;
+        this.chromeCommand = null;
+        this.sessions = this.loadMap('sessions.json');
+        this.jobs = this.loadMap('jobs.json');
+        this.hooks = {claude: false, codex: false};
+        this.hookApps = {claude: false, codex: false};
+        this.prs = null;
+        this.jenkins = null;
+        this.tasks = null;
+        this.icsEvents = new Map();
+        this.webMeetings = [];
+        this.webMeetingsAt = 0;
+        this.reminded = new Set();
+        this.errors = {};
+        this.busy = {};
+        this.update = {state: 'idle', latest: null};
+        this.openList = null;
+        this.rows = {};
+        this.counts = {};
+        this.prevCounts = {};
+        this.pulseArmed = false;
+        this.ringing = null;
+        this.ringPhase = false;
+        this.alerting = false;
+        this.hover = false;
+        this.total = 0;
+        this.actions = new Map();
+        this.config = this.loadConfig();
+    }
+
+    start() {
+        this.checkHooks();
+        this.watchConfig();
+        this.herdr.on('changed', () => this.changed());
+        this.desktop.on('changed', () => this.changed());
+        this.settings.on('changed', () => this.changed());
+        if (!this.offline) {
+            this.every(POLLS.github, () => this.pollGitHub());
+            this.every(POLLS.jenkins, () => this.pollJenkins());
+            this.every(POLLS.ticktick, () => this.pollTickTick());
+            this.every(POLLS.calendar, () => this.pollCalendars());
+            this.every(UPDATE_CHECK_SECONDS, () => this.checkForUpdates());
+        }
+        this.every(15, () => this.changed());
+        this.every(600, () => {
+            const now = Date.now();
+            if (forgetOldSessions(this.sessions, now))
+                this.saveLater('sessions.json', this.sessions);
+            if (expireJobs(this.jobs, now))
+                this.saveLater('jobs.json', this.jobs);
+            this.changed();
+        });
+        this.timers.push(setTimeout(() => {
+            this.pulseArmed = true;
+            this.prevCounts = {...this.counts};
+        }, ARM_PULSE_MS));
+        this.refresh();
+    }
+
+    stop() {
+        for (const timer of this.timers)
+            clearInterval(timer);
+        this.timers = [];
+        clearInterval(this.ringTimer);
+        fs.unwatchFile(this.configPath);
+        this.writeData('sessions.json', Object.fromEntries(this.sessions));
+        this.writeData('jobs.json', Object.fromEntries(this.jobs));
+    }
+
+    every(seconds, fn) {
+        fn();
+        this.timers.push(setInterval(fn, seconds * 1000));
+    }
+
+    // Merges bursts of changes into one refresh.
+    changed() {
+        if (this.changeTimer)
+            return;
+        this.changeTimer = setTimeout(() => {
+            this.changeTimer = null;
+            this.refresh();
+        }, 30);
+    }
+
+    // Files
+
+    loadConfig() {
+        let config = {};
+        try {
+            config = JSON.parse(fs.readFileSync(this.configPath, 'utf8'));
+            this.errors.config = null;
+        } catch (e) {
+            if (e.code !== 'ENOENT')
+                this.errors.config = `settings file: ${e.message}`;
+        }
+        return mergeConfig(config);
+    }
+
+    watchConfig() {
+        fs.watchFile(this.configPath, {interval: 2000}, () => {
+            this.config = this.loadConfig();
+            this.pollGitHub();
+            this.pollJenkins();
+            this.pollTickTick();
+            this.pollCalendars();
+        });
+    }
+
+    dataPath(name) {
+        return path.join(this.dir, name);
+    }
+
+    readData(name) {
+        return readJson(this.dataPath(name));
+    }
+
+    writeData(name, value) {
+        try {
+            writePrivate(this.dataPath(name), JSON.stringify(value));
+        } catch (e) {
+            console.error(`noti: cannot save ${name}: ${e.message}`);
+        }
+    }
+
+    loadMap(name) {
+        const data = this.readData(name);
+        return new Map(data && typeof data === 'object' ? Object.entries(data) : []);
+    }
+
+    saveLater(name, map) {
+        clearTimeout(this.saveTimers?.[name]);
+        this.saveTimers = {...this.saveTimers, [name]: setTimeout(() => this.writeData(name, Object.fromEntries(map)), 2000)};
+    }
+
+    // Teams and Outlook
+
+    webLive() {
+        return this.webSeen > 0 && Date.now() - this.webSeen < WEB_STALE_MS;
+    }
+
+    // Where a Teams or Outlook count comes from: the Chrome tab, the desktop
+    // app, both, or neither. Closed means Noti knows neither is open.
+    appState(key) {
+        const live = this.webLive();
+        const web = live && this.web[key].open;
+        const app = this.desktop.state[key];
+        const desktop = Boolean(app?.running);
+        const count = Math.max(web ? this.web[key].count : 0, desktop ? app.count : 0);
+        const known = live || this.desktop.supported || this.settings.get('browserExtSeen');
+        return {web, desktop, count, closed: known && !web && !desktop};
+    }
+
+    // The ringing call: from the Teams page, or from the desktop app.
+    currentCall() {
+        if (this.webLive() && this.web.teams.open && this.web.teams.call && Date.now() - this.webSeen < CALL_QUIET_MS)
+            return {...this.web.teams.call, from: 'web'};
+        const call = this.desktop.state.teams?.call;
+        if (call)
+            return {...call, from: 'desktop'};
+        return null;
+    }
+
+    // Commands for the Chrome extension: sent at once over its socket, or in
+    // the reply to its next report.
+    tellChrome(command) {
+        this.chromeCommand = {...this.chromeCommand, ...command};
+        if (this.server?.broadcast(JSON.stringify(command)))
+            this.chromeCommand = null;
+    }
+
+    takeChromeCommand() {
+        const command = this.chromeCommand;
+        this.chromeCommand = null;
+        return command;
+    }
+
+    // The Chrome extension posts {"teams": {"open": true, "count": 2}, ...}.
+    onState(data) {
+        for (const key of WEB_KEYS)
+            this.web[key] = parseWebEntry(data?.[key]);
+        if (Array.isArray(data?.outlook?.meetings)) {
+            this.webMeetings = parseWebMeetings(data.outlook.meetings);
+            this.webMeetingsAt = Date.now();
+        }
+        this.webSeen = Date.now();
+        this.chromeVersion = typeof data?.version === 'string' ? data.version : null;
+        if (!this.settings.get('browserExtSeen'))
+            this.settings.set('browserExtSeen', true);
+        this.changed();
+        // The Chrome extension reloads itself when this version differs from its own.
+        return {version: this.version, ...this.takeChromeCommand()};
+    }
+
+    openApp(key) {
+        if (this.appState(key).desktop || this.desktop.installed?.[key]) {
+            this.desktop.open(key);
+            return;
+        }
+        if (key === 'teams' && this.appState('teams').web) {
+            this.showTeams('');
+            return;
+        }
+        this.host.openUri(SOURCES[key].uri);
+    }
+
+    showTeams(section) {
+        this.tellChrome({openTeams: section});
+    }
+
+    showCall() {
+        if (this.ringing?.from === 'web')
+            this.tellChrome({focusCall: true});
+        else
+            this.desktop.open('teams');
+    }
+
+    // Claude Code and Codex
+
+    hookFiles() {
+        const home = this.host.home;
+        return {
+            claude: path.join(home, '.claude', 'settings.json'),
+            codex: path.join(home, '.codex', 'hooks.json'),
+        };
+    }
+
+    checkHooks() {
+        for (const [app, file] of Object.entries(this.hookFiles())) {
+            let text = '';
+            try {
+                text = fs.readFileSync(file, 'utf8');
+            } catch (_e) {
+                // Not set up yet.
+            }
+            this.hooks[app] = hasHooks(text, app);
+            this.hookApps[app] = fs.existsSync(path.dirname(file));
+        }
+    }
+
+    onHook(app, payload) {
+        if (!SESSION_APPS[app])
+            return false;
+        if (applyHookEvent(this.sessions, app, payload, Date.now())) {
+            this.saveLater('sessions.json', this.sessions);
+            this.changed();
+        }
+        return true;
+    }
+
+    seeSession(session) {
+        if (markSessionSeen(this.sessions, session.key)) {
+            this.saveLater('sessions.json', this.sessions);
+            this.changed();
+        }
+        this.desktop.raiseWindow?.(session.title);
+    }
+
+    // Jobs: POST /jobs with a job, or {"clear": id}; GET /jobs lists them.
+    onJobs(method, input) {
+        if (method === 'GET')
+            return [200, summarizeJobs(this.jobs).jobs];
+        if (typeof input?.clear === 'string') {
+            this.jobs.delete(input.clear);
+        } else {
+            const {job, error} = parseJob(input, Date.now());
+            if (error)
+                return [400, {error}];
+            const before = this.jobs.get(job.id);
+            setJob(this.jobs, job, input);
+            const finished = job.status === 'done' || job.status === 'failed';
+            if (finished && before?.status !== job.status && input.notify !== false)
+                this.host.notify(`${job.title} ${job.status === 'done' ? 'finished' : 'failed'}`, job.detail);
+        }
+        this.saveLater('jobs.json', this.jobs);
+        this.changed();
+        return [200, {ok: true}];
+    }
+
+    seeJob(job) {
+        if (job.url)
+            this.host.openUri(job.url);
+        if (seeJob(this.jobs, job.id)) {
+            this.saveLater('jobs.json', this.jobs);
+            this.changed();
+        }
+    }
+
+    // Polled integrations
+
+    async poll(name, fn) {
+        if (this.busy[name])
+            return;
+        this.busy[name] = true;
+        try {
+            await fn();
+            this.errors[name] = null;
+        } catch (e) {
+            if (this.errors[name] !== e.message)
+                console.error(`noti: ${name}: ${e.message}`);
+            this.errors[name] = e.message;
+        } finally {
+            this.busy[name] = false;
+            this.changed();
+        }
+    }
+
+    pollGitHub() {
+        return this.poll('github', async () => {
+            const gh = which('gh');
+            if (this.config.github.enabled === false || !gh) {
+                this.prs = null;
+                return;
+            }
+            const out = await run(gh, ['api', 'graphql', '-f', `query=${GITHUB_QUERY}`]);
+            this.prs = parsePullRequests(JSON.parse(out));
+        });
+    }
+
+    pollJenkins() {
+        return this.poll('jenkins', async () => {
+            const config = this.config.jenkins;
+            const urls = jenkinsUrls(config);
+            if (urls.length === 0) {
+                this.jenkins = null;
+                return;
+            }
+            const headers = {};
+            if (config.user && config.token)
+                headers.Authorization = `Basic ${Buffer.from(`${config.user}:${config.token}`).toString('base64')}`;
+            const responses = await Promise.all(urls.map(async url => JSON.parse(await fetchText(url, {headers}))));
+            this.jenkins = parseJenkins(responses);
+        });
+    }
+
+    ticktickRedirect() {
+        return `http://127.0.0.1:${this.port}/ticktick/callback`;
+    }
+
+    ticktickSignIn() {
+        const {clientId} = this.config.ticktick;
+        if (!clientId) {
+            this.host.editConfig();
+            return;
+        }
+        this.ticktickState = randomUUID();
+        const params = new URLSearchParams({
+            scope: 'tasks:read', client_id: clientId, state: this.ticktickState,
+            redirect_uri: this.ticktickRedirect(), response_type: 'code',
+        });
+        this.host.openUri(`${TICKTICK_AUTHORIZE}?${params}`);
+    }
+
+    // The browser comes back here after signing in to TickTick. Returns the
+    // status and the text of the page to show.
+    async onTickTick(query) {
+        if (!query.get('code') || !this.ticktickState || query.get('state') !== this.ticktickState)
+            return [400, 'This sign in link has expired. Start again from the Noti menu.'];
+        this.ticktickState = null;
+        const {clientId, clientSecret} = this.config.ticktick;
+        try {
+            const body = new URLSearchParams({
+                client_id: clientId, client_secret: clientSecret, code: query.get('code'),
+                grant_type: 'authorization_code', scope: 'tasks:read', redirect_uri: this.ticktickRedirect(),
+            }).toString();
+            const token = JSON.parse(await fetchText(TICKTICK_TOKEN, {method: 'POST', body, contentType: 'application/x-www-form-urlencoded'}));
+            if (!token.access_token)
+                throw new Error('TickTick sent no token');
+            this.writeData('ticktick.json', {access_token: token.access_token, saved: Date.now()});
+            this.pollTickTick();
+            return [200, 'TickTick is connected to Noti. You can close this tab.'];
+        } catch (e) {
+            return [500, `TickTick sign in failed: ${e.message}`];
+        }
+    }
+
+    pollTickTick() {
+        return this.poll('ticktick', async () => {
+            const token = this.readData('ticktick.json')?.access_token;
+            if (!token) {
+                this.tasks = null;
+                return;
+            }
+            const headers = {Authorization: `Bearer ${token}`};
+            const get = async p => JSON.parse(await fetchText(`${TICKTICK_API}${p}`, {headers}));
+            const projects = [{id: 'inbox', name: 'Inbox'}, ...(await get('/project')).filter(p => !p.closed)];
+            const data = await Promise.all(projects.map(async project => {
+                const result = await get(`/project/${encodeURIComponent(project.id)}/data`).catch(() => ({tasks: []}));
+                return {project, tasks: result.tasks ?? []};
+            }));
+            this.tasks = dueTasks(data, Date.now(), endOfToday());
+        });
+    }
+
+    pollCalendars() {
+        return this.poll('calendar', async () => {
+            const links = (this.config.calendar.ics ?? []).filter(l => typeof l === 'string' && /^(https?|webcal):\/\//.test(l));
+            const now = Date.now();
+            const results = await Promise.all(links.map(async link => {
+                const text = await fetchText(link.replace(/^webcal:/, 'https:'));
+                return [link, eventsBetween(text, now - 86400000, now + 2 * 86400000)];
+            }));
+            this.icsEvents = new Map(results);
+        });
+    }
+
+    upcoming() {
+        const events = [...this.icsEvents.values()].flat();
+        if (this.config.calendar.outlook !== false && Date.now() - this.webMeetingsAt < WEB_MEETINGS_STALE_MS)
+            events.push(...this.webMeetings);
+        return upcomingMeetings(events, Date.now(), endOfToday());
+    }
+
+    meetingRow() {
+        const [next] = this.upcoming();
+        if (!next)
+            return {available: false, count: 0, kind: 'idle'};
+        const now = Date.now();
+        const minutes = (next.start - now) / 60000;
+        const key = `${next.title}|${next.start}`;
+        if (minutes > 0 && minutes <= MEETING_REMIND_MINUTES && !this.reminded.has(key)) {
+            this.reminded.add(key);
+            this.host.notify(`${next.title} in ${Math.ceil(minutes)} min`, next.location,
+                next.join ? ['Join', () => this.joinMeeting(next)] : null);
+            this.pulse('meeting');
+        }
+        return {
+            available: true, count: 0, name: next.title,
+            badge: meetingWhen(next, now, clock),
+            kind: minutes <= MEETING_SOON_MINUTES ? 'active' : 'idle',
+        };
+    }
+
+    joinMeeting(meeting) {
+        this.host.openUri(meeting.join || 'https://outlook.office.com/calendar');
+    }
+
+    // Other apps with a badge on their taskbar or Dock icon.
+    badgeApps() {
+        const config = this.config.appBadges;
+        if (config.enabled === false)
+            return [];
+        const ignore = new Set((config.ignore ?? []).map(s => String(s).toLowerCase()));
+        return (this.desktop.state.apps ?? [])
+            .filter(a => a.count > 0 && !ignore.has(a.id.toLowerCase()) && !ignore.has(a.name.toLowerCase()))
+            .sort((a, b) => b.count - a.count);
+    }
+
+    // Rows and lists
+
+    summary(key) {
+        if (key === 'claude' || key === 'codex') {
+            const summary = summarizeApp(this.sessions, key);
+            return this.hooks[key] || summary.sessions.length > 0 ? summary : null;
+        }
+        if (key === 'jobs') {
+            const summary = summarizeJobs(this.jobs);
+            return summary.jobs.length > 0 ? summary : null;
+        }
+        if (key === 'prs')
+            return this.prs;
+        if (key === 'jenkins')
+            return this.jenkins;
+        if (key === 'tasks')
+            return this.tasks ? {...this.tasks, working: 0} : null;
+        if (key === 'apps') {
+            const apps = this.badgeApps();
+            return apps.length > 0 ? {apps, working: 0, attention: apps.reduce((sum, a) => sum + a.count, 0)} : null;
+        }
+        return null;
+    }
+
+    rowState(key, call) {
+        if (key === 'teams' || key === 'outlook') {
+            const {count, closed} = this.appState(key);
+            if (key === 'teams' && call)
+                return {available: true, count, kind: 'ringing', badge: 'CALL', name: call.caller || 'Incoming call', icon: 'call'};
+            return {available: true, closed, count: closed ? 0 : count, kind: closed ? 'closed' : (count > 0 ? 'active' : 'idle')};
+        }
+        if (key === 'meeting')
+            return this.meetingRow();
+        if (key === 'agents') {
+            const n = this.herdr.attention.length;
+            return {
+                available: !this.herdr.missing || this.herdr.machines.length > 0, count: n, running: this.herdr.working,
+                kind: n > 0 ? 'urgent' : (this.herdr.working > 0 ? 'running' : 'idle'),
+            };
+        }
+        const summary = this.summary(key);
+        if (!summary)
+            return {available: false, count: 0, kind: 'idle'};
+        const n = summary.attention;
+        let kind = summary.working > 0 ? 'running' : 'idle';
+        if (n > 0)
+            kind = key === 'apps' || (key === 'tasks' && summary.overdue === 0) ? 'active' : 'urgent';
+        return {available: true, count: n, kind, running: summary.working};
+    }
+
+    // The list shown under the rows for a row, as groups of items, or null
+    // when the row has no list. Items: {id, text, note, status, icon, action}.
+    listFor(key) {
+        const item = (id, text, note, status, action, icon) =>
+            ({id, text, note, status, icon: icon ?? statusIcon(status), action});
+        switch (key) {
+        case 'teams': {
+            const state = this.appState('teams');
+            if (!state.web || state.desktop)
+                return null;
+            const sections = this.web.teams.sections ?? [];
+            return [{
+                title: sections.length > 0 ? 'Teams' : 'Teams · nothing new',
+                items: [
+                    ...sections.map(s => item(s.name, s.name, s.count > 0 ? `${s.count}` : 'new', 'waiting',
+                        () => this.showTeams(s.name), 'dot')),
+                    item('open', 'Open Teams', '', 'idle', () => this.showTeams(''), 'teams'),
+                ],
+            }];
+        }
+        case 'agents': {
+            if (this.herdr.agents.length === 0)
+                return null;
+            const groups = this.herdr.groups();
+            const headers = groups.length > 1;
+            return groups.map(g => ({
+                title: headers ? `${g.title}${!g.online ? ' · offline' : (g.agents.length === 0 ? ' · no agents' : '')}` : null,
+                items: [...g.agents].sort(byStatus).map(a => item(`${a.machine}|${a.pane}`, a.workspace,
+                    STATUS_WORDS[a.status] ?? a.status, a.status, () => this.herdr.focus(a))),
+            }));
+        }
+        case 'claude':
+        case 'codex': {
+            const summary = this.summary(key);
+            if (!summary)
+                return null;
+            return [{
+                title: summary.sessions.length > 0 ? null : `${SESSION_APPS[key].name} · no sessions yet`,
+                items: summary.sessions.map(sn => item(sn.key, sn.title, STATUS_WORDS[sn.shown], sn.shown,
+                    () => this.seeSession(sn))),
+            }];
+        }
+        case 'jobs': {
+            const summary = this.summary(key);
+            return summary && [{
+                title: null,
+                items: summary.jobs.map(j => item(j.id, j.title, j.detail || STATUS_WORDS[j.status], j.status, () => this.seeJob(j))),
+            }];
+        }
+        case 'prs':
+        case 'jenkins': {
+            const summary = this.summary(key);
+            if (!summary)
+                return null;
+            const empty = key === 'prs' ? 'GitHub · no open pull requests' : 'Jenkins · no jobs';
+            return [{
+                title: summary.items.length > 0 ? null : empty,
+                items: summary.items.map(i => item(i.id, key === 'prs' ? `${i.repo.split('/').pop()}#${i.number} ${i.title}` : i.title,
+                    i.note, i.status, () => this.host.openUri(i.url))),
+            }];
+        }
+        case 'tasks': {
+            const summary = this.summary(key);
+            if (!summary)
+                return null;
+            return [{
+                title: summary.items.length > 0 ? null : 'Tasks · nothing due today',
+                items: summary.items.map(i => item(i.id, i.title, i.status === 'failed' ? 'overdue' : clock(i.due),
+                    i.status, () => this.host.openUri(i.url))),
+            }];
+        }
+        case 'apps': {
+            const summary = this.summary(key);
+            return summary && [{
+                title: null,
+                items: summary.apps.map(a => ({...item(a.id, a.name, `${a.count}`, 'waiting', () => this.desktop.activate(a.id), 'apps'), image: a.icon})),
+            }];
+        }
+        case 'meeting': {
+            const meetings = this.upcoming();
+            if (meetings.length === 0)
+                return null;
+            const now = Date.now();
+            return [{
+                title: 'Today',
+                items: meetings.map(m => item(`${m.title}|${m.start}`, m.title,
+                    m.start <= now ? 'now' : clock(m.start), m.start - now <= MEETING_SOON_MINUTES * 60000 ? 'waiting' : 'idle',
+                    () => this.joinMeeting(m), 'meeting')),
+            }];
+        }
+        default:
+            return null;
+        }
+    }
+
+    refresh() {
+        const hiddenRows = this.settings.get('hiddenRows');
+        const call = this.currentCall();
+        const wasRinging = Boolean(this.ringing);
+        this.ringing = call;
+        let total = 0;
+        this.visibleRows = new Set();
+        for (const key of Object.keys(SOURCES)) {
+            const state = this.rowState(key, call);
+            const visible = state.available && !hiddenRows.includes(key);
+            this.rows[key] = {...state, visible};
+            this.counts[key] = state.count;
+            if (visible && !state.closed)
+                total += state.count;
+            if (visible)
+                this.visibleRows.add(key);
+            if (this.pulseArmed && visible && state.count > (this.prevCounts[key] ?? 0))
+                this.pulse(key);
+            this.prevCounts[key] = state.count;
+        }
+        this.total = total;
+        if (call && !wasRinging) {
+            this.ringTimer = setInterval(() => {
+                // The call ended without a report, for example Chrome closed.
+                if (!this.currentCall()) {
+                    this.changed();
+                    return;
+                }
+                this.ringPhase = !this.ringPhase;
+                this.emit('view');
+            }, RING_PULSE_MS);
+        } else if (!call && wasRinging) {
+            clearInterval(this.ringTimer);
+            this.ringPhase = false;
+        }
+        if (this.openList && (!this.visibleRows.has(this.openList) || !this.listFor(this.openList) ||
+            (this.openList === 'teams' && call)))
+            this.openList = null;
+        this.emit('view');
+        this.emit('menu');
+    }
+
+    pulse(key) {
+        this.pulses = {...this.pulses, [key]: Date.now()};
+        this.alerting = true;
+        clearTimeout(this.alertTimer);
+        this.alertTimer = setTimeout(() => {
+            this.alerting = false;
+            this.emit('view');
+        }, 1800);
+    }
+
+    // What the window draws. Colours come from the theme here, so the page
+    // only lays things out.
+    view() {
+        const t = paletteFor(this.settings.get('theme'));
+        const ghost = this.settings.get('ghost');
+        let border = ghost ? t.ghost : t.border;
+        if (this.alerting)
+            border = t.accent;
+        if (this.ringing && this.ringPhase)
+            border = t.ok;
+        const looks = {
+            idle: {icon: t.dim, name: t.dim, badge: 'transparent', badgeText: t.dim},
+            running: {icon: t.ghost, name: t.text, badge: 'transparent', badgeText: t.dim},
+            active: {icon: t.accent, name: t.text, badge: t.accent, badgeText: t.accentText},
+            urgent: {icon: t.urgent, name: t.text, badge: t.urgent, badgeText: t.urgentText},
+            closed: {icon: t.faint, name: t.faint, badge: 'transparent', badgeText: t.faint, strike: true},
+            ringing: {icon: this.ringPhase ? t.text : t.ok, name: t.text, badge: t.ok, badgeText: t.okText},
+        };
+        const rows = Object.keys(SOURCES).filter(key => this.rows[key]?.visible).map(key => {
+            const state = this.rows[key];
+            const number = state.count > 99 ? '99+' : `${state.count}`;
+            return {
+                key,
+                name: state.name ?? SOURCES[key].name,
+                icon: state.icon ?? SOURCES[key].icon,
+                count: state.closed ? '–' : state.badge ?? number,
+                miniCount: !state.closed && (state.badge ? true : state.count > 0),
+                running: CHIP_ROWS.has(key) ? state.running ?? 0 : 0,
+                look: looks[state.kind],
+                pulse: this.pulses?.[key] ?? 0,
+            };
+        });
+        let list = null;
+        this.actions = new Map();
+        if (this.openList) {
+            const groups = this.listFor(this.openList) ?? [];
+            const out = [];
+            let shown = 0;
+            let hidden = 0;
+            for (const group of groups) {
+                const items = [];
+                for (const entry of group.items) {
+                    if (shown >= MAX_LIST_ITEMS) {
+                        hidden++;
+                        continue;
+                    }
+                    shown++;
+                    const color = entry.status === 'idle' && entry.icon !== 'status-idle' ? t.dim : this.statusColor(t, entry.status);
+                    this.actions.set(entry.id, entry.action);
+                    items.push({id: entry.id, text: entry.text, note: entry.note ?? '', icon: entry.icon, image: entry.image ?? null, color});
+                }
+                out.push({title: group.title, items});
+            }
+            list = {key: this.openList, groups: out, more: hidden};
+        }
+        return {
+            theme: t, ghost, border, hover: this.hover,
+            small: this.settings.get('size') === 'small',
+            rows, list,
+        };
+    }
+
+    statusColor(t, status) {
+        return {working: t.ghost, blocked: t.urgent, failed: t.urgent, waiting: t.accent, done: t.ok}[status] ?? t.dim;
+    }
+
+    // Clicks
+
+    clickRow(key) {
+        if (key === 'teams' && this.ringing) {
+            this.showCall();
+            return;
+        }
+        if (this.listFor(key)) {
+            this.openList = this.openList === key ? null : key;
+            this.refresh();
+            return;
+        }
+        if (key === 'teams' || key === 'outlook')
+            this.openApp(key);
+    }
+
+    clickItem(id) {
+        const action = this.actions.get(id);
+        action?.();
+    }
+
+    // Updates, read through the GitHub CLI because the repository is private.
+
+    setUpdate(state, extra = {}) {
+        this.update = {...this.update, state, ...extra};
+        this.emit('menu');
+    }
+
+    async checkForUpdates() {
+        if (this.update.state === 'checking' || this.update.state === 'installing')
+            return;
+        const gh = which('gh');
+        if (!gh) {
+            this.setUpdate('no-gh');
+            return;
+        }
+        this.setUpdate('checking');
+        try {
+            const out = await run(gh, ['release', 'view', '--repo', REPO, '--json', 'tagName', '--jq', '.tagName']);
+            const latest = out.trim().replace(/^v/, '');
+            if (!newerThan(latest, this.version)) {
+                this.setUpdate('current');
+                return;
+            }
+            this.setUpdate('available', {latest});
+            if (this.settings.get('notifiedVersion') !== latest) {
+                this.settings.set('notifiedVersion', latest);
+                this.host.notify('Noti update', `Version ${latest} is available. Install it from the Noti menu.`);
+            }
+        } catch (e) {
+            console.error(`noti: update check failed: ${e.message}`);
+            this.setUpdate('error');
+        }
+    }
+
+    // One line per integration for the tray menu: [status, action or null].
+    integrationStatus(key) {
+        const error = this.errors;
+        switch (key) {
+        case 'claude':
+        case 'codex':
+            if (this.hooks[key])
+                return ['connected', null];
+            if (!this.hookApps[key])
+                return ['not installed', null];
+            return ['connect', () => this.host.connectHooks(key)];
+        case 'github':
+            if (!which('gh'))
+                return ['needs the GitHub CLI', () => this.host.openUri('https://cli.github.com')];
+            if (this.config.github.enabled === false)
+                return ['off', () => this.host.editConfig()];
+            if (error.github)
+                return ['check gh auth status', () => this.host.editConfig()];
+            return [this.prs ? `${this.prs.items.length} pull requests` : 'checking…', null];
+        case 'jenkins':
+            if (!jenkinsUrls(this.config.jenkins).length)
+                return ['set up', () => this.host.editConfig()];
+            if (error.jenkins)
+                return ['cannot connect', () => this.host.editConfig()];
+            return [this.jenkins ? `${this.jenkins.items.length} jobs` : 'checking…', null];
+        case 'calendar': {
+            const links = (this.config.calendar.ics ?? []).length;
+            const parts = [];
+            if (this.config.calendar.outlook !== false)
+                parts.push('Outlook');
+            if (links)
+                parts.push(`${links} link${links > 1 ? 's' : ''}`);
+            if (error.calendar)
+                return ['link failed', () => this.host.editConfig()];
+            return [parts.join(' + ') || 'off', () => this.host.editConfig()];
+        }
+        case 'ticktick':
+            if (!this.config.ticktick.clientId || !this.config.ticktick.clientSecret)
+                return ['set up', () => this.host.editConfig()];
+            if (!this.readData('ticktick.json')?.access_token)
+                return ['sign in', () => this.ticktickSignIn()];
+            if (error.ticktick)
+                return ['sign in again', () => this.ticktickSignIn()];
+            return [this.tasks ? `${this.tasks.items.length} due` : 'checking…', null];
+        case 'apps': {
+            if (this.config.appBadges.enabled === false)
+                return ['off', () => this.host.editConfig()];
+            const n = this.badgeApps().length;
+            return [n ? `${n} with badges` : 'none yet', null];
+        }
+        case 'desktop':
+            return this.desktop.status();
+        default:
+            return ['', null];
+        }
+    }
+}

@@ -1,0 +1,744 @@
+// Noti for Windows and macOS: the floating widget, its tray menu and its
+// keyboard shortcuts. The rows and lists come from lib/model.js.
+import {spawn} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+import {
+    BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen, shell,
+} from 'electron';
+
+import {setHooks} from './cli.js';
+import {desktopReader} from './lib/desktop/index.js';
+import {Herdr} from './lib/herdr.js';
+import {Model, PORT, REPO} from './lib/model.js';
+import {Server} from './lib/server.js';
+import {SHORTCUTS, Settings} from './lib/settings.js';
+import {run, which, writePrivate} from './lib/util.js';
+import {DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
+import {SESSION_APPS} from './shared/core/sessions.js';
+import {THEMES} from './shared/core/themes.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const isMac = process.platform === 'darwin';
+const isWindows = process.platform === 'win32';
+const HOVER_POLL_MS = 80;
+const DRAG_THRESHOLD = 6;
+const SNAP_DISTANCE = 70;
+const CORNER_NAMES = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
+const INTEGRATIONS = [
+    ['claude', 'Claude Code'],
+    ['codex', 'Codex'],
+    ['github', 'GitHub'],
+    ['jenkins', 'Jenkins'],
+    ['calendar', 'Calendar'],
+    ['ticktick', 'TickTick'],
+    ['apps', 'App badges'],
+    ['desktop', 'Teams and Outlook apps'],
+];
+// The Chrome Web Store listing, once it is published. Until then the
+// extension is loaded from a folder in developer mode.
+const CHROME_STORE_URL = '';
+const selfTestDir = process.argv.find(a => a.startsWith('--self-test='))?.slice('--self-test='.length) ?? null;
+
+if (selfTestDir) {
+    // A throwaway data folder, so a test never touches real settings.
+    app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'noti-selftest-')));
+} else if (!app.requestSingleInstanceLock()) {
+    app.quit();
+}
+
+if (isWindows)
+    app.setAppUserModelId('io.github.ciaranm949.noti');
+
+class NotiApp {
+    constructor() {
+        this.dir = app.getPath('userData');
+        this.port = Number(process.env.NOTI_PORT) || (selfTestDir ? PORT + 9 : PORT);
+        this.settings = new Settings(this.dir);
+        this.herdr = new Herdr(this.dir);
+        this.desktop = desktopReader();
+        this.model = new Model({
+            settings: this.settings, dir: this.dir, version: app.getVersion(), desktop: this.desktop, herdr: this.herdr,
+            port: this.port, host: this.host(), offline: Boolean(selfTestDir),
+        });
+        this.server = new Server(this.model, this.port);
+        this.model.server = this.server;
+        this.size = {width: 200, height: 40};
+        this.shortcutErrors = {};
+        this.notifications = new Set();
+    }
+
+    // What the model needs from the app.
+    host() {
+        return {
+            home: os.homedir(),
+            notify: (title, body, action) => this.notify(title, body, action),
+            openUri: uri => uri && shell.openExternal(uri).catch(e => console.error(`noti: cannot open ${uri}: ${e.message}`)),
+            editConfig: () => this.editConfig(),
+            connectHooks: key => this.connectHooks(key),
+        };
+    }
+
+    async start() {
+        try {
+            await this.server.start();
+        } catch (e) {
+            const message = e.code === 'EADDRINUSE'
+                ? `Port ${this.port} is in use, so Claude, Codex, jobs and the Chrome extension cannot reach Noti. Is Noti already running?`
+                : e.message;
+            console.error(`noti: cannot listen on port ${this.port}: ${e.message}`);
+            if (!selfTestDir)
+                dialog.showErrorBox('Noti', message);
+        }
+        this.createWindow();
+        this.createTray();
+        this.model.on('view', () => this.sendView());
+        this.model.on('menu', () => this.updateMenuSoon());
+        this.settings.on('changed', key => {
+            if (key === 'shortcuts')
+                this.registerShortcuts();
+            this.applyMode();
+            this.updateMenuSoon();
+        });
+        this.model.start();
+        if (!selfTestDir) {
+            this.desktop.start();
+            this.herdr.start();
+            this.registerShortcuts();
+            this.syncChromeFolder();
+            this.refreshCliLauncher();
+            if (!this.settings.get('loginItemSet')) {
+                this.setOpenAtLogin(true);
+                this.settings.set('loginItemSet', true);
+            }
+        }
+        this.applyMode();
+    }
+
+    stop() {
+        globalShortcut.unregisterAll();
+        this.desktop.stop();
+        this.herdr.stop();
+        this.model.stop();
+        this.server.stop();
+    }
+
+    // Widget window
+
+    createWindow() {
+        this.win = new BrowserWindow({
+            width: this.size.width, height: this.size.height, show: false,
+            frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
+            fullscreenable: false, skipTaskbar: true, hasShadow: false, focusable: false, alwaysOnTop: true,
+            backgroundColor: '#00000000', title: 'Noti',
+            webPreferences: {preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false},
+        });
+        this.win.setAlwaysOnTop(true, isMac ? 'floating' : 'screen-saver');
+        if (isMac)
+            this.win.setVisibleOnAllWorkspaces(true, {visibleOnFullScreen: true});
+        this.win.loadFile(path.join(here, 'renderer', 'index.html'));
+        this.win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
+        this.win.webContents.on('will-navigate', event => event.preventDefault());
+
+        ipcMain.on('ready', () => {
+            this.ready = true;
+            this.sendView();
+        });
+        ipcMain.on('size', (_e, size) => {
+            const width = Math.max(20, Math.min(1200, Math.round(size.width)));
+            const height = Math.max(20, Math.min(1200, Math.round(size.height)));
+            if (width === this.size.width && height === this.size.height && this.placed)
+                return;
+            this.size = {width, height};
+            this.reposition();
+            this.applyMode();
+            this.emitSized?.();
+        });
+        ipcMain.on('ghost', () => this.toggle('ghost'));
+        ipcMain.on('press', (_e, target) => this.onPress(target));
+        ipcMain.on('release', () => this.onRelease());
+        screen.on('display-metrics-changed', () => this.reposition());
+        screen.on('display-removed', () => this.reposition());
+    }
+
+    sendView() {
+        if (this.ready && !this.win.isDestroyed())
+            this.win.webContents.send('view', this.model.view());
+        this.updateTray();
+        if (Boolean(this.model.ringing) !== this.wasRinging) {
+            this.wasRinging = Boolean(this.model.ringing);
+            this.applyMode();
+        }
+    }
+
+    workArea() {
+        return screen.getPrimaryDisplay().workArea;
+    }
+
+    reposition() {
+        if (!this.win || this.win.isDestroyed())
+            return;
+        const area = this.workArea();
+        const {width, height} = this.size;
+        const x = this.settings.get('x');
+        const y = this.settings.get('y');
+        if (x >= 0 && y >= 0) {
+            this.moveTo(x, y);
+        } else {
+            const margin = this.settings.get('margin');
+            const corner = this.settings.get('corner');
+            const right = corner === 1 || corner === 3;
+            const bottom = corner === 2 || corner === 3;
+            this.win.setBounds({
+                x: Math.round(right ? area.x + area.width - width - margin : area.x + margin),
+                y: Math.round(bottom ? area.y + area.height - height - margin : area.y + margin),
+                width, height,
+            });
+        }
+        this.placed = true;
+    }
+
+    moveTo(x, y) {
+        const area = this.workArea();
+        const {width, height} = this.size;
+        this.win.setBounds({
+            x: Math.round(Math.min(Math.max(x, area.x), area.x + area.width - width)),
+            y: Math.round(Math.min(Math.max(y, area.y), area.y + area.height - height)),
+            width, height,
+        });
+    }
+
+    applyMode() {
+        if (!this.win || this.win.isDestroyed())
+            return;
+        const hidden = this.settings.get('hidden');
+        const ghost = this.settings.get('ghost');
+        const visible = !hidden || Boolean(this.model.ringing && this.settings.get('showForCalls'));
+        this.win.setIgnoreMouseEvents(ghost, ghost ? {forward: true} : undefined);
+        if (visible && this.placed && !this.win.isVisible())
+            this.win.showInactive();
+        else if (!visible && this.win.isVisible())
+            this.win.hide();
+        if (ghost && visible)
+            this.startHoverWatch();
+        else
+            this.stopHoverWatch();
+    }
+
+    // In click through mode the widget fades while the pointer is over it.
+    // The window gets no mouse events then, so the pointer is polled.
+    startHoverWatch() {
+        if (this.hoverTimer)
+            return;
+        this.hoverTimer = setInterval(() => {
+            const point = screen.getCursorScreenPoint();
+            const b = this.win.getBounds();
+            const inside = point.x >= b.x && point.x <= b.x + b.width && point.y >= b.y && point.y <= b.y + b.height;
+            if (inside !== this.model.hover) {
+                this.model.hover = inside;
+                this.sendView();
+            }
+        }, HOVER_POLL_MS);
+    }
+
+    stopHoverWatch() {
+        clearInterval(this.hoverTimer);
+        this.hoverTimer = null;
+        if (this.model.hover) {
+            this.model.hover = false;
+            this.sendView();
+        }
+    }
+
+    toggle(key) {
+        this.settings.toggle(key);
+        // Toggling click through while hidden should reveal the widget.
+        if (key === 'ghost' && this.settings.get('hidden'))
+            this.settings.set('hidden', false);
+    }
+
+    // A press starts a possible drag. If the pointer barely moves before the
+    // release, it is a click on the row or item under it.
+    onPress(target) {
+        clearInterval(this.dragTimer);
+        const start = screen.getCursorScreenPoint();
+        const [wx, wy] = this.win.getPosition();
+        this.press = {target, dragging: false};
+        this.dragTimer = setInterval(() => {
+            const point = screen.getCursorScreenPoint();
+            if (!this.press.dragging && Math.hypot(point.x - start.x, point.y - start.y) > DRAG_THRESHOLD)
+                this.press.dragging = true;
+            if (this.press.dragging)
+                this.moveTo(wx + point.x - start.x, wy + point.y - start.y);
+        }, 16);
+    }
+
+    onRelease() {
+        clearInterval(this.dragTimer);
+        const press = this.press;
+        this.press = null;
+        if (!press)
+            return;
+        if (press.dragging)
+            this.finishDrag();
+        else if (press.target?.item)
+            this.model.clickItem(press.target.item);
+        else if (press.target?.row)
+            this.model.clickRow(press.target.row);
+    }
+
+    // Snap to a corner when dropped near one, otherwise remember the spot.
+    finishDrag() {
+        const area = this.workArea();
+        const [x, y] = this.win.getPosition();
+        const {width: w, height: h} = this.size;
+        const left = x - area.x;
+        const right = area.x + area.width - (x + w);
+        const top = y - area.y;
+        const bottom = area.y + area.height - (y + h);
+        if (Math.min(left, right) < SNAP_DISTANCE && Math.min(top, bottom) < SNAP_DISTANCE) {
+            this.snapTo((bottom < top ? 2 : 0) + (right < left ? 1 : 0));
+        } else {
+            this.settings.set('x', x);
+            this.settings.set('y', y);
+        }
+    }
+
+    snapTo(corner) {
+        this.settings.set('x', -1);
+        this.settings.set('y', -1);
+        this.settings.set('corner', corner);
+        this.reposition();
+    }
+
+    // A shortcut does what clicking the row does, showing the widget first.
+    rowShortcut(key) {
+        if (this.settings.get('hidden'))
+            this.settings.set('hidden', false);
+        this.model.clickRow(key);
+    }
+
+    registerShortcuts() {
+        globalShortcut.unregisterAll();
+        if (this.recordingShortcuts)
+            return;
+        const actions = {
+            'toggle-hidden': () => this.toggle('hidden'),
+            'toggle-ghost': () => this.toggle('ghost'),
+            'toggle-teams': () => this.rowShortcut('teams'),
+            'toggle-agents': () => this.rowShortcut('agents'),
+        };
+        this.shortcutErrors = {};
+        for (const [name] of SHORTCUTS) {
+            const accelerator = this.settings.get('shortcuts')[name];
+            if (!accelerator)
+                continue;
+            try {
+                if (!globalShortcut.register(accelerator, actions[name]))
+                    this.shortcutErrors[name] = 'in use';
+            } catch (_e) {
+                this.shortcutErrors[name] = 'invalid';
+            }
+        }
+    }
+
+    // Tray
+
+    createTray() {
+        const image = isMac
+            ? nativeImage.createFromPath(path.join(here, 'assets', 'trayTemplate.png'))
+            : nativeImage.createFromPath(path.join(here, 'assets', 'tray.png'));
+        if (isMac)
+            image.setTemplateImage(true);
+        this.tray = new Tray(image);
+        this.tray.setToolTip('Noti');
+        // On Windows a left click shows the menu too.
+        this.tray.on('click', () => {
+            if (!isMac)
+                this.tray.popUpContextMenu();
+        });
+        this.updateMenu();
+    }
+
+    updateTray() {
+        if (!this.tray)
+            return;
+        const total = this.model.total;
+        if (isMac)
+            this.tray.setTitle(total > 0 ? ` ${total}` : '');
+        this.tray.setToolTip(total > 0 ? `Noti · ${total} new` : 'Noti');
+    }
+
+    updateMenuSoon() {
+        clearTimeout(this.menuTimer);
+        this.menuTimer = setTimeout(() => this.updateMenu(), 150);
+    }
+
+    menuTemplate() {
+        const s = this.settings;
+        const hiddenRows = s.get('hiddenRows');
+        const radio = (label, key, id) => ({label, type: 'radio', checked: s.get(key) === id, click: () => s.set(key, id)});
+        const webLive = this.model.webLive();
+        let chromeStatus = webLive ? 'Chrome extension: connected' : 'Chrome extension: not connected';
+        if (webLive && this.model.chromeVersion !== app.getVersion())
+            chromeStatus = 'Chrome extension: outdated, reload it';
+        const update = this.model.update;
+        const notes = {
+            idle: '', checking: ' · checking…', current: ' · up to date', available: ` · ${update.latest} available`,
+            installing: ` · installing ${update.latest}…`, 'no-gh': ' · update checks need the GitHub CLI', error: ' · update check failed',
+        };
+        const shortcuts = this.settings.get('shortcuts');
+        return [
+            {label: 'Show widget', type: 'checkbox', checked: !s.get('hidden'), click: () => s.toggle('hidden')},
+            {label: 'Click through', type: 'checkbox', checked: s.get('ghost'), click: () => this.toggle('ghost')},
+            {label: 'Show for incoming calls', type: 'checkbox', checked: s.get('showForCalls'), click: () => s.toggle('showForCalls')},
+            {label: 'Size', submenu: [radio('Big', 'size', 'big'), radio('Small', 'size', 'small')]},
+            {label: 'Theme', submenu: Object.entries(THEMES).map(([id, {name}]) => radio(name, 'theme', id))},
+            {
+                label: 'Rows', submenu: Object.entries(SOURCES).map(([key, source]) => ({
+                    label: source.name, type: 'checkbox', checked: !hiddenRows.includes(key),
+                    click: () => s.set('hiddenRows', hiddenRows.includes(key) ? hiddenRows.filter(k => k !== key) : [...hiddenRows, key]),
+                })),
+            },
+            {label: 'Move to corner', submenu: CORNER_NAMES.map((label, corner) => ({label, click: () => this.snapTo(corner)}))},
+            {
+                label: 'Keyboard shortcuts', submenu: [
+                    ...SHORTCUTS.map(([name, label]) => ({
+                        label: `${label}:  ${shortcutLabel(shortcuts[name])}${this.shortcutErrors[name] ? ` (${this.shortcutErrors[name]})` : ''}`,
+                        click: () => this.openShortcuts(),
+                    })),
+                    {type: 'separator'},
+                    {label: 'Change shortcuts…', click: () => this.openShortcuts()},
+                ],
+            },
+            {
+                label: 'Integrations', submenu: [
+                    ...INTEGRATIONS.filter(([key]) => key !== 'desktop' || this.desktop.supported).map(([key, label]) => {
+                        const [status, action] = this.model.integrationStatus(key);
+                        return {label: `${label}:  ${status}`, enabled: Boolean(action), click: () => action?.()};
+                    }),
+                    {type: 'separator'},
+                    {label: 'Edit settings file…', click: () => this.editConfig()},
+                ],
+            },
+            {type: 'separator'},
+            {label: chromeStatus, enabled: false},
+            {label: 'Set up Chrome extension…', visible: !webLive, click: () => this.setUpChrome()},
+            {label: 'Install herdr…', visible: isMac && this.herdr.missing, click: () => shell.openExternal('https://herdr.dev')},
+            {label: 'Install noti command…', visible: !this.cliInstalled(), click: () => this.installCli()},
+            {label: 'Start at login', type: 'checkbox', checked: app.getLoginItemSettings(loginOptions()).openAtLogin, click: item => this.setOpenAtLogin(item.checked)},
+            {type: 'separator'},
+            {label: `Version ${app.getVersion()}${notes[update.state] ?? ''}`, enabled: false},
+            {
+                label: update.state === 'available' ? `Install update ${update.latest}` : 'Check for updates',
+                visible: update.state !== 'checking' && update.state !== 'installing',
+                click: () => (update.state === 'available' ? this.installUpdate() : this.model.checkForUpdates()),
+            },
+            {label: 'Quit Noti', click: () => app.quit()},
+        ];
+    }
+
+    updateMenu() {
+        if (!this.tray)
+            return;
+        this.model.checkHooks();
+        const template = this.menuTemplate();
+        const signature = JSON.stringify(template, (key, value) => (typeof value === 'function' ? undefined : value));
+        if (signature === this.menuSignature)
+            return;
+        this.menuSignature = signature;
+        this.tray.setContextMenu(Menu.buildFromTemplate(template));
+    }
+
+    setOpenAtLogin(on) {
+        app.setLoginItemSettings({...loginOptions(), openAtLogin: on});
+        this.updateMenuSoon();
+    }
+
+    // Shortcuts are recorded in a small window, because native menus cannot
+    // read key presses.
+    openShortcuts() {
+        if (this.shortcutWindow && !this.shortcutWindow.isDestroyed()) {
+            this.shortcutWindow.focus();
+            return;
+        }
+        this.recordingShortcuts = true;
+        globalShortcut.unregisterAll();
+        this.shortcutWindow = new BrowserWindow({
+            width: 420, height: 280, resizable: false, minimizable: false, maximizable: false, title: 'Noti shortcuts',
+            autoHideMenuBar: true, show: false,
+            webPreferences: {preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false},
+        });
+        this.shortcutWindow.loadFile(path.join(here, 'renderer', 'shortcuts.html'));
+        this.shortcutWindow.once('ready-to-show', () => this.shortcutWindow.show());
+        this.shortcutWindow.on('closed', () => {
+            this.shortcutWindow = null;
+            this.recordingShortcuts = false;
+            this.registerShortcuts();
+            this.updateMenuSoon();
+        });
+    }
+
+    // Integrations and setup
+
+    notify(title, body, action = null) {
+        if (!Notification.isSupported())
+            return;
+        const notification = new Notification({title, body: body ?? '', silent: false,
+            actions: isMac && action ? [{type: 'button', text: action[0]}] : []});
+        // Kept so it is not garbage collected before it is clicked.
+        this.notifications.add(notification);
+        notification.on('close', () => this.notifications.delete(notification));
+        if (action) {
+            notification.on('click', () => action[1]());
+            notification.on('action', () => action[1]());
+        }
+        notification.show();
+    }
+
+    configPath() {
+        return path.join(this.dir, 'config.json');
+    }
+
+    editConfig() {
+        const file = this.configPath();
+        if (!fs.existsSync(file))
+            writePrivate(file, `${JSON.stringify(DEFAULT_CONFIG, null, 2)}\n`);
+        shell.openPath(file).then(error => {
+            if (error)
+                shell.showItemInFolder(file);
+        });
+    }
+
+    connectHooks(key) {
+        const name = SESSION_APPS[key].name;
+        try {
+            setHooks(key, true);
+            this.model.checkHooks();
+            this.notify(`${name} connected`, key === 'codex'
+                ? 'Codex asks you to approve the new hooks the next time it starts.'
+                : `New ${name} sessions report to Noti.`);
+        } catch (e) {
+            this.notify(`Could not connect ${name}`, e.message);
+        }
+        this.model.changed();
+        this.updateMenuSoon();
+    }
+
+    // The Chrome extension, kept in the data folder so an update can refresh
+    // the files and the extension reloads itself from them.
+    chromeFolder() {
+        return path.join(this.dir, 'chrome-extension');
+    }
+
+    chromeSource() {
+        const packaged = path.join(process.resourcesPath, 'chrome-extension');
+        return app.isPackaged && fs.existsSync(packaged) ? packaged : path.join(here, 'shared', 'chrome-extension');
+    }
+
+    syncChromeFolder() {
+        const target = this.chromeFolder();
+        const version = file => {
+            try {
+                return JSON.parse(fs.readFileSync(path.join(file, 'manifest.json'), 'utf8')).version;
+            } catch (_e) {
+                return null;
+            }
+        };
+        if (version(target) === version(this.chromeSource()))
+            return;
+        fs.rmSync(target, {recursive: true, force: true});
+        fs.cpSync(this.chromeSource(), target, {recursive: true});
+    }
+
+    async setUpChrome() {
+        if (CHROME_STORE_URL) {
+            shell.openExternal(CHROME_STORE_URL);
+            return;
+        }
+        this.syncChromeFolder();
+        const {response} = await dialog.showMessageBox({
+            type: 'info', title: 'Set up Noti for Chrome', message: 'Add Noti for Chrome',
+            detail: 'Noti reads Teams and Outlook in Chrome through its Chrome extension.\n\n' +
+                '1. In Chrome, open chrome://extensions and turn on Developer mode.\n' +
+                '2. Click Load unpacked and choose the folder Noti shows you.\n\n' +
+                'Noti keeps that folder up to date, and the extension reloads itself after Noti updates.',
+            buttons: ['Open Chrome extensions', 'Show folder', 'Cancel'], defaultId: 0, cancelId: 2,
+        });
+        if (response === 0) {
+            openChromeExtensions();
+            shell.showItemInFolder(path.join(this.chromeFolder(), 'manifest.json'));
+        } else if (response === 1) {
+            shell.showItemInFolder(path.join(this.chromeFolder(), 'manifest.json'));
+        }
+    }
+
+    // The noti command. Noti runs cli.js with its own Node, so nothing else
+    // needs installing.
+
+    cliScript() {
+        const unpacked = path.join(process.resourcesPath, 'app.asar.unpacked', 'cli.js');
+        return app.isPackaged ? unpacked : path.join(here, 'cli.js');
+    }
+
+    cliLauncher() {
+        return path.join(this.dir, 'bin', isWindows ? 'noti.cmd' : 'noti');
+    }
+
+    writeCliLauncher() {
+        const launcher = this.cliLauncher();
+        fs.mkdirSync(path.dirname(launcher), {recursive: true});
+        if (isWindows) {
+            fs.writeFileSync(launcher, `@echo off\r\nsetlocal\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" "${this.cliScript()}" %*\r\n`);
+        } else {
+            fs.writeFileSync(launcher, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "${this.cliScript()}" "$@"\n`, {mode: 0o755});
+        }
+    }
+
+    // Keeps the launcher pointing at this copy of Noti, which moves on update.
+    refreshCliLauncher() {
+        if (fs.existsSync(this.cliLauncher()))
+            this.writeCliLauncher();
+    }
+
+    cliInstalled() {
+        if (!fs.existsSync(this.cliLauncher()))
+            return false;
+        if (isWindows)
+            return (this.userPath ?? '').toLowerCase().split(';').includes(path.dirname(this.cliLauncher()).toLowerCase());
+        try {
+            return fs.realpathSync('/usr/local/bin/noti') === fs.realpathSync(this.cliLauncher());
+        } catch (_e) {
+            return false;
+        }
+    }
+
+    async installCli() {
+        this.writeCliLauncher();
+        const bin = path.dirname(this.cliLauncher());
+        try {
+            if (isWindows) {
+                // Adds the folder to the user's Path; new terminals pick it up.
+                const quoted = bin.replace(/'/g, "''");
+                await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+                    `$b='${quoted}'; $p=[Environment]::GetEnvironmentVariable('Path','User'); ` +
+                    "if (-not (($p -split ';') -contains $b)) { [Environment]::SetEnvironmentVariable('Path', (($p, $b) | Where-Object { $_ }) -join ';', 'User') }; " +
+                    "[Environment]::GetEnvironmentVariable('Path','User')"]).then(out => {
+                    this.userPath = out.trim();
+                });
+            } else {
+                // /usr/local/bin is on every shell's PATH but belongs to root.
+                const script = `mkdir -p /usr/local/bin && ln -sf '${this.cliLauncher().replace(/'/g, "'\\''")}' /usr/local/bin/noti`;
+                await run('/usr/bin/osascript', ['-e', `do shell script "${script.replace(/["\\]/g, '\\$&')}" with administrator privileges`], {timeout: 120});
+            }
+            this.notify('noti command installed', isWindows ? 'Open a new terminal and run: noti --help' : 'Run noti --help in a terminal.');
+        } catch (e) {
+            this.notify('Could not install the noti command', e.message);
+        }
+        this.updateMenuSoon();
+    }
+
+    async readUserPath() {
+        if (!isWindows)
+            return;
+        try {
+            this.userPath = (await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+                "[Environment]::GetEnvironmentVariable('Path','User')"])).trim();
+        } catch (_e) {
+            this.userPath = '';
+        }
+        this.updateMenuSoon();
+    }
+
+    // Updates come from the GitHub release through the GitHub CLI.
+    async installUpdate() {
+        const latest = this.model.update.latest;
+        const gh = which('gh');
+        if (!gh || !latest)
+            return;
+        this.model.setUpdate('installing');
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-update-'));
+        try {
+            const asset = isWindows ? `Noti-${latest}-win-x64.exe` : `Noti-${latest}-mac-${process.arch}.zip`;
+            await run(gh, ['release', 'download', `v${latest}`, '--repo', REPO, '--pattern', asset, '--dir', folder], {timeout: 600});
+            const file = path.join(folder, asset);
+            if (isWindows) {
+                // The installer replaces this copy and starts the new one,
+                // then its folder is removed.
+                spawn('cmd.exe', ['/c', `"${file}" & rmdir /s /q "${folder}"`], {detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true}).unref();
+            } else {
+                const bundle = path.resolve(process.execPath, '..', '..', '..');
+                await run('/usr/bin/ditto', ['-x', '-k', file, folder], {timeout: 300});
+                const fresh = path.join(folder, 'Noti.app');
+                const q = p => `'${p.replace(/'/g, "'\\''")}'`;
+                const script = `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done; ` +
+                    `rm -rf ${q(bundle)} && mv ${q(fresh)} ${q(bundle)} && open ${q(bundle)}; rm -rf ${q(folder)}`;
+                spawn('/bin/sh', ['-c', script], {detached: true, stdio: 'ignore'}).unref();
+            }
+            app.quit();
+        } catch (e) {
+            console.error(`noti: update failed: ${e.message}`);
+            fs.rmSync(folder, {recursive: true, force: true});
+            this.model.setUpdate('error');
+        }
+    }
+}
+
+function loginOptions() {
+    return isWindows ? {name: 'Noti', path: process.execPath} : {};
+}
+
+// <Control>+Alt+H style accelerators, as the menu shows them.
+function shortcutLabel(accelerator) {
+    if (!accelerator)
+        return 'Off';
+    if (!isMac)
+        return accelerator.replace(/Control|CommandOrControl/g, 'Ctrl');
+    return accelerator.replace(/CommandOrControl|Command/g, '⌘').replace(/Control/g, '⌃').replace(/Alt|Option/g, '⌥')
+        .replace(/Shift/g, '⇧').replace(/\+/g, '');
+}
+
+function openChromeExtensions() {
+    const url = 'chrome://extensions/';
+    if (isMac) {
+        run('/usr/bin/open', ['-a', 'Google Chrome', url]).catch(() => shell.openExternal('https://support.google.com/chrome_webstore/answer/2664769'));
+        return;
+    }
+    const candidates = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA]
+        .filter(Boolean).map(base => path.join(base, 'Google', 'Chrome', 'Application', 'chrome.exe'));
+    const chrome = candidates.find(file => fs.existsSync(file));
+    if (chrome)
+        spawn(chrome, [url], {detached: true, stdio: 'ignore'}).unref();
+}
+
+let noti = null;
+app.on('second-instance', () => {
+    noti?.settings.set('hidden', false);
+});
+app.on('window-all-closed', () => {
+    // The widget window is never closed by the user; keep running.
+});
+app.on('before-quit', () => noti?.stop());
+app.whenReady().then(async () => {
+    if (isMac)
+        app.dock?.hide();
+    noti = new NotiApp();
+    ipcMain.handle('shortcuts', () => ({
+        list: SHORTCUTS, values: noti.settings.get('shortcuts'), mac: isMac,
+    }));
+    ipcMain.handle('set-shortcut', (_e, {name, accelerator}) => {
+        const values = {...noti.settings.get('shortcuts'), [name]: accelerator};
+        noti.settings.set('shortcuts', values);
+        return values;
+    });
+    await noti.start();
+    noti.readUserPath();
+    if (selfTestDir) {
+        const {selfTest} = await import('./lib/selftest.js');
+        const failed = await selfTest(noti, selfTestDir);
+        app.exit(failed ? 1 : 0);
+    }
+});

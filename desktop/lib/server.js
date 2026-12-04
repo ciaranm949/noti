@@ -1,0 +1,170 @@
+// Noti's local server on 127.0.0.1, the same as the GNOME widget's:
+//   POST /state         reports from the Chrome extension
+//   GET  /events        a WebSocket the Chrome extension keeps open
+//   POST /hook/APP      Claude Code and Codex hook events
+//   GET|POST /jobs      jobs from the noti command
+//   GET  /ticktick/callback  the end of TickTick sign in
+// Every POST needs the X-Noti: 1 header. A web page cannot add it without
+// CORS approval, which Noti never gives, so pages cannot write to Noti.
+import http from 'node:http';
+
+import {WebSocketServer} from 'ws';
+
+const MAX_BODY = 1024 * 1024;
+const KEEPALIVE_MS = 20000;
+
+function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+}
+
+export class Server {
+    constructor(model, port) {
+        this.model = model;
+        this.port = port;
+        this.sockets = new Set();
+    }
+
+    start() {
+        return new Promise((resolve, reject) => {
+            this.http = http.createServer((req, res) => this.handle(req, res).catch(() => this.reply(res, 500)));
+            this.wss = new WebSocketServer({noServer: true});
+            this.http.on('upgrade', (req, socket, head) => {
+                // Browsers always send a page's real origin, so only
+                // extensions get through.
+                const origin = req.headers.origin ?? '';
+                if (new URL(req.url, 'http://x').pathname !== '/events' || !origin.startsWith('chrome-extension://')) {
+                    socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+                    return;
+                }
+                this.wss.handleUpgrade(req, socket, head, ws => this.onSocket(ws));
+            });
+            this.http.once('error', reject);
+            this.http.listen(this.port, '127.0.0.1', () => {
+                this.http.off('error', reject);
+                resolve();
+            });
+            this.keepalive = setInterval(() => {
+                for (const ws of this.sockets)
+                    ws.ping();
+            }, KEEPALIVE_MS);
+        });
+    }
+
+    stop() {
+        clearInterval(this.keepalive);
+        for (const ws of this.sockets)
+            ws.close(1001);
+        this.wss?.close();
+        this.http?.close();
+    }
+
+    onSocket(ws) {
+        this.sockets.add(ws);
+        ws.on('close', () => this.sockets.delete(ws));
+        ws.on('error', () => this.sockets.delete(ws));
+        const command = this.model.takeChromeCommand();
+        if (command)
+            ws.send(JSON.stringify(command));
+    }
+
+    // Sends text to every connected Chrome extension. Returns whether any got it.
+    broadcast(text) {
+        let sent = false;
+        for (const ws of this.sockets) {
+            if (ws.readyState === ws.OPEN) {
+                ws.send(text);
+                sent = true;
+            }
+        }
+        return sent;
+    }
+
+    reply(res, status, value, type = 'application/json') {
+        if (res.headersSent)
+            return;
+        if (value === undefined) {
+            res.writeHead(status);
+            res.end();
+            return;
+        }
+        res.writeHead(status, {'Content-Type': type});
+        res.end(type === 'application/json' ? JSON.stringify(value) : value);
+    }
+
+    async body(req) {
+        let size = 0;
+        const chunks = [];
+        for await (const chunk of req) {
+            size += chunk.length;
+            if (size > MAX_BODY)
+                throw new Error('too large');
+            chunks.push(chunk);
+        }
+        return JSON.parse(Buffer.concat(chunks).toString('utf8') || 'null');
+    }
+
+    allowed(req, res, methods = ['POST']) {
+        if (!methods.includes(req.method) || req.headers['x-noti'] !== '1') {
+            this.reply(res, 403);
+            return false;
+        }
+        return true;
+    }
+
+    async handle(req, res) {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        const parts = url.pathname.split('/').filter(Boolean);
+        switch (parts[0]) {
+        case 'state': {
+            if (!this.allowed(req, res))
+                return;
+            let data;
+            try {
+                data = await this.body(req);
+            } catch (_e) {
+                this.reply(res, 400);
+                return;
+            }
+            this.reply(res, 200, this.model.onState(data));
+            return;
+        }
+        case 'hook': {
+            if (!this.allowed(req, res))
+                return;
+            try {
+                this.reply(res, this.model.onHook(parts[1], await this.body(req) ?? {}) ? 204 : 404);
+            } catch (_e) {
+                this.reply(res, 400);
+            }
+            return;
+        }
+        case 'jobs': {
+            if (!this.allowed(req, res, ['GET', 'POST']))
+                return;
+            let input = null;
+            if (req.method === 'POST') {
+                try {
+                    input = await this.body(req);
+                } catch (_e) {
+                    this.reply(res, 400, {error: 'expected JSON'});
+                    return;
+                }
+            }
+            const [status, value] = this.model.onJobs(req.method, input);
+            this.reply(res, status, value);
+            return;
+        }
+        case 'ticktick': {
+            if (req.method !== 'GET' || parts[1] !== 'callback') {
+                this.reply(res, 404);
+                return;
+            }
+            const [status, text] = await this.model.onTickTick(url.searchParams);
+            this.reply(res, status, `<!DOCTYPE html><meta charset="utf-8"><title>Noti</title><p style="font:16px sans-serif;margin:40px">${escapeHtml(text)}</p>`, 'text/html; charset=utf-8');
+            return;
+        }
+        default:
+            this.reply(res, 404);
+        }
+    }
+}

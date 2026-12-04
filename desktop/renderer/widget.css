@@ -1,0 +1,62 @@
+/* Layout only. Colours come from the theme and are set inline, as in the
+   GNOME widget's stylesheet. */
+html, body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+  font-family: system-ui, -apple-system, "Segoe UI", Cantarell, sans-serif;
+}
+#widget {
+  display: inline-flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  border-radius: 12px;
+  padding: 5px 9px;
+  border: 2px solid transparent;
+  transition: opacity 120ms ease-out;
+}
+#widget.small { padding: 4px 11px; }
+.full { width: 176px; display: flex; flex-direction: column; gap: 2px; }
+.row { display: flex; align-items: center; gap: 8px; height: 22px; }
+.icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background-color: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+}
+.icon.s12 { width: 12px; height: 12px; }
+.icon.s10 { width: 10px; height: 10px; }
+img.icon { background: none; -webkit-mask: none; }
+.name { flex: 1; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.count {
+  flex: none;
+  font-size: 12px;
+  font-weight: bold;
+  min-width: 22px;
+  box-sizing: border-box;
+  padding: 1px 6px;
+  border-radius: 9px;
+  text-align: center;
+  line-height: 16px;
+}
+.count.pulse { animation: pulse 420ms ease-out; }
+@keyframes pulse {
+  0% { transform: scale(1); }
+  38% { transform: scale(1.5); }
+  100% { transform: scale(1); }
+}
+.chip { display: flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 9px; }
+.chip span:last-child { font-size: 11px; font-weight: bold; line-height: 16px; }
+.mini { display: flex; align-items: center; gap: 14px; height: 22px; }
+.mini-item { display: flex; align-items: center; gap: 5px; }
+.mini .count { min-width: 0; font-size: 11px; padding: 0 6px; }
+.dropdown { width: 176px; display: flex; flex-direction: column; gap: 1px; padding-bottom: 2px; }
+#widget.small .dropdown { padding-top: 4px; }
+.item { display: flex; align-items: center; height: 20px; gap: 7px; padding-left: 2px; }
+.item .title { flex: 1; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .note { font-size: 9px; font-weight: bold; white-space: nowrap; }
+.group { font-size: 9px; font-weight: bold; letter-spacing: 1px; padding: 4px 0 1px 2px; text-transform: uppercase; }

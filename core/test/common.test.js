@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {callerFrom, mergeConfig, newerThan, parseAgents, parseWebEntry} from '../common.js';
+
+test('versions compare by number', () => {
+    assert.ok(newerThan('2.10.0', '2.9.1'));
+    assert.ok(!newerThan('2.4.0', '2.4.0'));
+});
+
+test('agents fall back to the folder name, on Windows paths too', () => {
+    const out = JSON.stringify({result: {agents: [
+        {pane_id: 'p1', agent_status: 'done', cwd: 'C:\\src\\api', completion_seq: 3},
+        {pane_id: 'p2', agent_status: 'idle', cwd: ''},
+    ]}});
+    const [a, b] = parseAgents(out, null, null);
+    assert.equal(a.workspace, 'api');
+    assert.equal(a.completion, 3);
+    assert.equal(b.workspace, 'p2');
+});
+
+test('reports and settings are cleaned up', () => {
+    assert.deepEqual(parseWebEntry({open: true, count: -2, call: {caller: 'Ann'}, sections: [{name: ' Chat ', count: 2}, {name: 'Calls'}]}),
+        {open: true, count: 0, call: {caller: 'Ann'}, sections: [{name: 'Chat', count: 2, dot: false}]});
+    assert.equal(mergeConfig({jenkins: {url: 'x'}}).jenkins.jobs.length, 0);
+    assert.equal(callerFrom('Jane Doe is calling', ''), 'Jane Doe');
+    assert.equal(callerFrom('Teams', 'Incoming call from Bob '), 'Bob');
+});

@@ -1,0 +1,243 @@
+// Windows: badges and toasts from the notification database, which every
+// app's taskbar badge and notification goes through; running apps from the
+// process list; classic Outlook's unread count through its COM interface.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+
+import {CALL_TEXT, callerFrom} from '../../shared/core/common.js';
+import {run} from '../util.js';
+import {DesktopReader, rowFor} from './base.js';
+
+const POLL_MS = 2000;
+const PROCESS_POLL_MS = 10000;
+const OUTLOOK_POLL_MS = 30000;
+const APPS_POLL_MS = 30 * 60000;
+const CALL_SECONDS = 60;
+const PROCESSES = {
+    teams: ['ms-teams.exe', 'teams.exe'],
+    outlook: ['olk.exe', 'outlook.exe'],
+};
+// Badge glyphs that mean something new. Others, such as busy or away, are
+// presence and not activity.
+const NEW_GLYPHS = new Set(['newmessage', 'attention', 'alert', 'activity']);
+
+function powershell(script, timeout = 20) {
+    const exe = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    return run(exe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {timeout});
+}
+
+// The badge an app has set, from its XML payload.
+export function parseBadge(payload) {
+    const value = /<badge\b[^>]*\bvalue\s*=\s*"([^"]*)"/i.exec(payload)?.[1] ?? '';
+    if (/^\d+$/.test(value))
+        return Number(value);
+    return NEW_GLYPHS.has(value.toLowerCase()) ? 1 : 0;
+}
+
+// An incoming call toast: Teams marks it with the incomingCall scenario.
+export function parseCallToast(payload) {
+    const texts = [...payload.matchAll(/<text\b[^>]*>([^<]*)<\/text>/gi)].map(m => m[1].trim()).filter(Boolean);
+    const call = /scenario\s*=\s*"incomingCall"/i.test(payload) || texts.some(t => CALL_TEXT.test(t));
+    if (!call)
+        return null;
+    return {caller: (callerFrom(...texts) || texts.find(t => !CALL_TEXT.test(t)) || '').slice(0, 80)};
+}
+
+// FILETIME, in 100 ns steps since 1601, to milliseconds since 1970.
+function filetimeToMs(value) {
+    return Number(BigInt(value) / 10000n - 11644473600000n);
+}
+
+export class WindowsReader extends DesktopReader {
+    constructor() {
+        super();
+        this.supported = true;
+        this.db = path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local'), 'Microsoft', 'Windows', 'Notifications', 'wpndatabase.db');
+        this.running = new Set();
+        this.startApps = [];
+        this.classicUnread = 0;
+        this.timers = [];
+        this.lastStamp = '';
+    }
+
+    start() {
+        this.tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-'));
+        const every = (ms, fn) => {
+            fn();
+            this.timers.push(setInterval(fn, ms));
+        };
+        every(APPS_POLL_MS, () => this.loadStartApps());
+        every(PROCESS_POLL_MS, () => this.pollProcesses());
+        every(OUTLOOK_POLL_MS, () => this.pollClassicOutlook());
+        every(POLL_MS, () => this.poll());
+    }
+
+    stop() {
+        for (const timer of this.timers)
+            clearInterval(timer);
+        this.timers = [];
+        if (this.tmp)
+            fs.rmSync(this.tmp, {recursive: true, force: true});
+        this.tmp = null;
+    }
+
+    async loadStartApps() {
+        try {
+            const out = await powershell('Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress', 60);
+            const list = JSON.parse(out || '[]');
+            this.startApps = (Array.isArray(list) ? list : [list]).filter(a => a?.AppID);
+            this.installed = {
+                teams: Boolean(this.appFor('teams')),
+                outlook: Boolean(this.appFor('outlook')),
+            };
+        } catch (e) {
+            console.error(`noti: cannot list apps: ${e.message}`);
+        }
+    }
+
+    appFor(key) {
+        const preferred = {teams: [/^MSTeams_/i, /teams/i], outlook: [/OutlookForWindows/i, /OUTLOOK\.EXE/i, /outlook/i]}[key];
+        for (const pattern of preferred) {
+            const app = this.startApps.find(a => pattern.test(a.AppID) || pattern.test(a.Name));
+            if (app)
+                return app;
+        }
+        return null;
+    }
+
+    nameFor(id) {
+        return this.startApps.find(a => a.AppID.toLowerCase() === id.toLowerCase())?.Name ??
+            id.replace(/_[a-z0-9]{13}!.*$/i, '').replace(/^.*\./, '');
+    }
+
+    async pollProcesses() {
+        try {
+            const out = await run('tasklist.exe', ['/fo', 'csv', '/nh']);
+            this.running = new Set(out.split(/\r?\n/).map(line => line.split('","')[0].replace(/^"/, '').toLowerCase()).filter(Boolean));
+        } catch (e) {
+            console.error(`noti: cannot list processes: ${e.message}`);
+        }
+    }
+
+    isRunning(key) {
+        return PROCESSES[key].some(name => this.running.has(name));
+    }
+
+    // Classic Outlook has no badge, so its Inbox unread count is read from
+    // the running Outlook. GetActiveObject never starts Outlook.
+    async pollClassicOutlook() {
+        if (!this.running.has('outlook.exe')) {
+            this.classicUnread = 0;
+            return;
+        }
+        try {
+            const out = await powershell("try { $o = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application'); $o.Session.GetDefaultFolder(6).UnReadItemCount } catch { -1 }");
+            const n = parseInt(out.trim(), 10);
+            this.classicUnread = Number.isNaN(n) || n < 0 ? 0 : n;
+        } catch (_e) {
+            this.classicUnread = 0;
+        }
+    }
+
+    // Reads a copy, because the notification service holds the database open.
+    readDatabase() {
+        const files = ['', '-wal', '-shm'].map(suffix => `${this.db}${suffix}`);
+        const stamp = files.map(f => {
+            try {
+                const s = fs.statSync(f);
+                return `${s.mtimeMs}:${s.size}`;
+            } catch (_e) {
+                return '-';
+            }
+        }).join('|');
+        if (stamp === this.lastStamp && this.rows)
+            return this.rows;
+        for (const file of files) {
+            const copy = path.join(this.tmp, path.basename(file));
+            fs.rmSync(copy, {force: true});
+            if (fs.existsSync(file))
+                fs.copyFileSync(file, copy);
+        }
+        const db = new DatabaseSync(path.join(this.tmp, path.basename(this.db)));
+        try {
+            const statement = db.prepare(`SELECT h.PrimaryId AS app, n.Type AS type, n.Payload AS payload, n.ArrivalTime AS arrival
+                FROM Notification n JOIN NotificationHandler h ON n.HandlerId = h.RecordId WHERE n.Type IN ('badge', 'toast')`);
+            statement.setReadBigInts(true);
+            this.rows = statement.all().map(r => ({
+                app: String(r.app),
+                type: String(r.type),
+                payload: Buffer.from(r.payload ?? []).toString('utf8'),
+                arrival: r.arrival ? filetimeToMs(r.arrival) : 0,
+            }));
+        } finally {
+            db.close();
+        }
+        this.lastStamp = stamp;
+        return this.rows;
+    }
+
+    poll() {
+        let rows;
+        try {
+            rows = this.readDatabase();
+        } catch (e) {
+            this.setState({teams: null, outlook: null, apps: []}, `cannot read notifications: ${e.message}`);
+            return;
+        }
+        const state = {
+            teams: {running: this.isRunning('teams'), count: 0, call: null},
+            outlook: {running: this.isRunning('outlook'), count: 0, call: null},
+            apps: [],
+        };
+        const now = Date.now();
+        for (const row of rows) {
+            const key = rowFor(row.app);
+            if (row.type === 'badge') {
+                const count = parseBadge(row.payload);
+                if (key)
+                    state[key].count = Math.max(state[key].count, count);
+                else if (count > 0)
+                    state.apps.push({id: row.app, name: this.nameFor(row.app), count});
+            } else if (key === 'teams' && now - row.arrival < CALL_SECONDS * 1000) {
+                state.teams.call = parseCallToast(row.payload) ?? state.teams.call;
+            }
+        }
+        state.outlook.count = Math.max(state.outlook.count, this.classicUnread);
+        for (const key of ['teams', 'outlook']) {
+            if (!state[key].running)
+                state[key].count = 0;
+        }
+        if (!state.teams.running)
+            state.teams.call = null;
+        this.setState(state);
+    }
+
+    open(key) {
+        const app = this.appFor(key);
+        if (app)
+            this.activate(app.AppID);
+    }
+
+    // Starts an app, or brings it forward, by its AppUserModelID.
+    activate(id) {
+        run('explorer.exe', [`shell:AppsFolder\\${id}`]).catch(() => {
+            // explorer.exe exits with 1 even when it worked.
+        });
+    }
+
+    raiseWindow(title) {
+        if (!title)
+            return;
+        const quoted = title.replace(/'/g, "''");
+        powershell(`(New-Object -ComObject WScript.Shell).AppActivate('${quoted}') | Out-Null`).catch(() => {});
+    }
+
+    status() {
+        if (this.error)
+            return ['cannot read notifications', null];
+        const found = ['teams', 'outlook'].filter(k => this.state[k]?.running).map(k => (k === 'teams' ? 'Teams' : 'Outlook'));
+        return [found.length ? `${found.join(' + ')} running` : 'Teams and Outlook closed', null];
+    }
+}

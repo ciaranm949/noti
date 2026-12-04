@@ -1,0 +1,74 @@
+// Connecting Claude Code and Codex to Noti: their hook settings send each
+// event to Noti's local server. Used by the Windows and Mac app and its noti
+// command; gnome-extension/noti-cli.py does the same on Linux.
+
+export const HOOK_PORT = 47821;
+export const HOOK_MARK = `127.0.0.1:${HOOK_PORT}/hook/`;
+
+// The hook events each app sends to Noti.
+export const HOOK_EVENTS = {
+    claude: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest',
+        'Notification', 'Stop', 'StopFailure', 'SessionEnd'],
+    codex: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest',
+        'Stop', 'Interrupt'],
+};
+
+// The command a hook runs: post the event and never hold the agent up.
+// Windows ships curl.exe; naming the .exe skips PowerShell's curl alias, and
+// double quotes work in cmd, PowerShell and Git Bash alike. A failed post
+// exits with an error code, which both apps ignore for these events.
+export function hookCommand(app, platform) {
+    if (platform === 'win32')
+        return `curl.exe -s -m 2 -o NUL -H "X-Noti: 1" -H "Content-Type: application/json" --data-binary @- http://${HOOK_MARK}${app}`;
+    return `curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' --data-binary @- http://${HOOK_MARK}${app} >/dev/null 2>&1 || true`;
+}
+
+function isNoti(entry) {
+    return Array.isArray(entry?.hooks) && entry.hooks.some(h =>
+        String(h?.command ?? '').includes(HOOK_MARK) || String(h?.command ?? '').includes('noti-cli.py hook'));
+}
+
+// Returns the settings with Noti's hooks removed, and added again when
+// connecting. Other hooks are kept as they are.
+export function withHooks(settings, app, connect, platform) {
+    const data = {...(settings ?? {})};
+    const hooks = {};
+    for (const [event, entries] of Object.entries(data.hooks ?? {})) {
+        const kept = Array.isArray(entries) ? entries.filter(e => !isNoti(e)) : entries;
+        if (!Array.isArray(kept) || kept.length > 0)
+            hooks[event] = kept;
+    }
+    if (connect) {
+        for (const event of HOOK_EVENTS[app]) {
+            hooks[event] = [...(hooks[event] ?? []),
+                {hooks: [{type: 'command', command: hookCommand(app, platform), timeout: 5}]}];
+        }
+    }
+    if (Object.keys(hooks).length > 0)
+        data.hooks = hooks;
+    else
+        delete data.hooks;
+    return data;
+}
+
+export function hasHooks(text, app) {
+    return String(text ?? '').includes(`${HOOK_MARK}${app}`);
+}
+
+// Codex runs hooks only with the hooks feature on in config.toml. Returns
+// the text unchanged when it already is.
+export function withCodexHooksFeature(text) {
+    const section = /^\[features\][ \t]*\r?$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text);
+    if (section && /^\s*hooks\s*=\s*true\b/m.test(section[1]))
+        return text;
+    if (section && /^\s*hooks\s*=/m.test(section[1])) {
+        const body = section[1].replace(/^(\s*)hooks\s*=.*$/m, '$1hooks = true');
+        const start = section.index + section[0].length - section[1].length;
+        return text.slice(0, start) + body + text.slice(start + section[1].length);
+    }
+    if (section) {
+        const end = section.index + section[0].length;
+        return `${text.slice(0, end).replace(/\n+$/, '')}\nhooks = true\n\n${text.slice(end).replace(/^\n+/, '')}`;
+    }
+    return `${text.replace(/\n+$/, '')}${text ? '\n\n' : ''}[features]\nhooks = true\n`;
+}

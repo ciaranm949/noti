@@ -27,8 +27,10 @@ env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
     dbus-run-session -- "$here/session.sh"
 
 cat "$work/shots/report.txt" 2>/dev/null || { tail -20 "$work/shots/shell.log"; exit 1; }
-if grep -q -E '^(ERROR|click test: FAIL)' "$work/shots/report.txt"; then
-    echo "Widget check failed" >&2
+if grep -q -E '^(ERROR|click test: FAIL|reload test: FAIL)' "$work/shots/report.txt" ||
+    ! grep -q '^reload test: PASS' "$work/shots/report.txt"; then
+    echo "Widget check failed. Shell log:" >&2
+    grep -i -E -A6 'ash-notify|JS ERROR|Error' "$work/shots/shell.log" | tail -40 >&2 || true
     exit 1
 fi
 

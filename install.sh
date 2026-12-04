@@ -88,6 +88,15 @@ fi
 say "Building"
 "$root/scripts/build.sh" > /dev/null
 
+# The loader in 1.1.0 and later can pick up new code without logging out, but
+# only when the running shell started with it.
+can_reload=false
+marker="${XDG_CACHE_HOME:-$HOME/.cache}/ash-notify-widget/loader-pid"
+shell_pid="$(pgrep -u "$(id -u)" -x gnome-shell | head -n1 || true)"
+if [ -n "$shell_pid" ] && [ -f "$marker" ] && [ "$(cat "$marker")" = "$shell_pid" ]; then
+    can_reload=true
+fi
+
 # A development symlink would make gnome-extensions write into the source tree.
 if [ -L "$target" ]; then
     say "Replacing development symlink at $target"
@@ -96,7 +105,13 @@ fi
 
 say "Installing GNOME Shell extension"
 gnome-extensions install --force "$root/dist/$uuid.shell-extension.zip"
-gnome-extensions enable "$uuid" 2>/dev/null || enable_in_settings
+if $can_reload; then
+    say "Reloading the running widget"
+    gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell \
+        --method org.gnome.Shell.Extensions.ReloadExtension "$uuid" > /dev/null
+else
+    gnome-extensions enable "$uuid" 2>/dev/null || enable_in_settings
+fi
 
 if [ -z "$(find_herdr)" ]; then
     warn "herdr is not installed, so the Agents row will stay empty."
@@ -119,8 +134,10 @@ cat <<MSG
     The widget tray menu has "Set up Chrome extension…", which does the same.
 MSG
 
-if [ "${XDG_SESSION_TYPE:-}" = "wayland" ]; then
-    say "Done. Log out and back in to start the widget, or to load an update."
+if $can_reload; then
+    say "Done. The new version is running."
+elif [ "${XDG_SESSION_TYPE:-}" = "wayland" ]; then
+    say "Done. Log out and back in once to start it. Later updates load without logging out."
 else
     say "Done. Press Alt+F2, type r and press Enter to restart GNOME Shell."
 fi

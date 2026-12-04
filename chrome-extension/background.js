@@ -31,17 +31,36 @@ async function report() {
         }
         state[app] = {open: tabs.length > 0, count};
     }
+    state.version = chrome.runtime.getManifest().version;
+    let reply;
     try {
         // The custom header makes this request fail CORS preflight when a web
         // page sends it, so only this extension can update the widget.
-        await fetch(ENDPOINT, {
+        const response = await fetch(ENDPOINT, {
             method: 'POST',
             headers: {'Content-Type': 'application/json', 'X-Ash-Notify': '1'},
             body: JSON.stringify(state),
         });
+        reply = await response.json();
     } catch (_e) {
-        // The widget is not running. Try again on the next event.
+        // The widget is not running, or is too old to reply. Try again later.
+        return;
     }
+    await reloadIfUpdated(reply?.version);
+}
+
+// The widget ships this extension inside its own folder, so after a widget
+// update the files on disk are newer than what Chrome is running. Reloading
+// picks them up. It is tried once per version, because Chrome may have loaded
+// the extension from some other folder that will never change.
+async function reloadIfUpdated(widgetVersion) {
+    if (!widgetVersion || widgetVersion === chrome.runtime.getManifest().version)
+        return;
+    const {reloadedFor} = await chrome.storage.local.get('reloadedFor');
+    if (reloadedFor === widgetVersion)
+        return;
+    await chrome.storage.local.set({reloadedFor: widgetVersion});
+    chrome.runtime.reload();
 }
 
 chrome.runtime.onMessage.addListener((message, sender) => {

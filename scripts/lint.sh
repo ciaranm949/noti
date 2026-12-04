@@ -7,8 +7,10 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp:?}"' EXIT
 
 echo "JavaScript syntax"
-cp "$root/extension/extension.js" "$tmp/extension.mjs"
-node --check "$tmp/extension.mjs"
+for file in extension widget; do
+    cp "$root/extension/$file.js" "$tmp/$file.mjs"
+    node --check "$tmp/$file.mjs"
+done
 cp "$root/tools/screenshots/driver/extension.js" "$tmp/driver.mjs"
 node --check "$tmp/driver.mjs"
 for file in "$root"/chrome-extension/*.js; do

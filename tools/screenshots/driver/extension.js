@@ -45,7 +45,7 @@ export default class ShotsDriver extends Extension {
 
         let ext = null;
         for (let i = 0; i < 60 && !ext?._agents?.length; i++) {
-            ext = Main.extensionManager.lookup(TARGET)?.stateObj ?? null;
+            ext = Main.extensionManager.lookup(TARGET)?.stateObj?._impl ?? null;
             await sleep(250);
         }
         report(`widget loaded: ${Boolean(ext)}, agents: ${ext?._agents?.length}`);
@@ -140,8 +140,33 @@ export default class ShotsDriver extends Extension {
         }
         s.set_string('theme', 'dark');
 
+        // Show a connected Chrome extension and a pending update in the menu.
+        ext._chromeVersion = ext._metadata['version-name'];
+        ext._setUpdate('available', {latest: '9.9.9'});
         ext._indicator.menu.open(false);
         await shot('tray-menu', ext._indicator.menu.actor, 12);
         ext._indicator.menu.close(false);
+
+        await this._reloadTest();
+    }
+
+    // Changes widget.js on disk, reloads the extension the way an update does,
+    // and checks the new code is running without restarting the shell.
+    async _reloadTest() {
+        const before = Main.extensionManager.lookup(TARGET).stateObj.widgetPath;
+        const file = Main.extensionManager.lookup(TARGET).dir.get_child('widget.js');
+        const [, bytes] = file.load_contents(null);
+        const text = `${new TextDecoder().decode(bytes)}\nglobalThis.ashNotifyReloadMarker = true;\n`;
+        file.replace_contents(new TextEncoder().encode(text), null, false, Gio.FileCreateFlags.NONE, null);
+
+        Main.extensionManager.reloadExtension(Main.extensionManager.lookup(TARGET));
+        let loader = null;
+        for (let i = 0; i < 40 && !loader?._impl?._actor; i++) {
+            await sleep(100);
+            loader = Main.extensionManager.lookup(TARGET)?.stateObj;
+        }
+        const widget = loader?._impl;
+        const reloaded = loader?.widgetPath !== before && globalThis.ashNotifyReloadMarker === true;
+        report(`reload test: ${reloaded && widget?._actor ? 'PASS' : 'FAIL'} (new module=${reloaded}, widget running=${Boolean(widget?._actor)})`);
     }
 }

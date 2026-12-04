@@ -1,4 +1,5 @@
 const ENDPOINT = 'http://127.0.0.1:47821/state';
+const EVENTS = 'ws://127.0.0.1:47821/events';
 const PATTERNS = {
     teams: [
         'https://teams.microsoft.com/*',
@@ -25,22 +26,22 @@ const CALL_STALE_MS = 5000;
 async function report() {
     const readings = await loadReadings();
     const state = {};
-    let callTab = null;
     for (const [app, urls] of Object.entries(PATTERNS)) {
         const tabs = await chrome.tabs.query({url: urls});
         let count = 0;
         let call = null;
+        let sections = [];
         for (const tab of tabs) {
             const reading = readings[tab.id];
             if (!reading || reading.app !== app)
                 continue;
+            if (app === 'teams' && (sections.length === 0 || reading.count > count))
+                sections = reading.sections ?? [];
             count = Math.max(count, reading.count);
-            if (typeof reading.call === 'string' && Date.now() - reading.callAt < CALL_STALE_MS && !call) {
+            if (typeof reading.call === 'string' && Date.now() - reading.callAt < CALL_STALE_MS && !call)
                 call = {caller: reading.call};
-                callTab = tab;
-            }
         }
-        state[app] = {open: tabs.length > 0, count, call};
+        state[app] = {open: tabs.length > 0, count, call, sections};
     }
     state.version = chrome.runtime.getManifest().version;
     let reply;
@@ -57,12 +58,71 @@ async function report() {
         // The widget is not running, or is too old to reply. Try again later.
         return;
     }
-    if (reply?.focusCall && callTab)
-        await focusTab(callTab);
+    await runCommand(reply ?? {});
     await updateIfOutdated(reply?.version);
+    connect();
 }
 
-// The widget asks for this when its Teams row is clicked during a call.
+// Commands from the widget: focusCall when its ringing Teams row is clicked,
+// openTeams with a section name, such as Calls, when one is clicked in its
+// Teams list, or an empty name to just show Teams.
+async function runCommand(command) {
+    if (command.focusCall) {
+        const tab = await ringingTab();
+        if (tab)
+            await focusTab(tab);
+    }
+    if (typeof command.openTeams === 'string') {
+        const tab = await teamsTab();
+        if (!tab)
+            return;
+        await focusTab(tab);
+        if (command.openTeams)
+            chrome.tabs.sendMessage(tab.id, {open: command.openTeams}).catch(() => {});
+    }
+}
+
+async function ringingTab() {
+    const readings = await loadReadings();
+    const tabs = await chrome.tabs.query({url: PATTERNS.teams});
+    return tabs.find(tab => typeof readings[tab.id]?.call === 'string' &&
+        Date.now() - readings[tab.id].callAt < CALL_STALE_MS) ?? null;
+}
+
+// The Teams tab with the most unread, or the first one.
+async function teamsTab() {
+    const readings = await loadReadings();
+    const tabs = await chrome.tabs.query({url: PATTERNS.teams});
+    return [...tabs].sort((a, b) => (readings[b.id]?.count ?? 0) - (readings[a.id]?.count ?? 0))[0] ?? null;
+}
+
+// A socket to the widget delivers its commands at once. Chrome keeps this
+// worker alive while the socket is active, and the widget pings it every 20
+// seconds. If the worker stops anyway, the next report reconnects.
+let socket = null;
+function connect() {
+    if (socket && socket.readyState <= WebSocket.OPEN)
+        return;
+    try {
+        socket = new WebSocket(EVENTS);
+    } catch (_e) {
+        socket = null;
+        return;
+    }
+    socket.onmessage = event => {
+        try {
+            runCommand(JSON.parse(event.data));
+        } catch (_e) {
+            // Ignore anything that is not a command.
+        }
+    };
+    socket.onclose = () => {
+        socket = null;
+    };
+}
+
+// The widget asks for this when its Teams row is clicked during a call, or a
+// Teams section is clicked in its list.
 async function focusTab(tab) {
     await chrome.tabs.update(tab.id, {active: true});
     await chrome.windows.update(tab.windowId, {focused: true});
@@ -94,7 +154,8 @@ chrome.runtime.onMessage.addListener((message, sender) => {
     if (!sender.tab)
         return;
     loadReadings().then(readings => {
-        readings[sender.tab.id] = {app: message.app, count: message.count, call: message.call ?? null, callAt: Date.now()};
+        readings[sender.tab.id] = {app: message.app, count: message.count, call: message.call ?? null, callAt: Date.now(),
+            sections: Array.isArray(message.sections) ? message.sections : []};
         return chrome.storage.session.set({readings});
     }).then(report);
 });
@@ -109,3 +170,4 @@ chrome.alarms.create('heartbeat', {periodInMinutes: 0.5});
 chrome.alarms.onAlarm.addListener(report);
 chrome.runtime.onStartup.addListener(report);
 chrome.runtime.onInstalled.addListener(report);
+connect();

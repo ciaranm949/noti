@@ -171,6 +171,17 @@ function parseAgents(agentOut, workspaceOut, machine) {
     }));
 }
 
+// Teams app bar sections with something new, as the Chrome extension reports them.
+function parseSections(value) {
+    if (!Array.isArray(value))
+        return [];
+    return value.slice(0, 12).filter(s => typeof s?.name === 'string' && s.name.trim()).map(s => ({
+        name: s.name.trim().slice(0, 30),
+        count: Number.isInteger(s.count) && s.count > 0 ? s.count : 0,
+        dot: s.dot === true,
+    })).filter(s => s.count > 0 || s.dot);
+}
+
 function byStatus(a, b) {
     return (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9);
 }
@@ -239,7 +250,7 @@ export default class NotiWidget {
         this._prevCounts = {teams: 0, outlook: 0, agents: 0};
         this._titleCounts = {teams: 0, outlook: 0};
         this._pending = {teams: new Set(), outlook: new Set()};
-        this._web = {teams: {open: false, count: 0}, outlook: {open: false, count: 0}};
+        this._web = {teams: {open: false, count: 0, sections: []}, outlook: {open: false, count: 0, sections: []}};
         this._webSeen = 0;
         this._chromeRunning = false;
         this._attention = [];
@@ -249,7 +260,9 @@ export default class NotiWidget {
         this._remotes = new Map();
         this._seen = this._loadSeen();
         this._working = 0;
-        this._agentsOpen = false;
+        // Which list shows below the rows: 'agents', 'teams' or null.
+        this._openList = null;
+        this._sockets = new Set();
         this._pulseArmed = false;
         this._trackedSources = new Set();
         this._hovered = false;
@@ -259,7 +272,7 @@ export default class NotiWidget {
         this._notifiedCall = null;
         this._ringing = null;
         this._ringPhase = false;
-        this._focusCallRequested = false;
+        this._chromeCommand = null;
         this._laters = {};
         this._agentPanes = [];
         this._subscribedSignature = null;
@@ -335,6 +348,9 @@ export default class NotiWidget {
         this._alertTimer = 0;
         global.stage.disconnectObject(this);
 
+        for (const connection of this._sockets)
+            connection.close(Soup.WebsocketCloseCode.GOING_AWAY, null);
+        this._sockets.clear();
         if (this._server) {
             this._server.disconnect();
             this._server = null;
@@ -467,6 +483,66 @@ export default class NotiWidget {
     // Lists every agent with its herdr workspace name and a status icon,
     // grouped by machine when remote herdr machines are saved.
     _rebuildDropdown() {
+        if (this._openList === 'teams')
+            this._rebuildTeamsList();
+        else
+            this._rebuildAgentList();
+    }
+
+    _clearDropdown() {
+        for (const child of this._dropdown.get_children()) {
+            this._hits.delete(child);
+            child.destroy();
+        }
+    }
+
+    // Lists the Teams sections with something new, such as Activity with a
+    // count or Calls with a dot after a missed call, then a way to open Teams.
+    _rebuildTeamsList() {
+        const theme = this._settings.get_string('theme');
+        const sections = this._web.teams.sections ?? [];
+        const signature = JSON.stringify(['teams', theme, sections]);
+        if (signature === this._dropdownSignature)
+            return;
+        this._dropdownSignature = signature;
+        const t = paletteFor(theme);
+        this._clearDropdown();
+        this._dropdown.add_child(new St.Label({
+            style_class: 'noti-agent-machine', text: sections.length > 0 ? 'TEAMS' : 'TEAMS · NOTHING NEW',
+            style: `color: ${t.faint};`,
+        }));
+        for (const section of sections) {
+            this._dropdown.add_child(this._listItem(t, section.name, section.count > 0 ? `${section.count}` : 'new',
+                t.accent, 'dot', () => this._openTeamsSection(section.name)));
+        }
+        this._dropdown.add_child(this._listItem(t, 'Open Teams', '', t.dim, 'teams', () => this._showTeams()));
+    }
+
+    _showTeams() {
+        this._tellChrome({openTeams: ''});
+        this._raiseTeams();
+    }
+
+    _listItem(t, text, note, color, iconName, onClick) {
+        const item = new St.BoxLayout({style_class: 'noti-agent'});
+        const icon = this._icon(iconName, '', 12);
+        icon.style = `color: ${color};`;
+        const title = new St.Label({
+            style_class: 'noti-agent-title', text, x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER, style: `color: ${t.text};`,
+        });
+        title.clutter_text.ellipsize = 3;
+        item.add_child(icon);
+        item.add_child(title);
+        item.add_child(new St.Label({
+            style_class: 'noti-agent-status', text: note,
+            y_align: Clutter.ActorAlign.CENTER, style: `color: ${color};`,
+        }));
+        this._hit(item, onClick);
+        return item;
+    }
+
+    _rebuildAgentList() {
         const theme = this._settings.get_string('theme');
         const groups = [{machine: null, title: 'This computer', online: true, agents: this._localAgents}];
         for (const label of this._machines) {
@@ -474,16 +550,13 @@ export default class NotiWidget {
             groups.push({machine: label, title: label, online: remote?.online ?? true, agents: remote?.agents ?? []});
         }
         const showHeaders = groups.length > 1;
-        const signature = JSON.stringify([theme, showHeaders, groups.map(g =>
+        const signature = JSON.stringify(['agents', theme, showHeaders, groups.map(g =>
             [g.machine, g.online, g.agents.map(a => [a.pane, a.workspace, a.status])])]);
         if (signature === this._dropdownSignature)
             return;
         this._dropdownSignature = signature;
         const t = paletteFor(theme);
-        for (const child of this._dropdown.get_children()) {
-            this._hits.delete(child);
-            child.destroy();
-        }
+        this._clearDropdown();
 
         let shown = 0;
         for (const group of groups) {
@@ -700,12 +773,16 @@ export default class NotiWidget {
 
     _onRowClick(key) {
         if (key === 'agents') {
-            this._agentsOpen = !this._agentsOpen;
-            this._refresh();
+            this._toggleList('agents');
             return;
         }
         if (key === 'teams' && this._ringing) {
             this._showCall();
+            return;
+        }
+        // With the Chrome extension connected, Teams lists its sections.
+        if (key === 'teams' && this._webMode() === 'live' && this._web.teams.open) {
+            this._toggleList('teams');
             return;
         }
         this._pending[key].clear();
@@ -713,11 +790,38 @@ export default class NotiWidget {
         Gio.AppInfo.launch_default_for_uri(SOURCES[key].uri, global.create_app_launch_context(0, -1));
     }
 
+    _toggleList(name) {
+        this._openList = this._openList === name ? null : name;
+        this._refresh();
+    }
+
+    // Sends a command to the Chrome extension. Connected extensions get it at
+    // once over their socket; others get it in the reply to their next report.
+    _tellChrome(command) {
+        this._chromeCommand = {...this._chromeCommand, ...command};
+        const text = JSON.stringify(command);
+        for (const connection of this._sockets) {
+            if (connection.get_state() === Soup.WebsocketState.OPEN) {
+                connection.send_text(text);
+                this._chromeCommand = null;
+            }
+        }
+    }
+
+    // Opens a Teams section, such as Calls, in the Teams tab.
+    _openTeamsSection(name) {
+        this._tellChrome({openTeams: name});
+        this._raiseTeams();
+    }
+
     // Brings the ringing Teams tab forward. The Chrome extension switches to
-    // the tab on its next report, within a second while a call rings, and the
-    // shell then raises that Chrome window.
+    // the tab, and the shell then raises that Chrome window.
     _showCall() {
-        this._focusCallRequested = true;
+        this._tellChrome({focusCall: true});
+        this._raiseTeams();
+    }
+
+    _raiseTeams() {
         const raise = () => {
             const win = global.get_window_actors().map(a => a.meta_window).find(w =>
                 /chrome|chromium/i.test(w.get_wm_class() ?? '') && /teams/i.test(w.get_title() ?? ''));
@@ -726,7 +830,7 @@ export default class NotiWidget {
             return GLib.SOURCE_REMOVE;
         };
         raise();
-        this._later('raise-call', 1500, raise);
+        this._later('raise-teams', 1500, raise);
     }
 
     // The ringing call, from the Teams page when the Chrome extension is
@@ -864,10 +968,13 @@ export default class NotiWidget {
         else
             this._actor.remove_style_class_name('small');
 
-        this._rebuildDropdown();
-        if (this._agents.length === 0)
-            this._agentsOpen = false;
-        this._dropdown.visible = this._agentsOpen && !hiddenRows.includes('agents');
+        if (this._openList === 'agents' && this._agents.length === 0)
+            this._openList = null;
+        if (this._openList === 'teams' && (call || this._isClosed('teams') || this._webMode() !== 'live'))
+            this._openList = null;
+        if (this._openList)
+            this._rebuildDropdown();
+        this._dropdown.visible = Boolean(this._openList) && !hiddenRows.includes(this._openList);
 
         this._paint();
         this._indicatorLabel.text = total > 0 ? `${total}` : '';
@@ -1525,11 +1632,31 @@ export default class NotiWidget {
         this._server = new Soup.Server();
         this._server.add_handler('/state', (_server, msg) => this._onState(msg));
         this._server.add_handler('/chrome', (_server, msg, path) => this._serveChrome(msg, path));
+        this._server.add_websocket_handler('/events', null, null, (_server, msg, _path, connection) => this._onSocket(msg, connection));
         try {
             this._server.listen_local(WEB_PORT, Soup.ServerListenOptions.IPV4_ONLY);
         } catch (e) {
             console.error(`noti: cannot listen on port ${WEB_PORT}: ${e.message}`);
             this._server = null;
+        }
+    }
+
+    // The Chrome extension keeps a socket open so clicks in the widget reach
+    // it at once. Browsers always send a page's real origin, so only
+    // extensions get through.
+    _onSocket(msg, connection) {
+        const origin = msg.get_request_headers().get_one('Origin') ?? '';
+        if (!origin.startsWith('chrome-extension://')) {
+            connection.close(Soup.WebsocketCloseCode.POLICY_VIOLATION, null);
+            return;
+        }
+        this._sockets.add(connection);
+        connection.connect('closed', () => this._sockets.delete(connection));
+        // Chrome keeps the extension's worker alive while messages flow.
+        connection.set_keepalive_interval(20);
+        if (this._chromeCommand) {
+            connection.send_text(JSON.stringify(this._chromeCommand));
+            this._chromeCommand = null;
         }
     }
 
@@ -1549,6 +1676,7 @@ export default class NotiWidget {
                     open: entry?.open === true,
                     count: Number.isInteger(entry?.count) && entry.count > 0 ? entry.count : 0,
                     call: typeof caller === 'string' ? {caller: caller.slice(0, 80)} : null,
+                    sections: parseSections(entry?.sections),
                 };
             }
             this._webSeen = GLib.get_monotonic_time();
@@ -1558,8 +1686,8 @@ export default class NotiWidget {
             // The Chrome extension reloads itself when this version differs from its own.
             msg.set_status(200, null);
             // focusCall asks the extension to switch to the ringing Teams tab.
-            const reply = {version: this._metadata['version-name'], focusCall: this._focusCallRequested};
-            this._focusCallRequested = false;
+            const reply = {version: this._metadata['version-name'], ...this._chromeCommand};
+            this._chromeCommand = null;
             msg.set_response('application/json', Soup.MemoryUse.COPY, new TextEncoder().encode(JSON.stringify(reply)));
             this._refresh();
         } catch (_e) {

@@ -5,6 +5,7 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
+import Soup from 'gi://Soup?version=3.0';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -61,7 +62,11 @@ export default class ShotsDriver extends Extension {
         s.set_int('x', 560);
         s.set_int('y', 160);
         const web = (outlookOpen = true) => {
-            ext._web = {teams: {open: true, count: 3}, outlook: {open: outlookOpen, count: outlookOpen ? 12 : 0}};
+            const sections = [{name: 'Activity', count: 1, dot: false}, {name: 'Chat', count: 2, dot: false}, {name: 'Calls', count: 0, dot: true}];
+            ext._web = {
+                teams: {open: true, count: 4, sections},
+                outlook: {open: outlookOpen, count: outlookOpen ? 12 : 0, sections: []},
+            };
             ext._webSeen = GLib.get_monotonic_time();
             ext._refresh();
         };
@@ -84,10 +89,19 @@ export default class ShotsDriver extends Extension {
         };
         await click(ext._rows.agents.row);
         // Two machine headers plus six agents.
-        const opened = ext._agentsOpen && ext._dropdown.visible && ext._dropdown.get_n_children() === 8;
+        const opened = ext._openList === 'agents' && ext._dropdown.visible && ext._dropdown.get_n_children() === 8;
         await click(ext._rows.agents.row);
-        const closed = !ext._agentsOpen && !ext._dropdown.visible;
+        const closed = !ext._openList && !ext._dropdown.visible;
         report(`click test: ${opened && closed ? 'PASS' : 'FAIL'} (opened=${opened}, closed again=${closed})`);
+
+        // The Teams row lists its sections: a header, three with something new, then Open Teams.
+        await click(ext._rows.teams.row);
+        const teamsOpened = ext._openList === 'teams' && ext._dropdown.visible && ext._dropdown.get_n_children() === 5;
+        const socketResult = await this._socketTest(ext, () => click(ext._dropdown.get_child_at_index(3)));
+        await click(ext._rows.teams.row);
+        const teamsClosed = !ext._openList && !ext._dropdown.visible;
+        report(`teams test: ${teamsOpened && teamsClosed ? 'PASS' : 'FAIL'} (opened=${teamsOpened}, closed again=${teamsClosed})`);
+        report(`socket test: ${socketResult}`);
         pointer.notify_absolute_motion(now(), 40, 760);
         await sleep(300);
 
@@ -113,7 +127,7 @@ export default class ShotsDriver extends Extension {
             report(`shot ${name}`);
         };
         const agents = open => {
-            ext._agentsOpen = open;
+            ext._openList = open ? 'agents' : null;
             ext._refresh();
         };
 
@@ -121,6 +135,9 @@ export default class ShotsDriver extends Extension {
         await shot('widget-big');
         agents(true);
         await shot('widget-agents');
+        ext._openList = 'teams';
+        ext._refresh();
+        await shot('widget-teams');
         agents(false);
         web(false);
         await shot('widget-tab-closed');
@@ -191,6 +208,41 @@ export default class ShotsDriver extends Extension {
         report(`chrome pack test: ${/^[a-p]{32}$/.test(ext._chromeId ?? '') ? 'PASS' : 'FAIL'} (id=${ext._chromeId})`);
 
         await this._reloadTest();
+    }
+
+    // Connects as the Chrome extension would and checks a click on a Teams
+    // section arrives as a command, and that a web page origin is refused.
+    async _socketTest(ext, clickSection) {
+        if (!ext._server)
+            return 'SKIP (port in use, probably by the Noti on this desktop)';
+        const connect = origin => new Promise(resolve => {
+            const msg = Soup.Message.new('GET', 'ws://127.0.0.1:47821/events');
+            msg.get_request_headers().replace('Origin', origin);
+            new Soup.Session().websocket_connect_async(msg, null, null, GLib.PRIORITY_DEFAULT, null, (session, res) => {
+                try {
+                    resolve(session.websocket_connect_finish(res));
+                } catch (_e) {
+                    resolve(null);
+                }
+            });
+        });
+        const page = await connect('https://example.com');
+        await sleep(300);
+        const refused = !page || page.get_state() !== Soup.WebsocketState.OPEN;
+        const socket = await connect('chrome-extension://abcdefghijklmnopabcdefghijklmnop');
+        if (!socket)
+            return 'FAIL (extension could not connect)';
+        let received = null;
+        socket.connect('message', (_c, _type, bytes) => {
+            received = new TextDecoder().decode(bytes.get_data());
+        });
+        await sleep(200);
+        await clickSection();
+        for (let i = 0; i < 20 && !received; i++)
+            await sleep(100);
+        socket.close(Soup.WebsocketCloseCode.NORMAL, null);
+        const ok = received === JSON.stringify({openTeams: 'Calls'});
+        return `${ok && refused ? 'PASS' : 'FAIL'} (command=${received}, web page refused=${refused})`;
     }
 
     // Changes widget.js on disk, reloads the extension the way an update does,

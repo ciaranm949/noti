@@ -51,22 +51,80 @@ function outlookCount() {
     return [null, 'nothing found'];
 }
 
-function teamsCount() {
-    const buttons = document.querySelectorAll(
-        '[data-tid="app-bar-wrapper"] button, [role="tablist"] [role="tab"], nav button');
-    let total = 0;
-    let found = false;
-    for (const el of buttons) {
-        const label = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim();
-        if (!/^(chat|activity)\b/i.test(label))
-            continue;
-        found = true;
-        total += labelCount(label) ?? leafNumber(el) ?? 0;
-    }
-    return found ? [total, 'app bar'] : [null, 'nothing found'];
+// The Teams app bar: Activity, Chat, Calls and so on, each with a number
+// badge or a dot badge, such as the dot Calls shows for a missed call.
+const APP_BAR = '[data-tid="app-bar-wrapper"], [data-tid*="app-bar" i], nav, [role="navigation"], [aria-label*="app bar" i], [role="tablist"]';
+const BADGE = '[class*="badge" i], [data-tid*="badge" i], [class*="dot" i], [class*="indicator" i], [class*="unread" i]';
+const NEW_WORDS = /\b(new|unread|missed)\b/i;
+const PRESENCE = /presence|avatar|status/i;
+
+// "Activity (Ctrl+Shift+1)" and "Chat, 3 unread messages" become Activity and Chat.
+function sectionName(label) {
+    const name = label.split(/[,(\n:]/)[0].replace(/\s+\d+\+?$/, '').trim();
+    return name.length > 0 && name.length <= 24 && name.split(/\s+/).length <= 3 ? name : null;
 }
 
+// A dot badge is a small visible round mark with no text. Size rules out the
+// bar that marks the selected section.
+function hasDot(element) {
+    for (const node of element.querySelectorAll(BADGE)) {
+        // Presence dots on profile pictures look the same, so skip them.
+        if ((node.textContent ?? '').trim() !== '' || PRESENCE.test(`${node.className} ${node.closest('[class]')?.className ?? ''}`))
+            continue;
+        const box = node.getBoundingClientRect();
+        if (box.width >= 4 && box.width <= 16 && box.height >= 4 && Math.abs(box.width - box.height) <= 3)
+            return true;
+    }
+    return false;
+}
+
+function appBarButtons() {
+    const buttons = new Set();
+    for (const root of document.querySelectorAll(APP_BAR)) {
+        for (const el of root.querySelectorAll('button, [role="tab"], [role="menuitem"], [role="button"]'))
+            buttons.add(el);
+    }
+    return [...buttons].filter(isShown);
+}
+
+// Returns [sections, how found], or [null, why] when there is no app bar.
+function teamsSections() {
+    const sections = new Map();
+    for (const el of appBarButtons()) {
+        const label = labelOf(el);
+        const name = sectionName(label);
+        if (!name || sections.has(name.toLowerCase()))
+            continue;
+        // The badge can sit beside the button rather than inside it.
+        const item = el.closest('li, [role="listitem"]') ?? el.parentElement ?? el;
+        const count = labelCount(label) ?? leafNumber(el) ?? leafNumber(item) ?? 0;
+        const dot = count === 0 && (hasDot(item) || (NEW_WORDS.test(label) && !/\b0\b/.test(label)));
+        sections.set(name.toLowerCase(), {name, count, dot});
+    }
+    if (sections.size === 0)
+        return [null, 'nothing found'];
+    return [[...sections.values()].filter(s => s.count > 0 || s.dot), 'app bar'];
+}
+
+// A dot counts as one, so a missed call alone still lights up the row.
+function teamsCount(sections) {
+    return sections.reduce((sum, s) => sum + (s.count || (s.dot ? 1 : 0)), 0);
+}
+
+// Noti asks for a section when it is clicked in the widget's Teams list.
+function openSection(name) {
+    const button = appBarButtons().find(el => sectionName(labelOf(el))?.toLowerCase() === name.toLowerCase());
+    button?.click();
+    console.debug(`[noti] open ${name}: ${button ? 'clicked' : 'not found'}`);
+}
+
+chrome.runtime.onMessage.addListener(message => {
+    if (app === 'teams' && typeof message?.open === 'string')
+        openSection(message.open);
+});
+
 let lastSent = null;
+let lastSections = '[]';
 let lastSentAt = 0;
 
 // Incoming Teams calls. Teams shows a popup with Accept and Decline buttons
@@ -150,22 +208,38 @@ function incomingCall() {
 let lastCall = null;
 
 function tick() {
-    const [dom, via] = app === 'teams' ? teamsCount() : outlookCount();
+    let sections = [];
+    let dom;
+    let via;
+    if (app === 'teams') {
+        const [found, how] = teamsSections();
+        sections = found ?? [];
+        dom = found === null ? null : teamsCount(found);
+        via = how;
+    } else {
+        [dom, via] = outlookCount();
+    }
     const count = dom ?? titleBadge();
+    const sectionText = JSON.stringify(sections);
     const how = dom === null ? 'title fallback' : via;
     const [call, callVia] = app === 'teams' ? incomingCall() : [null, null];
     const now = Date.now();
     if (count !== lastSent)
         console.debug(`[noti] ${app} unread ${count} (${how})`);
+    if (sectionText !== lastSections) {
+        console.debug(`[noti] teams sections ${sections.map(s => `${s.name}=${s.count || (s.dot ? 'dot' : 0)}`).join(' ') || 'none'}`);
+        console.debug('[noti] app bar buttons:', appBarButtons().map(labelOf));
+    }
     if (call !== lastCall) {
         console.debug(call === null ? '[noti] call ended' : `[noti] incoming call from "${call}" (${callVia})`);
     }
     // Resend unchanged values now and then so the worker keeps a fresh
     // reading, every second while a call rings.
     const resendAfter = call === null ? 20000 : 1000;
-    if (count !== lastSent || call !== lastCall || now - lastSentAt > resendAfter) {
-        chrome.runtime.sendMessage({app, count, call}).catch(() => {});
+    if (count !== lastSent || sectionText !== lastSections || call !== lastCall || now - lastSentAt > resendAfter) {
+        chrome.runtime.sendMessage({app, count, call, sections}).catch(() => {});
         lastSent = count;
+        lastSections = sectionText;
         lastCall = call;
         lastSentAt = now;
     }

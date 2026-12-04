@@ -2,7 +2,7 @@
 
 Noti is a small floating widget for GNOME on Linux that keeps you up to date at a glance:
 
-- **Teams**: unread chats and activity, and incoming calls
+- **Teams**: activity, unread chats, missed calls and incoming calls
 - **Outlook**: unread mail in the inbox
 - **Agents**: [herdr](https://herdr.dev) coding agents that are running, waiting for input or done, on this computer and on your saved remote machines
 
@@ -18,6 +18,7 @@ It sits in a corner of the screen above your windows. Drag it anywhere, switch i
 | | |
 |---|---|
 | **Incoming call.** The Teams row shows the caller and the widget border pulses green while a call rings. Click the row to jump to the call. | <img src="docs/screenshots/widget-call.png" alt="Incoming call"> |
+| **Teams list.** Click the Teams row to see which Teams sections have something new, such as Activity, Chat, or Calls after a missed call. Click one to open it in Teams. | <img src="docs/screenshots/widget-teams.png" alt="Teams list"> |
 | **Agent list.** Click the Agents row to see each herdr workspace and its status, grouped by machine. The blue chip counts running agents, the red badge counts agents waiting for you or done. | <img src="docs/screenshots/widget-agents.png" alt="Agent list"> |
 | **Small mode.** A compact strip, with the same agent list and call alert. | <img src="docs/screenshots/widget-small-agents.png" alt="Small mode with agent list"> |
 | **No tab open.** Outlook is struck through because no Outlook tab is open in Chrome. | <img src="docs/screenshots/widget-tab-closed.png" alt="Outlook row struck through"> |
@@ -31,6 +32,7 @@ It sits in a corner of the screen above your windows. Drag it anywhere, switch i
 ## Features
 
 - Incoming Teams calls: the caller's name, a phone icon and a pulsing green border while the call rings, even when the widget is hidden. Click the row to switch to the ringing Teams tab.
+- Teams list: every Teams app bar section with a number or a dot, such as a missed call, and a click opens that section in Chrome.
 - Event driven: herdr agent changes arrive over herdr's event socket, and Teams and Outlook changes are pushed by the companion Chrome extension, Noti for Chrome, as the pages change.
 - Strikes through Teams or Outlook when no tab for it is open.
 - Agent list with each agent's herdr workspace and status, grouped by machine when you have saved herdr remote machines. Click one to focus it in herdr.
@@ -97,7 +99,8 @@ GNOME Shell on Wayland loads each extension's `extension.js` once per login and 
 |---|---|
 | Show or hide the widget | `Super+Shift+H`, or the tray menu |
 | Toggle click through | `Super+Shift+N`, right click the widget, or the tray menu |
-| Open Teams or Outlook | Click its row |
+| See what is new in Teams | Click the Teams row, then click a section to open it |
+| Open Outlook | Click its row |
 | Answer a call | Click the Teams row while it rings to switch to the call in Chrome |
 | Show agents | Click the Agents row, then click an agent to focus it |
 | Move | Drag the widget; drop near a corner to snap |
@@ -108,10 +111,10 @@ In click through mode the widget ignores the mouse, so use the shortcut or the t
 
 | Row | Source |
 |---|---|
-| Teams, Outlook | Noti for Chrome reads the unread badges in the Teams app bar and the Outlook inbox, watches Teams for the incoming call popup, and reports which tabs are open. It posts to Noti on `127.0.0.1:47821`. Nothing leaves your computer. Without the extension, Teams desktop notifications that mention a call are used instead. |
+| Teams, Outlook | Noti for Chrome reads the number and dot badges on each Teams app bar section and the unread count of the Outlook inbox, watches Teams for the incoming call popup, and reports which tabs are open. It posts to Noti on `127.0.0.1:47821`, and keeps a socket open to it so clicks in the widget reach Chrome at once. Nothing leaves your computer. Without the extension, Teams desktop notifications that mention a call are used instead. |
 | Agents | `herdr agent list` and `herdr workspace list`, refreshed when herdr reports an event. Machines saved with `herdr machine add` are checked every 10 seconds through `herdr --machine`, and one that does not answer within 8 seconds shows as offline. Disabled machines are skipped. Waiting and done agents count as needing attention. |
 
-Microsoft changes the Teams and Outlook pages often. If a count or a call looks wrong, open DevTools on that tab and look for `[noti]` lines in the console, which say how each reading was made.
+Microsoft changes the Teams and Outlook pages often. If a count or a call looks wrong, open DevTools on that tab and look for `[noti]` lines in the console, which say how each reading was made. For Teams they also list the app bar buttons found, with the sections that have a badge. Turn on the Verbose level to see them.
 
 ## Configuration
 

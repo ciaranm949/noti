@@ -27,8 +27,16 @@ env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
     dbus-run-session -- "$here/session.sh"
 
 cat "$work/shots/report.txt" 2>/dev/null || { tail -20 "$work/shots/shell.log"; exit 1; }
-passes="$(grep -c -E '^(click|call|chrome pack|reload) test: PASS' "$work/shots/report.txt" || true)"
-if grep -q -E '^(ERROR|[a-z ]+ test: FAIL)' "$work/shots/report.txt" || [ "$passes" != 4 ]; then
+# The socket test needs port 47821, which a running Noti holds on a desktop,
+# so it may be skipped locally but must pass in CI.
+required='click|teams|call|chrome pack|reload'
+count=5
+if [ -n "${CI:-}" ]; then
+    required="$required|socket"
+    count=6
+fi
+passes="$(grep -c -E "^($required) test: PASS" "$work/shots/report.txt" || true)"
+if grep -q -E '^(ERROR|[a-z ]+ test: FAIL)' "$work/shots/report.txt" || [ "$passes" != "$count" ]; then
     echo "Widget check failed. Shell log:" >&2
     grep -i -E -A6 'noti:|JS ERROR|Error' "$work/shots/shell.log" | tail -40 >&2 || true
     exit 1

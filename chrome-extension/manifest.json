@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Noti for Chrome",
-  "version": "2.0.1",
-  "description": "Sends Teams and Outlook unread counts and incoming Teams calls to the Noti desktop widget on this computer.",
+  "version": "2.1.0",
+  "description": "Sends Teams and Outlook unread counts, Teams activity, missed calls and incoming calls to the Noti desktop widget on this computer.",
   "permissions": ["tabs", "alarms", "storage"],
   "host_permissions": [
     "https://teams.microsoft.com/*",

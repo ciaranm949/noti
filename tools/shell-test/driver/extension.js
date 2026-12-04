@@ -316,14 +316,16 @@ export default class ShotsDriver extends Extension {
         const [x] = ext._actor.get_position();
         const monitor = ext._monitor();
         const edge = x >= monitor.x + monitor.width - 12;
+        const before = ext._glowCount ?? 0;
         ext._flashEdge(true);
-        const glow = Boolean(ext._glow?.visible);
+        const glow = (ext._glowCount ?? 0) === before + 1 && Boolean(ext._glow?.visible);
+        const glowInfo = `count=${ext._glowCount} visible=${ext._glow?.visible} dnd=${ext._dndNow()} away=${ext._isAway()}`;
         s.set_boolean('auto-hide', false);
         await sleep(600);
         const [x2] = ext._actor.get_position();
         const returned = x2 + ext._actor.width <= monitor.x + monitor.width;
         const ok = layoutsOk && expands && held && ruled && urgentOnly && urgentOk && snoozed && back && order && quick && away && edge && glow && returned;
-        return `${ok ? 'PASS' : 'FAIL'} (layouts=${JSON.stringify(layouts)} expands=${expands} dnd=${held} rule=${ruled}/${urgentOnly}/${urgentOk} snooze=${snoozed}/${back} order=${order} quick=${quick} away=${away} edge=${edge} glow=${glow} returned=${returned})`;
+        return `${ok ? 'PASS' : 'FAIL'} (layouts=${JSON.stringify(layouts)} expands=${expands} dnd=${held} rule=${ruled}/${urgentOnly}/${urgentOk} snooze=${snoozed}/${back} order=${order} quick=${quick} away=${away} edge=${edge} glow=${glow} [${glowInfo}] returned=${returned})`;
     }
 
     // Appearance settings: a locked widget stays solid, opacity and border

@@ -1518,6 +1518,7 @@ export default class NotiWidget {
         this._glow.remove_all_transitions();
         this._glow.opacity = 0;
         this._glow.show();
+        this._glowCount = (this._glowCount ?? 0) + 1;
         const step = (opacity, duration, next) => () => this._glow?.ease({
             opacity, duration, mode: Clutter.AnimationMode.EASE_IN_OUT_QUAD, onComplete: next,
         });

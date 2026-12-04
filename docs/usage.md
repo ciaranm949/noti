@@ -1,0 +1,52 @@
+# Using Noti
+
+## Shortcuts
+
+| Action | Linux | Windows and macOS |
+|---|---|---|
+| Show or hide the widget | `Super+Shift+H` | `Ctrl+Alt+H` (`Control+Option+H`) |
+| Toggle click through | `Super+Shift+N` | `Ctrl+Alt+N` |
+| Teams list | `Super+Shift+T` | `Ctrl+Alt+T` |
+| Agent list | `Super+Shift+A` | `Ctrl+Alt+A` |
+| Everything waiting (quick list) | `Super+Shift+Q` | `Ctrl+Alt+Q` |
+| Do not disturb | `Super+Shift+D` | `Ctrl+Alt+D` |
+
+In the quick list, Enter jumps to the first item and Escape closes it. To change a shortcut, open **Keyboard shortcuts** in the tray menu, click it and press the new keys. Escape cancels and Backspace turns it off.
+
+You can also click a row to open its list, click an item to open it, and drag the widget anywhere. Dropping near a corner snaps it there.
+
+## Click through
+
+In click through mode the widget ignores the mouse and shows a solid look with a coloured border. Use the shortcut or the tray menu to leave it. The Teams and agent shortcuts still open their lists, and show the widget if it is hidden. **Show for incoming calls** in the tray menu controls whether a hidden widget appears while a call rings.
+
+## Layouts
+
+- **Standard** lists every row.
+- **Compact** is a row of icons.
+- **Strip** is a slim bar of icons and counts.
+- **Dot** is one circle, coloured by the most urgent thing and showing the total. Click it to open the rows.
+
+There are 16 colour themes, with badge text that always contrasts with its badge.
+
+## Auto hide, alerts and quiet time
+
+- **Auto hide** slides the widget to the nearest side edge, leaving a thin sliver, and brings it back when the pointer touches it. It stays out while a call rings, something needs you or you are dragging it, and hides again after an open list loses the pointer. When something new arrives while it is tucked away, that edge glows softly, in red for urgent things.
+- **Do not disturb** stops flashes, the edge glow and notifications. Turn it on from the tray menu, the shortcut or a schedule such as 12:00 to 13:00. Rows still update, and a call still shows on the Teams row.
+- **Quiet hours** (for example 18:00 to 08:00) show new things on the widget but hold notifications back. On Windows and macOS they arrive silently. GNOME cannot silence a single notification, so none is shown.
+- **Snooze** a row from the tray menu for an hour or until 08:00 tomorrow.
+- **Alerts** are set per row on the Rows page: everything new, only urgent things (a call, a blocked agent, a failed build, an overdue task) or nothing.
+- **Daily summary** is one notification a day, after the hour you choose.
+
+## Rows
+
+Rows appear once they have something to show. **Hide when empty** is set for each row on the Rows page and in the tray's Rows menu. Reorder rows by dragging on Windows and macOS, or with the arrows on GNOME. Pick the monitor in Display settings, or drag the widget onto another one.
+
+Teams and Outlook prefer the desktop app when both it and a browser tab are open. Clicking a row brings the existing app or tab forward instead of opening a new one.
+
+## Updates
+
+Noti checks for a new release every 6 hours. The tray menu shows the installed version with **Check for updates**, and offers **Install update** when there is one. On GNOME a new version runs without logging out. On Windows and macOS the app replaces itself and restarts.
+
+## Export and import
+
+**Settings, Export and import** saves how the widget looks and which integrations are set up, and loads it again, for example on a new computer. Tokens, client secrets and calendar links are never exported, and an import keeps the credentials already on that computer.

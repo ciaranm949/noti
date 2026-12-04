@@ -8,6 +8,10 @@ open in your browser:
 - today's meetings in Outlook on the web: title, start and end time,
   location and join link
 
+From open Gmail, Slack, Discord, WhatsApp Web and Telegram Web tabs it reads
+only the unread count shown in the page, never message text, senders or
+contacts.
+
 It sends this only to the Noti desktop app on the same computer, at
 http://127.0.0.1:47821. It does not send anything to any other server, and
 the developer receives no data. The Noti app keeps no history of it: each

@@ -10,7 +10,7 @@ install it.
 **Name:** Noti for Chrome
 
 **Summary** (132 characters at most):
-Shows Teams and Outlook unread counts, missed calls and incoming calls in the Noti desktop widget.
+Shows Teams, Outlook and chat unread counts, and incoming calls, in the Noti desktop widget.
 
 **Category:** Workflow & Planning
 
@@ -30,6 +30,8 @@ With the extension installed, the Noti widget shows:
   hidden; one click brings the call's tab forward
 - unread Outlook mail
 - your next meeting from Outlook on the web, with a join link
+- unread counts from Gmail, Slack, Discord, WhatsApp Web and Telegram Web
+  tabs, read from the page and never message text
 
 The extension needs the Noti desktop app, which runs on the same computer.
 It sends what it reads only to that app, at http://127.0.0.1, and never to
@@ -60,15 +62,18 @@ meeting in the Noti desktop widget on the same computer.
   outlook.office365.com, outlook.live.com, outlook.cloud.microsoft): reads
   unread counts and incoming calls from those pages, and today's meetings
   from Outlook's calendar.
+- Host permissions for Gmail, Slack, Discord, WhatsApp Web and Telegram Web
+  (mail.google.com, app.slack.com, discord.com, web.whatsapp.com,
+  web.telegram.org): reads the unread count shown in each page.
 - Host permission for http://127.0.0.1:47821: sends the readings to the Noti
   desktop app on the same computer.
 
 **Remote code:** No, the extension uses no remote code.
 
 **Data usage:** tick **Website content** (unread counts, Teams section names,
-the caller's name, meeting titles and times). Then tick all three
+the caller's name, meeting titles and times, unread counts). Then tick all three
 certifications: data is not sold, not used for unrelated purposes, and not
 used for creditworthiness or lending.
 
-**Privacy policy URL:** a public copy of `privacy.md`, for example a public
-GitHub gist, because the repository is private.
+**Privacy policy URL:** the public URL of `privacy.md` once the repository is public,
+or a public copy of it until then.

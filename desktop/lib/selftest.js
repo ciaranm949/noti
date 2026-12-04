@@ -220,10 +220,10 @@ export async function selfTest(noti, dir) {
         const saved = file.github.token === 'ghp_selftest' && file.github.drafts === false && file.github.mine === undefined && !('unknown' in file.github);
         const mode = process.platform === 'win32' ? 0o600 : fs.statSync(noti.configPath()).mode & 0o777;
         const live = model.config.github.token === 'ghp_selftest' && model.config.jenkins.jobs.length === 2;
-        for (const section of ['github', 'appearance', 'rows', 'ticktick', 'agents']) {
+        for (const section of ['appearance', 'setup', 'rows', 'alerts', 'system', 'github', 'ticktick', 'agents']) {
             noti.openSettings(section);
             await sleep(900);
-            if (section === 'github' || section === 'appearance' || section === 'ticktick') {
+            if (section !== 'agents') {
                 try {
                     const image = await Promise.race([noti.settingsWindow.webContents.capturePage(), sleep(10000).then(() => {
                         throw new Error('capture timed out');
@@ -484,9 +484,12 @@ export async function selfTest(noti, dir) {
             return;
         }
         const area = screen.getPrimaryDisplay().workArea;
+        // An open list must not keep the widget on screen.
+        model.clickRow('claude');
         settings.set('autoHide', true);
         await sleep(2500);
-        const away = noti.isAway();
+        const away = noti.isAway() && Boolean(model.openList);
+        model.openList = null;
         const edge = win.getBounds().x >= area.x + area.width - 12;
         model.glow = 0;
         noti.seenGlow = 0;

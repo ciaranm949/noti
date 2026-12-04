@@ -1153,8 +1153,9 @@ export class Model extends EventEmitter {
         action?.();
     }
 
-    // Updates, read from GitHub's releases with the same token as the GitHub
-    // row, because the repository is private. The GitHub CLI is the fallback.
+    // Updates, read from GitHub's releases. A public repository needs no
+    // sign in; a private one uses the GitHub token from Settings, and the
+    // GitHub CLI is the last fallback.
 
     setUpdate(state, extra = {}) {
         this.update = {...this.update, state, ...extra};
@@ -1165,11 +1166,18 @@ export class Model extends EventEmitter {
         return {Authorization: `Bearer ${this.config.github.token}`, 'User-Agent': 'Noti', Accept: accept};
     }
 
-    // The newest release: {tag, assets: [{name, url}]}.
+    // The newest release: {tag, assets: [{name, url, auth}]}. auth says the
+    // download needs the token.
     async latestRelease() {
-        if (this.config.github.token) {
-            const release = JSON.parse(await fetchText(`${GITHUB_API}/repos/${REPO}/releases/latest`, {headers: this.githubHeaders()}));
-            return {tag: release.tag_name, assets: (release.assets ?? []).map(a => ({name: a.name, url: a.url}))};
+        const token = this.config.github.token;
+        try {
+            const headers = token ? this.githubHeaders() : {'User-Agent': 'Noti', Accept: 'application/vnd.github+json'};
+            const release = JSON.parse(await fetchText(`${GITHUB_API}/repos/${REPO}/releases/latest`, {headers}));
+            return {tag: release.tag_name, assets: (release.assets ?? []).map(a => ({name: a.name, url: token ? a.url : a.browser_download_url, auth: Boolean(token)}))};
+        } catch (e) {
+            // A private repository answers 404 to anyone without access.
+            if (!/answered (401|403|404)/.test(e.message))
+                throw e;
         }
         const gh = which('gh');
         if (!gh)
@@ -1183,7 +1191,8 @@ export class Model extends EventEmitter {
         const file = path.join(folder, name);
         const asset = release.assets.find(a => a.name === name);
         if (asset) {
-            const response = await fetch(asset.url, {headers: this.githubHeaders('application/octet-stream'), signal: AbortSignal.timeout(600000)});
+            const headers = asset.auth ? this.githubHeaders('application/octet-stream') : {'User-Agent': 'Noti'};
+            const response = await fetch(asset.url, {headers, signal: AbortSignal.timeout(600000)});
             if (!response.ok)
                 throw new Error(`download answered ${response.status}`);
             fs.writeFileSync(file, Buffer.from(await response.arrayBuffer()));

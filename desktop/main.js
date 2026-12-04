@@ -281,7 +281,7 @@ class NotiApp {
             const point = screen.getCursorScreenPoint();
             const b = this.win.getBounds();
             const near = point.x >= b.x - 2 && point.x <= b.x + b.width + 2 && point.y >= b.y - 2 && point.y <= b.y + b.height + 2;
-            if (near || this.press?.dragging || this.model.openList || this.model.ringing || this.model.alerting)
+            if (near || this.press?.dragging || this.model.ringing || this.model.alerting)
                 this.leftAt = Date.now();
             this.slideTo(!near && Date.now() - this.leftAt > AUTO_HIDE_DELAY_MS ? 1 : 0);
         }, 100);

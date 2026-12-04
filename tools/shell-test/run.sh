@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Renders the README screenshots in a headless GNOME Shell with sample data.
+# Renders the documentation screenshots in a headless GNOME Shell with sample data.
 # Uses a throwaway HOME, settings store and session bus, so the desktop you
 # are logged in to is not touched.
 set -euo pipefail

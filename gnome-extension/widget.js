@@ -1482,7 +1482,7 @@ export default class NotiWidget {
             const [aw, ah] = this._actor.get_transformed_size();
             const near = x >= ax - 2 && x <= ax + aw + 2 && y >= ay - 2 && y <= ay + ah + 2;
             const now = GLib.get_monotonic_time();
-            if (near || this._dragging || this._openList || this._ringing || this._alerting)
+            if (near || this._dragging || this._ringing || this._alerting)
                 this._leftAt = now;
             this._slideTo(!near && now - this._leftAt > AUTO_HIDE_DELAY_US ? 1 : 0);
             return GLib.SOURCE_CONTINUE;
@@ -2657,8 +2657,9 @@ export default class NotiWidget {
         }
     }
 
-    // Updates. The repository is private, so releases are read with the same
-    // token as the GitHub row. The GitHub CLI is the fallback.
+    // Updates, read from GitHub's releases. A public repository needs no sign
+    // in; a private one uses the GitHub token from Settings, and the GitHub
+    // CLI is the last fallback.
 
     _repo() {
         return (this._metadata.url ?? '').match(/github\.com\/([^/]+\/[^/]+?)(\.git)?\/?$/)?.[1] ?? null;
@@ -2673,12 +2674,21 @@ export default class NotiWidget {
         return {Authorization: `Bearer ${this._config.github.token}`, 'User-Agent': 'Noti', Accept: accept};
     }
 
-    // The newest release: {tag, assets: [{name, url}]}.
+    // The newest release: {tag, assets: [{name, url, auth}]}. auth says the
+    // download needs the token.
     async _latestRelease() {
         const repo = this._repo();
-        if (this._config.github.token && repo) {
-            const release = JSON.parse(await this._fetch(`${GITHUB_API}/repos/${repo}/releases/latest`, {headers: this._githubHeaders()}));
-            return {tag: release.tag_name, assets: (release.assets ?? []).map(a => ({name: a.name, url: a.url}))};
+        const token = this._config.github.token;
+        if (repo) {
+            try {
+                const headers = token ? this._githubHeaders() : {'User-Agent': 'Noti', Accept: 'application/vnd.github+json'};
+                const release = JSON.parse(await this._fetch(`${GITHUB_API}/repos/${repo}/releases/latest`, {headers}));
+                return {tag: release.tag_name, assets: (release.assets ?? []).map(a => ({name: a.name, url: token ? a.url : a.browser_download_url, auth: Boolean(token)}))};
+            } catch (e) {
+                // A private repository answers 404 to anyone without access.
+                if (!/answered (401|403|404)/.test(e.message))
+                    throw e;
+            }
         }
         const gh = firstProgram(['gh']);
         if (!gh || !repo)
@@ -2725,7 +2735,7 @@ export default class NotiWidget {
         try {
             const asset = release.assets.find(a => a.name === name);
             if (asset) {
-                const bytes = await this._fetch(asset.url, {headers: this._githubHeaders('application/octet-stream'), raw: true});
+                const bytes = await this._fetch(asset.url, {headers: asset.auth ? this._githubHeaders('application/octet-stream') : {'User-Agent': 'Noti'}, raw: true});
                 GLib.file_set_contents(zip, bytes);
             } else {
                 const gh = firstProgram(['gh']);

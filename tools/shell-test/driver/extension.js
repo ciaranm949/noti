@@ -155,10 +155,11 @@ export default class ShotsDriver extends Extension {
         report(`prefs alerts test: ${await this._prefsTest(ext, shot, 'alerts')}`);
         report(`prefs setup test: ${await this._prefsTest(ext, shot, 'setup')}`);
         report(`prefs system test: ${await this._prefsTest(ext, shot, 'system')}`);
+        report(`prefs rows test: ${await this._prefsTest(ext, shot, 'rows')}`);
         report(`prefs backup test: ${await this._prefsTest(ext, shot, 'backup')}`);
 
         agents(false);
-        await shot('widget-big');
+        await shot('widget-standard');
         agents(true);
         await shot('widget-agents');
         ext._openList = 'teams';
@@ -182,9 +183,9 @@ export default class ShotsDriver extends Extension {
         await shot('widget-click-through');
         s.set_boolean('ghost', false);
         s.set_string('layout', 'compact');
-        await shot('widget-small');
+        await shot('widget-compact');
         agents(true);
-        await shot('widget-small-agents');
+        await shot('widget-compact-agents');
         agents(false);
         s.set_string('layout', 'strip');
         await shot('widget-strip');
@@ -215,7 +216,7 @@ export default class ShotsDriver extends Extension {
         s.set_string('layout', 'compact');
         await sleep(100);
         freezeRing();
-        await shot('widget-call-small');
+        await shot('widget-call-compact');
         s.set_string('layout', 'standard');
         ring(null);
 
@@ -336,9 +337,13 @@ export default class ShotsDriver extends Extension {
         ext._refresh();
 
         // Auto hide slides away and back, and a new item glows at the edge.
+        // An open list must not keep the widget on screen.
+        ext._openList = 'claude';
+        ext._refresh();
         s.set_boolean('auto-hide', true);
         await sleep(2600);
-        const away = ext._isAway();
+        const away = ext._isAway() && Boolean(ext._openList);
+        ext._openList = null;
         const [x] = ext._actor.get_position();
         const monitor = ext._monitor();
         const edge = x >= monitor.x + monitor.width - 12;
@@ -418,7 +423,10 @@ export default class ShotsDriver extends Extension {
         win.move_frame(true, 40, 40);
         await sleep(1500);
         const actor = win.get_compositor_private();
+        // The widget would sit on top of the settings window in the picture.
+        ext._actor.opacity = 0;
         await shot(`prefs-${page}`, actor, 0);
+        ext._actor.opacity = 255;
         const title = win.get_title();
         win.delete(global.get_current_time());
         await sleep(1000);

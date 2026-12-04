@@ -32,6 +32,10 @@
       <default>false</default>
       <summary>The Chrome extension has connected at least once</summary>
     </key>
+    <key name="notified-version" type="s">
+      <default>''</default>
+      <summary>Last update version the user was notified about</summary>
+    </key>
     <key name="x" type="i">
       <default>-1</default>
       <summary>Saved horizontal position, or -1 to use the corner</summary>

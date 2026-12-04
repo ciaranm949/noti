@@ -37,6 +37,7 @@ It sits in a corner of the screen above your windows. It can be dragged anywhere
 - Drag to move. Dropping near a corner snaps it there.
 - A pulse when a count goes up.
 - Tray menu: show or hide, click through, size, theme, which rows to show, move to a corner, and setup for herdr and the Chrome extension.
+- Updates itself from GitHub releases, and new versions start running without logging out.
 
 ## Requirements
 
@@ -52,7 +53,7 @@ cd ash-notify-widget
 ./install.sh
 ```
 
-The installer builds the extension, installs and enables it, and offers to install herdr if it is missing. On Wayland, log out and back in to start it. Run `./install.sh` again to update.
+The installer builds the extension, installs and enables it, and offers to install herdr if it is missing. On Wayland, log out and back in once to start it. After that, running `./install.sh` again reloads the widget in place.
 
 Options:
 
@@ -73,6 +74,18 @@ Teams and Outlook run in the browser, so the widget needs a small Chrome extensi
 3. Click **Load unpacked**, press Ctrl+L, paste the path and confirm.
 
 The tray menu shows whether the extension is connected. Without it, the widget falls back to browser window titles and desktop notifications, which only see the active tab.
+
+## Updates
+
+The widget checks the latest GitHub release every 6 hours, and the tray menu shows the installed version with **Check for updates**. When a newer release exists you get a notification, and the menu offers **Install update**, which downloads the release, installs it and reloads the widget. No logout is needed.
+
+Because the repository is private, update checks go through the GitHub CLI using your login. Run `gh auth login` once if the menu says update checks need the GitHub CLI.
+
+The Chrome extension updates too: it ships inside the widget, and reloads itself when it sees the widget's version has changed. This works when Chrome loaded it from the folder that **Set up Chrome extension…** gives you. If it was loaded from somewhere else, the tray menu says it is outdated.
+
+### Why the first install needs a logout
+
+GNOME Shell on Wayland loads each extension's `extension.js` once per login and keeps it cached. So `extension.js` here is a small loader that rarely changes, and the widget itself lives in `widget.js`. The loader imports a copy of `widget.js` named after its content hash. A new version gets a new name, so reloading the extension runs the new code. A logout is only needed for the first install, or for the rare release that changes the loader itself.
 
 ## Usage
 
@@ -101,7 +114,8 @@ Everything is in the tray menu. The settings live under `/org/gnome/shell/extens
 
 ## Troubleshooting
 
-- **Nothing appears after installing:** on Wayland, log out and back in. Check `gnome-extensions info ash-notify-widget@ash` reports `ACTIVE`.
+- **Nothing appears after installing:** on Wayland, log out and back in once. Check `gnome-extensions info ash-notify-widget@ash` reports `ACTIVE`.
+- **Update check failed:** run `gh auth status`, and `gh auth login` if needed.
 - **Errors:** `journalctl --user -b -o cat | grep ash-notify`
 - **Agents row is empty:** make sure herdr is running (`herdr status`).
 - **Chrome extension not connected:** reload it at `chrome://extensions` and refresh the Teams and Outlook tabs.
@@ -109,7 +123,8 @@ Everything is in the tray menu. The settings live under `/org/gnome/shell/extens
 ## Development
 
 ```
-extension/          GNOME Shell extension (metadata, code, styles, icons, settings schema)
+extension/          GNOME Shell extension: extension.js (stable loader), widget.js (the widget),
+                    styles, icons and settings schema
 chrome-extension/   Ash Notify Bridge Chrome extension
 scripts/build.sh    builds dist/*.zip
 scripts/lint.sh     syntax, JSON, schema and shell checks
@@ -121,12 +136,12 @@ install.sh          user installer
 make lint     # static checks
 make build    # dist/ash-notify-widget@ash.shell-extension.zip and dist/ash-notify-bridge-chrome.zip
 make install  # build and install for the current user
-make shell-test  # run the widget in a headless GNOME Shell, test a real click, refresh docs/screenshots
+make shell-test  # headless GNOME Shell: test a real click and a live reload, refresh docs/screenshots
 ```
 
 `make shell-test` uses a throwaway home folder, settings store and session bus with sample data, so it never touches your desktop or shows your real workspaces. CI runs it on every push.
 
-GNOME Shell on Wayland caches extension code, so log out and back in after each install to test a change.
+`make install` reloads the running widget, so changes to `widget.js` show up straight away. Changes to `extension.js` need a logout.
 
 ## Releasing
 

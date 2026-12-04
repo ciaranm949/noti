@@ -96,15 +96,20 @@ function configList(section, key, label, hint, placeholder) {
 }
 
 // A colour that can also be "the theme's own".
+// A colour that follows the theme until it is changed. Reset goes back.
 function colorField(label, hint, key, fallback) {
     const value = data.settings[key];
-    const input = el('input', {type: 'color', value: value || fallback, disabled: !value,
-        onchange: () => setSetting(key, input.value)});
-    const useTheme = toggle(!value, on => {
-        input.disabled = on;
-        setSetting(key, on ? '' : input.value);
-    });
-    return field(label, hint, el('div', {class: 'row-actions', style: 'padding:0'}, el('span', {class: 'result'}, 'Theme\'s own'), useTheme, input));
+    const input = el('input', {type: 'color', value: value || fallback, onchange: async () => {
+        await setSetting(key, input.value);
+        show(current);
+    }});
+    const note = value
+        ? el('button', {class: 'action small', textContent: 'Reset', title: 'Go back to the theme\'s own', onclick: async () => {
+            await setSetting(key, '');
+            show(current);
+        }})
+        : el('span', {class: 'result dim'}, 'Theme\'s own');
+    return field(label, hint, el('div', {class: 'row-actions', style: 'padding:0'}, note, input));
 }
 
 function guide(title, steps) {
@@ -136,16 +141,23 @@ const SECTIONS = {
                 field('Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle in the colour of the most urgent thing, and a click opens the rows.',
                     select(data.layouts, data.settings.layout, v => setSetting('layout', v))),
                 settingToggle('Auto hide at the screen edge', 'The widget slides to the side of the screen and comes back when the pointer touches it. When something new arrives, that edge glows softly.', 'autoHide'),
-                field('Background opacity', 'How see through the widget is. Turn the switch on to use the theme\'s own.',
+                field('Background opacity', 'How see through the widget is.',
                     (() => {
                         const value = data.settings.opacity;
-                        const range = el('input', {type: 'range', min: 20, max: 100, value: Math.round((value ?? 0.95) * 100), disabled: value === null,
-                            onchange: () => setSetting('opacity', Number(range.value) / 100)});
-                        const useTheme = toggle(value === null, on => {
-                            range.disabled = on;
-                            setSetting('opacity', on ? null : Number(range.value) / 100);
-                        });
-                        return el('div', {class: 'row-actions', style: 'padding:0'}, el('span', {class: 'result'}, 'Theme\'s own'), useTheme, range);
+                        const shown = el('span', {class: 'result dim', style: 'min-width:60px;text-align:right'}, value === null ? 'Theme\'s own' : `${Math.round(value * 100)}%`);
+                        const range = el('input', {type: 'range', min: 20, max: 100, value: Math.round((value ?? 0.95) * 100),
+                            oninput: () => {
+                                shown.textContent = `${range.value}%`;
+                            },
+                            onchange: async () => {
+                                await setSetting('opacity', Number(range.value) / 100);
+                                show(current);
+                            }});
+                        const reset = value === null ? null : el('button', {class: 'action small', textContent: 'Reset', title: 'Go back to the theme\'s own', onclick: async () => {
+                            await setSetting('opacity', null);
+                            show(current);
+                        }});
+                        return el('div', {class: 'row-actions', style: 'padding:0'}, shown, range, reset);
                     })()),
                 colorField('Border colour', 'The widget\'s outline.', 'borderColor', '#808080'),
                 colorField('Locked border colour', 'The outline while the widget is click through, so you can tell it is locked.', 'lockedBorderColor', '#5ac8fa'),
@@ -401,6 +413,35 @@ const SECTIONS = {
                 testButton('ticktick', 'Check tasks')),
         ],
     },
+    mstodo: {
+        name: 'Microsoft To Do',
+        status: () => statusTag('mstodo'),
+        build: () => {
+            const result = el('div', {class: 'result', style: 'font-size:15px'});
+            return [
+                el('h1', {}, 'Microsoft To Do'),
+                el('p', {class: 'lead'}, 'Tasks due today, and overdue ones, from a personal or work Microsoft account.'),
+                guide('Set up once', [
+                    '[Register an app](https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/CreateApplicationBlade/isMSAApp~/false). Name it Noti. For account types choose any organisational directory and personal Microsoft accounts. Leave the redirect address empty and click Register.',
+                    'Open **Authentication**, scroll to **Advanced settings**, set **Allow public client flows** to Yes and save.',
+                    'Open **API permissions**, click **Add a permission**, choose **Microsoft Graph**, **Delegated**, and tick **Tasks.Read**.',
+                    'Copy the **Application (client) ID** from the Overview page into the field below, then click **Sign in**. Noti shows a short code, opens Microsoft\'s page and copies the code. Paste it there and approve.',
+                ].map(t => t.replace(/\*\*/g, ''))),
+                el('div', {class: 'card'},
+                    configText('mstodo', 'clientId', 'Application (client) ID', 'Not a secret. A long id with dashes.'),
+                    field('Account', data.mstodoSignedIn ? 'Signed in.' : 'Not signed in.',
+                        el('button', {class: 'action primary', textContent: data.mstodoSignedIn ? 'Sign in again' : 'Sign in', onclick: async () => {
+                            result.className = 'result';
+                            result.textContent = 'Asking Microsoft…';
+                            const reply = await act('mstodo-sign-in');
+                            result.className = `result ${reply.error ? 'bad' : 'ok'}`;
+                            result.textContent = reply.error ? reply.error : `Enter ${reply.userCode} on the Microsoft page that opened (the code is copied).`;
+                        }})),
+                    el('div', {class: 'row-actions'}, result),
+                    testButton('mstodo', 'Check tasks')),
+            ];
+        },
+    },
     backup: {
         name: 'Export and import',
         build: () => {
@@ -483,7 +524,7 @@ function statusTag(key) {
 
 const GROUPS = [
     ['Widget', ['setup', 'appearance', 'rows', 'alerts', 'backup']],
-    ['Integrations', ['chrome', 'system', 'github', 'jenkins', 'calendar', 'ticktick', 'agents', 'apps']],
+    ['Integrations', ['chrome', 'system', 'github', 'jenkins', 'calendar', 'ticktick', 'mstodo', 'agents', 'apps']],
     ['Services', []],
 ];
 
@@ -532,9 +573,12 @@ function drawNav() {
 }
 
 function show(key) {
+    // Drawing the same page again keeps its scroll place.
+    const keep = key === current ? page.scrollTop : 0;
     current = SECTIONS[key] ? key : 'appearance';
     drawNav();
     page.replaceChildren(...SECTIONS[current].build());
+    page.scrollTop = keep;
 }
 
 window.noti.on('section', key => {

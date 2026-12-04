@@ -509,6 +509,20 @@ export async function selfTest(noti, dir) {
         report('system', shown && !model.rows.system.visible && model.config.system.batteryPercent === 20, `shown=${shown}`);
     });
 
+    await attempt('mstodo', async () => {
+        model.pollMsTodo = () => {};
+        const before = model.integrationStatus('mstodo')[0];
+        model.config.mstodo.clientId = 'x';
+        const afterId = model.integrationStatus('mstodo')[0];
+        model.localData.mstodo = {items: [{id: 't', title: 'Pay rent', list: 'Home', due: Date.now() - 1000, status: 'failed', url: 'https://to-do.live.com/tasks/'}], attention: 1, overdue: 1, working: 0};
+        model.refresh();
+        const shown = Boolean(model.rows.mstodo?.visible) && model.rows.mstodo.kind === 'urgent' && model.listFor('mstodo')[0].items[0].note === 'overdue';
+        model.localData.mstodo = null;
+        model.config.mstodo.clientId = '';
+        model.refresh();
+        report('mstodo', before === 'set up' && afterId === 'sign in' && shown && !model.rows.mstodo.visible, `status=${before}/${afterId} shown=${shown}`);
+    });
+
     await attempt('setup', async () => {
         const items = noti.setupItems();
         const keys = items.map(i => i.key).join(',');

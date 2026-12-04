@@ -3,6 +3,7 @@
 
 import {GITHUB_DEFAULTS} from './github.js';
 import {REMINDERS_DEFAULTS, SYSTEM_DEFAULTS} from './localrows.js';
+import {MSTODO_DEFAULTS} from './mstodo.js';
 import {PROVIDER_LIST, providerDefaults} from './providers.js';
 import {WEB_APPS} from './webapps.js';
 
@@ -30,6 +31,7 @@ export const SOURCES = {
     // Read from this computer: low battery or disk, a dropped VPN, Apple Reminders.
     system: {name: 'System', icon: 'system', local: true},
     reminders: {name: 'Reminders', icon: 'tasks', local: true},
+    mstodo: {name: 'To Do', icon: 'tasks', local: true},
     // Mail and chat tabs the Chrome extension reads, from core/webapps.js.
     ...Object.fromEntries(Object.entries(WEB_APPS).map(([key, app]) => [key, {...app, webApp: true}])),
     // Token based services, from core/providers/.
@@ -51,6 +53,7 @@ export const DEFAULT_CONFIG = {
     appBadges: {enabled: true, ignore: []},
     system: {...SYSTEM_DEFAULTS},
     reminders: {...REMINDERS_DEFAULTS},
+    mstodo: {...MSTODO_DEFAULTS},
     ...Object.fromEntries(PROVIDER_LIST.map(p => [p.key, providerDefaults(p)])),
 };
 

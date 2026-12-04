@@ -7,7 +7,7 @@
   noti list
   noti connect claude|codex
   noti disconnect claude|codex
-  noti shell-hook bash|zsh|fish   (prints a script that reports long commands)
+  noti shell-hook bash|zsh|fish|powershell   (prints a script that reports long commands)
   noti setup [status|run|shell|no-shell]   (sets Noti up: hooks, terminal hook, GitHub token)
   noti hook claude|codex          (used by the hooks; reads the event on stdin)
 
@@ -281,7 +281,7 @@ def main():
             p.add_argument('argv', nargs=argparse.REMAINDER)
     sub.add_parser('clear').add_argument('id')
     sub.add_parser('list')
-    sub.add_parser('shell-hook').add_argument('shell', choices=['bash', 'zsh', 'fish'])
+    sub.add_parser('shell-hook').add_argument('shell', choices=['bash', 'zsh', 'fish', 'powershell'])
     sub.add_parser('setup').add_argument('what', nargs='?', default='status', choices=['status', 'run', 'shell', 'no-shell', 'github'])
     for name in ('connect', 'disconnect', 'hook'):
         sub.add_parser(name).add_argument('app', choices=['claude', 'codex'])
@@ -319,7 +319,7 @@ def main():
             print(f"{job['status']:8} {job['id']:24} {job['title']}" + (f"  ({job['detail']})" if job.get('detail') else ''))
         return 0
     if args.command == 'shell-hook':
-        print((pathlib.Path(__file__).resolve().parent / 'shell' / f'noti.{args.shell}').read_text(), end='')
+        print((pathlib.Path(__file__).resolve().parent / 'shell' / ('noti.ps1' if args.shell == 'powershell' else f'noti.{args.shell}')).read_text(), end='')
         return 0
     if args.command == 'setup':
         if args.what == 'status':

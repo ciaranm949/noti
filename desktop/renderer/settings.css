@@ -40,12 +40,18 @@ table { width: 100%; border-collapse: collapse; }
 th, td { padding: 8px 4px; text-align: left; border-bottom: 1px solid var(--line); }
 th { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--dim); font-weight: 600; }
 td.check, th.check { text-align: center; width: 110px; }
-.switch { position: relative; width: 38px; height: 22px; flex: none; }
-.switch input { opacity: 0; width: 0; height: 0; }
-.switch span { position: absolute; inset: 0; border-radius: 11px; background: var(--line); cursor: pointer; transition: background 120ms; }
-.switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 120ms; }
+.switch { position: relative; width: 40px; height: 24px; flex: none; display: inline-block; }
+.switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
+.switch span { position: absolute; inset: 0; border-radius: 12px; background: #b8b8c4; transition: background 140ms; pointer-events: none; }
+.switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform 140ms; }
+@media (prefers-color-scheme: dark) { .switch span { background: #55555f; } }
 .switch input:checked + span { background: var(--accent); }
 .switch input:checked + span::after { transform: translateX(16px); }
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.switch input:disabled { cursor: default; }
+.switch input:disabled + span { opacity: .45; }
+button.small { padding: 3px 9px; font-size: 12px; }
+.dim { color: var(--dim); }
+td .switch { vertical-align: middle; }
 td.grip { color: #888; cursor: grab; width: 18px; user-select: none; }
 tr[draggable="true"] { cursor: grab; }

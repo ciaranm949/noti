@@ -7,7 +7,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import {
-    BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen, shell,
+    BrowserWindow, Menu, Notification, clipboard, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen, shell,
 } from 'electron';
 
 import {setHooks} from './cli.js';
@@ -42,6 +42,7 @@ const INTEGRATIONS = [
     ['apps', 'App badges'],
     ['system', 'System'],
     ['reminders', 'Reminders'],
+    ['mstodo', 'Microsoft To Do'],
     ...PROVIDER_LIST.map(p => [p.key, p.name]),
     ['desktop', 'Teams and Outlook apps'],
 ];
@@ -93,6 +94,7 @@ class NotiApp {
         return {
             home: os.homedir(),
             notify: (title, body, action) => this.notify(title, body, action),
+            copy: text => clipboard.writeText(text),
             openUri: uri => uri && shell.openExternal(uri).catch(e => console.error(`noti: cannot open ${uri}: ${e.message}`)),
             openSettings: section => this.openSettings(section),
             connectHooks: key => this.connectHooks(key),
@@ -777,6 +779,7 @@ class NotiApp {
             platform: process.platform,
             version: app.getVersion(),
             redirect: this.model.ticktickRedirect(),
+            mstodoSignedIn: Boolean(this.model.readData('mstodo.json')?.refresh_token),
             ticktickSignedIn: Boolean(this.model.readData('ticktick.json')?.access_token),
             chromeConnected: this.model.webLive(),
             openAtLogin: app.getLoginItemSettings(loginOptions()).openAtLogin,
@@ -878,6 +881,8 @@ class NotiApp {
             return this.settingsData();
         case 'test':
             return {error: await this.model.test(arg), data: this.settingsData()};
+        case 'mstodo-sign-in':
+            return this.model.mstodoSignIn();
         case 'ticktick-sign-in':
             this.model.ticktickSignIn();
             return null;
@@ -931,7 +936,7 @@ class NotiApp {
             item('codex', 'Codex', 'Sessions report to Noti. Codex asks you to approve the hook once.',
                 !codex.installed ? 'unavailable' : (codex.connected ? 'done' : 'todo'), 'Codex is not installed.'),
             item('shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs, then turn done or failed.',
-                !plan ? 'unavailable' : (shellInstalled(plan) ? 'done' : 'todo'), isWindows ? 'Not available on Windows yet.' : 'Your shell is not zsh, bash or fish.'),
+                !plan ? 'unavailable' : (shellInstalled(plan) ? 'done' : 'todo'), 'Your shell is not zsh, bash, fish or PowerShell.'),
             item('command', 'The noti command', 'Lets terminals and scripts report to Noti.', this.cliInstalled() || shellInstalled(plan) ? 'done' : 'todo'),
             item('github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
                 this.model.config.github.token ? 'done' : (which('gh') ? 'todo' : 'unavailable'),
@@ -959,7 +964,7 @@ class NotiApp {
             // password is needed for /usr/local/bin.
             if (on)
                 this.writeCliLauncher();
-            setShell(on, currentShell(), on && !this.cliInstalled() ? path.dirname(this.cliLauncher()) : '');
+            setShell(on, currentShell(), on && !isWindows && !this.cliInstalled() ? path.dirname(this.cliLauncher()) : '');
             return on ? 'added the terminal hook' : 'removed the terminal hook';
         case 'command':
             if (on)
@@ -992,7 +997,7 @@ class NotiApp {
         // Hooks, the terminal hook (its own folder goes on the path, so no
         // password is needed) and the GitHub CLI's sign in. On Windows the
         // command goes on the user's path instead.
-        const quiet = isWindows ? ['claude', 'codex', 'command', 'github'] : ['claude', 'codex', 'github', 'shell'];
+        const quiet = isWindows ? ['claude', 'codex', 'command', 'shell', 'github'] : ['claude', 'codex', 'github', 'shell'];
         for (const key of quiet) {
             const item = this.setupItems().find(i => i.key === key);
             if (item?.state !== 'todo')

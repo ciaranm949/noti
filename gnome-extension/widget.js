@@ -37,6 +37,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/meetings.js
 // @include core/qol.js
 // @include core/localrows.js
+// @include core/mstodo.js
 // @include core/common.js
 
 // Updates are event driven. This slow poll only recovers from missed events.
@@ -58,6 +59,7 @@ const INTEGRATIONS = [
     ['ticktick', 'TickTick'],
     ['apps', 'App badges'],
     ['system', 'System'],
+    ['mstodo', 'Microsoft To Do'],
     ...PROVIDER_LIST.map(p => [p.key, p.name]),
 ];
 // Keyboard shortcuts: [settings key, label in the tray menu].
@@ -547,7 +549,7 @@ export default class NotiWidget {
         const n = summary.attention;
         let kind = summary.working > 0 ? 'running' : 'idle';
         if (n > 0)
-            kind = key === 'apps' || (key === 'tasks' && summary.overdue === 0) ? 'active' : 'urgent';
+            kind = key === 'apps' || ((key === 'tasks' || key === 'mstodo') && summary.overdue === 0) ? 'active' : 'urgent';
         return {available: true, count: n, kind, running: summary.working};
     }
 
@@ -569,8 +571,8 @@ export default class NotiWidget {
             return this._tasks ? {...this._tasks, working: 0} : null;
         if (PROVIDERS[key])
             return this._providerData[key] ?? null;
-        if (key === 'system')
-            return this._localData.system ?? null;
+        if (key === 'system' || key === 'mstodo')
+            return this._localData[key] ?? null;
         if (key === 'apps') {
             const apps = this._badgeApps();
             return apps.length > 0 ? {apps, working: 0, attention: apps.reduce((sum, a) => sum + a.count, 0)} : null;
@@ -692,6 +694,13 @@ export default class NotiWidget {
             return summary && [{
                 title: null,
                 items: summary.items.map(i => item(i.id, i.title, i.note, i.status, () => null)),
+            }];
+        }
+        case 'mstodo': {
+            const summary = this._summary(key);
+            return summary && [{
+                title: summary.items.length > 0 ? null : 'To Do · nothing due today',
+                items: summary.items.map(i => item(i.id, i.title, i.status === 'failed' ? 'overdue' : this._clock(i.due), i.status, () => this._openUri(i.url))),
             }];
         }
         default: {
@@ -1866,6 +1875,7 @@ export default class NotiWidget {
             this._every(provider.poll, () => this._pollProvider(provider.key));
         this._every(TICKTICK_POLL_SECONDS, () => this._pollTickTick());
         this._every(60, () => this._pollSystem());
+        this._every(300, () => this._pollMsTodo());
         this._every(ICS_POLL_SECONDS, () => this._pollCalendars());
         this._every(600, () => {
             const now = Date.now();
@@ -1915,6 +1925,7 @@ export default class NotiWidget {
                 this._config = this._loadConfig();
                 this._pollGitHub();
                 this._pollSystem();
+                this._pollMsTodo();
                 this._pollJenkins();
                 this._pollTickTick();
                 this._pollCalendars();
@@ -2142,7 +2153,7 @@ export default class NotiWidget {
         const bytes = await this._http.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, this._cancellable);
         const status = msg.get_status();
         if (status < 200 || status >= 300)
-            throw new Error(`${url.replace(/\?.*/, '')} answered ${status}`);
+            throw Object.assign(new Error(`${url.replace(/\?.*/, '')} answered ${status}`), {body: new TextDecoder().decode(bytes.get_data() ?? new Uint8Array())});
         return raw ? bytes.get_data() : new TextDecoder().decode(bytes.get_data() ?? new Uint8Array());
     }
 
@@ -2307,6 +2318,102 @@ export default class NotiWidget {
 
     _ticktickRedirect() {
         return `http://127.0.0.1:${WEB_PORT}/ticktick/callback`;
+    }
+
+    // Microsoft To Do. Sign in uses the device code flow: Noti shows a code
+    // in a notification and copies it, the person types it on Microsoft's
+    // page, and Noti polls until it has a token.
+    async _mstodoSignIn() {
+        const {clientId} = this._config.mstodo;
+        if (!clientId) {
+            this._openSettings('mstodo');
+            return;
+        }
+        try {
+            const login = parseDeviceCode(JSON.parse(await this._fetch(MSTODO_DEVICE_URL, {
+                method: 'POST', body: mstodoDeviceBody(clientId), contentType: 'application/x-www-form-urlencoded',
+            })));
+            const until = Date.now() + login.expiresIn * 1000;
+            let interval = login.interval;
+            this._openUri(login.url);
+            St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, login.userCode);
+            this._notify('Microsoft To Do sign in', `Enter ${login.userCode} on the page that opened. The code is copied.`);
+            const poll = async () => {
+                if (this._cancellable.is_cancelled() || Date.now() > until)
+                    return;
+                let reply;
+                try {
+                    reply = parseTokenReply(JSON.parse(await this._fetch(MSTODO_TOKEN_URL, {
+                        method: 'POST', body: mstodoPollBody(clientId, login.deviceCode), contentType: 'application/x-www-form-urlencoded',
+                    }).catch(e => e.body ?? '{}')));
+                } catch (_e) {
+                    reply = {state: 'pending'};
+                }
+                if (reply.state === 'ok') {
+                    this._writeData('mstodo.json', {refresh_token: reply.refreshToken, access_token: reply.accessToken, expires: Date.now() + reply.expiresIn * 1000});
+                    this._notify('Microsoft To Do connected', 'Tasks due today and overdue show in the To Do row.');
+                    this._pollMsTodo();
+                    return;
+                }
+                if (reply.state === 'failed') {
+                    this._notify('Microsoft To Do sign in failed', reply.message);
+                    return;
+                }
+                if (reply.state === 'slow')
+                    interval += 5;
+                this._later('mstodo-poll', interval * 1000, () => {
+                    poll();
+                    return GLib.SOURCE_REMOVE;
+                });
+            };
+            this._later('mstodo-poll', interval * 1000, () => {
+                poll();
+                return GLib.SOURCE_REMOVE;
+            });
+        } catch (e) {
+            this._notify('Microsoft To Do sign in failed', e.message);
+        }
+    }
+
+    // A working access token, refreshed when it is about to run out.
+    async _mstodoToken() {
+        const saved = this._readData('mstodo.json');
+        if (!saved?.refresh_token)
+            return null;
+        if (saved.access_token && saved.expires > Date.now() + 120000)
+            return saved.access_token;
+        let reply;
+        try {
+            reply = parseTokenReply(JSON.parse(await this._fetch(MSTODO_TOKEN_URL, {
+                method: 'POST', body: mstodoRefreshBody(this._config.mstodo.clientId, saved.refresh_token), contentType: 'application/x-www-form-urlencoded',
+            })));
+        } catch (e) {
+            throw new Error(/answered 400/.test(e.message) ? 'sign in again' : e.message);
+        }
+        this._writeData('mstodo.json', {refresh_token: reply.refreshToken || saved.refresh_token, access_token: reply.accessToken, expires: Date.now() + reply.expiresIn * 1000});
+        return reply.accessToken;
+    }
+
+    _pollMsTodo() {
+        return this._poll('mstodo', async () => {
+            const config = this._config.mstodo;
+            if (config.enabled === false || !config.clientId) {
+                this._localData.mstodo = null;
+                return;
+            }
+            const token = await this._mstodoToken();
+            if (!token) {
+                this._localData.mstodo = null;
+                return;
+            }
+            const headers = {Authorization: `Bearer ${token}`};
+            const lists = JSON.parse(await this._fetch(mstodoListsUrl(), {headers})).value ?? [];
+            const withTasks = await Promise.all(lists.map(async list => ({
+                list, tasks: JSON.parse(await this._fetch(mstodoTasksUrl(list.id), {headers}).catch(() => '{"value":[]}')).value ?? [],
+            })));
+            this._localData.mstodo = parseTodo(withTasks, Date.now(), this._endOfToday());
+            this._refresh();
+        });
     }
 
     _ticktickSignIn() {
@@ -2484,6 +2591,14 @@ export default class NotiWidget {
             if (!this._hookApps?.[key])
                 return ['not installed', null];
             return ['connect', () => this._connectHooks(key)];
+        case 'mstodo':
+            if (!this._config.mstodo.clientId)
+                return ['set up', () => this._openSettings('mstodo')];
+            if (!this._readData('mstodo.json')?.refresh_token)
+                return ['sign in', () => this._mstodoSignIn()];
+            if (error.mstodo)
+                return [error.mstodo, () => this._mstodoSignIn()];
+            return [this._localData.mstodo ? `${this._localData.mstodo.items.length} due` : 'checking…', null];
         case 'system':
             return this._config.system.enabled === false ? ['off', () => this._openSettings('system')]
                 : [this._localData.system ? `${this._localData.system.attention} to look at` : 'all fine', null];

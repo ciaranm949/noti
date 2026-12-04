@@ -7,11 +7,11 @@ import path from 'node:path';
 import {hasBlock, shellPlan, withBlock, withoutBlock} from '../shared/core/shellsetup.js';
 import {run, which} from './util.js';
 
-// The shell's startup file, or null on Windows and for unsupported shells.
+// The shell's startup file, or null for an unsupported shell.
 export function currentShell(home = os.homedir(), env = process.env, platform = process.platform) {
-    if (platform === 'win32')
-        return null;
-    return shellPlan(env.SHELL, home, platform, env);
+    // PowerShell 7 keeps its profile in Documents\\PowerShell.
+    const pwsh = platform === 'win32' && fs.existsSync(path.join(home, 'Documents', 'PowerShell'));
+    return shellPlan(env.SHELL, home, platform, {...env, pwsh});
 }
 
 export function shellInstalled(plan = currentShell()) {

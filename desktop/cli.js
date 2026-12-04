@@ -19,7 +19,7 @@ const USAGE = `Usage:
   noti list
   noti connect claude|codex
   noti disconnect claude|codex
-  noti shell-hook bash|zsh|fish   (prints a script that reports long commands)
+  noti shell-hook bash|zsh|fish|powershell   (prints a script that reports long commands)
   noti setup [status|run|shell|no-shell]   (sets Noti up: hooks, terminal hook)
 
 Statuses: ${STATUSES.join(', ')}. A done or failed job shows in Noti until
@@ -200,10 +200,11 @@ export async function main(argv) {
         return 0;
     }
     if (command === 'shell-hook') {
-        if (!['bash', 'zsh', 'fish'].includes(args[0]))
-            throw new Error('shell-hook needs bash, zsh or fish');
+        if (!['bash', 'zsh', 'fish', 'powershell'].includes(args[0]))
+            throw new Error('shell-hook needs bash, zsh, fish or powershell');
         const here = path.dirname(fileURLToPath(import.meta.url));
-        process.stdout.write(fs.readFileSync(path.join(here, 'shared', 'shell', `noti.${args[0]}`), 'utf8'));
+        const file = args[0] === 'powershell' ? 'noti.ps1' : `noti.${args[0]}`;
+        process.stdout.write(fs.readFileSync(path.join(here, 'shared', 'shell', file), 'utf8'));
         return 0;
     }
     if (command === 'hook') {

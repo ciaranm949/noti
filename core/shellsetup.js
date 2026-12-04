@@ -8,6 +8,12 @@ export const BLOCK_END = '# <<< noti shell hook <<<';
 // Which startup file to use for a shell: {shell, file, whole}. whole means
 // the file is Noti's own, as fish reads every file in conf.d.
 export function shellPlan(shellPath, home, platform = 'linux', env = {}) {
+    // Windows has PowerShell whatever SHELL says. env.pwsh says PowerShell 7
+    // is installed, which keeps its profile in a different folder.
+    if (platform === 'win32') {
+        const folder = env.pwsh ? 'PowerShell' : 'WindowsPowerShell';
+        return {shell: 'powershell', file: `${home}\\Documents\\${folder}\\Microsoft.PowerShell_profile.ps1`, whole: false};
+    }
     const name = String(shellPath ?? '').split('/').pop();
     if (name === 'zsh')
         return {shell: 'zsh', file: `${env.ZDOTDIR || home}/.zshrc`, whole: false};
@@ -24,9 +30,11 @@ export function shellPlan(shellPath, home, platform = 'linux', env = {}) {
 export function shellBlock(shell, binDir = '') {
     const quoted = `'${binDir.replace(/'/g, `'\\''`)}'`;
     const path = !binDir ? '' : (shell === 'fish' ? `fish_add_path -a ${quoted}\n` : `export PATH="$PATH:"${quoted}\n`);
-    const line = shell === 'fish'
-        ? 'if command -q noti\n    noti shell-hook fish | source\nend'
-        : `command -v noti >/dev/null 2>&1 && eval "$(noti shell-hook ${shell})"`;
+    const line = shell === 'powershell'
+        ? 'if (Get-Command noti -ErrorAction SilentlyContinue) { noti shell-hook powershell | Out-String | Invoke-Expression }'
+        : shell === 'fish'
+            ? 'if command -q noti\n    noti shell-hook fish | source\nend'
+            : `command -v noti >/dev/null 2>&1 && eval "$(noti shell-hook ${shell})"`;
     return `${BLOCK_START}\n${path}${line}\n${BLOCK_END}\n`;
 }
 

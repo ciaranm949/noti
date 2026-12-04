@@ -182,7 +182,7 @@ Noti reloads the file when you save it. It is readable only by you, as it can ho
 Noti sets up what it can on its own, the first time it runs, wherever nothing needs a decision from you:
 
 - connects Claude Code and Codex when they are installed (your own hooks are left alone, and a backup is kept),
-- adds the terminal hook to your shell's startup file (zsh, bash or fish) inside a marked block, and puts its own `noti` command on the path without a password,
+- adds the terminal hook to your shell's startup file (zsh, bash, fish or PowerShell, where it reports commands that took over ten seconds when they finish) inside a marked block, and puts its own `noti` command on the path without a password,
 - takes the GitHub token from the GitHub CLI when it is signed in (`gh auth login`), so you do not make one.
 
 It tells you what it did. **Settings, Setup** lists each step with Undo, and a **Set up everything** button for anything you skipped. Steps that need a browser or a password, such as the Chrome extension, stay one click away there.
@@ -192,6 +192,12 @@ It tells you what it did. **Settings, Setup** lists each step with Undo, and a *
 - **System** appears only when something needs a look: a low battery that is not charging, a nearly full disk, or a VPN that was connected and dropped (it fades after 15 minutes, so an intended disconnect does not nag). Nothing to set up; the thresholds are in Settings.
 - **Reminders** (Mac only) shows Apple Reminders due today or overdue. macOS asks once to let Noti control Reminders; choose Allow.
 - **GitHub Actions:** failed runs from the repositories you pushed to lately appear in the GitHub list, until a newer run of that workflow passes. Switch it off in the GitHub settings.
+
+### Microsoft To Do
+
+Tasks due today and overdue, from a personal or work Microsoft account. The Settings page walks you through registering a small app once (about two minutes, and free) and pasting its client ID. After that, **Sign in** shows a short code, opens Microsoft's page and copies the code for you; there is no password in Noti and no secret. On GNOME the same sign in is in the tray menu under Integrations.
+
+Google Tasks is not included: Google only allows apps in testing to sign in for seven days at a time, and a published app needs Google's review. For Google Calendar use its secret iCal link, as before. Todoist, TickTick, Asana and Microsoft To Do cover tasks.
 
 ### Export and import
 

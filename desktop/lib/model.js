@@ -26,6 +26,10 @@ import {
 } from '../shared/core/qol.js';
 import {readReminders, readSystem} from './localread.js';
 import {REMINDERS_SCRIPT, droppedVpns, parseReminders, systemItems} from '../shared/core/localrows.js';
+import {
+    MSTODO_DEVICE_URL, MSTODO_TOKEN_URL, mstodoDeviceBody, mstodoListsUrl, mstodoPollBody, mstodoRefreshBody, mstodoTasksUrl,
+    parseDeviceCode, parseTodo, parseTokenReply,
+} from '../shared/core/mstodo.js';
 import {paletteFor} from '../shared/core/themes.js';
 import {TICKTICK_API, TICKTICK_AUTHORIZE, TICKTICK_TOKEN, dueTasks} from '../shared/core/ticktick.js';
 import {clock, endOfToday, fetchText, readJson, run, which, writePrivate} from './util.js';
@@ -110,6 +114,7 @@ export class Model extends EventEmitter {
                 this.every(provider.poll, () => this.pollProvider(provider.key));
             this.every(POLLS.ticktick, () => this.pollTickTick());
             this.every(60, () => this.pollSystem());
+            this.every(300, () => this.pollMsTodo());
             if (process.platform === 'darwin')
                 this.every(120, () => this.pollReminders());
             this.every(POLLS.calendar, () => this.pollCalendars());
@@ -182,6 +187,7 @@ export class Model extends EventEmitter {
         this.pollTickTick();
         this.pollCalendars();
         this.pollSystem();
+        this.pollMsTodo();
         if (process.platform === 'darwin')
             this.pollReminders();
         for (const provider of PROVIDER_LIST)
@@ -192,7 +198,7 @@ export class Model extends EventEmitter {
     // Polls one integration now, for the settings window's Test buttons.
     // Resolves to the error message, or null when it worked.
     async test(name) {
-        const polls = {github: 'pollGitHub', jenkins: 'pollJenkins', ticktick: 'pollTickTick', calendar: 'pollCalendars'};
+        const polls = {github: 'pollGitHub', jenkins: 'pollJenkins', ticktick: 'pollTickTick', calendar: 'pollCalendars', mstodo: 'pollMsTodo'};
         while (this.busy[name])
             await new Promise(resolve => setTimeout(resolve, 200));
         await (PROVIDERS[name] ? this.pollProvider(name) : this[polls[name]]());
@@ -534,6 +540,98 @@ export class Model extends EventEmitter {
         });
     }
 
+    // Microsoft To Do. Sign in uses the device code flow: Noti shows a code,
+    // the person types it on Microsoft's page, and Noti polls until it has a
+    // token. Returns {userCode, url} for the settings window to show.
+    async mstodoSignIn() {
+        const {clientId} = this.config.mstodo;
+        if (!clientId) {
+            this.host.openSettings('mstodo');
+            return {error: 'Enter the application (client) ID first.'};
+        }
+        try {
+            const login = parseDeviceCode(JSON.parse(await fetchText(MSTODO_DEVICE_URL, {
+                method: 'POST', body: mstodoDeviceBody(clientId), contentType: 'application/x-www-form-urlencoded',
+            })));
+            clearTimeout(this.mstodoTimer);
+            const until = Date.now() + login.expiresIn * 1000;
+            let interval = login.interval;
+            const poll = async () => {
+                if (Date.now() > until) {
+                    this.host.notify('Microsoft To Do sign in expired', 'Start again from Noti settings.');
+                    return;
+                }
+                let reply;
+                try {
+                    reply = parseTokenReply(JSON.parse(await fetchText(MSTODO_TOKEN_URL, {
+                        method: 'POST', body: mstodoPollBody(clientId, login.deviceCode), contentType: 'application/x-www-form-urlencoded',
+                    }).catch(e => e.body ?? '{}')));
+                } catch (_e) {
+                    reply = {state: 'pending'};
+                }
+                if (reply.state === 'ok') {
+                    this.writeData('mstodo.json', {refresh_token: reply.refreshToken, access_token: reply.accessToken, expires: Date.now() + reply.expiresIn * 1000});
+                    this.host.notify('Microsoft To Do connected', 'Tasks due today and overdue show in the To Do row.');
+                    this.pollMsTodo();
+                    return;
+                }
+                if (reply.state === 'failed') {
+                    this.host.notify('Microsoft To Do sign in failed', reply.message);
+                    return;
+                }
+                if (reply.state === 'slow')
+                    interval += 5;
+                this.mstodoTimer = setTimeout(poll, interval * 1000);
+            };
+            this.mstodoTimer = setTimeout(poll, interval * 1000);
+            this.host.openUri(login.url);
+            this.host.copy?.(login.userCode);
+            return {userCode: login.userCode, url: login.url};
+        } catch (e) {
+            return {error: e.message};
+        }
+    }
+
+    // A working access token, refreshed when it is about to run out.
+    async mstodoToken() {
+        const saved = this.readData('mstodo.json');
+        if (!saved?.refresh_token)
+            return null;
+        if (saved.access_token && saved.expires > Date.now() + 120000)
+            return saved.access_token;
+        let reply;
+        try {
+            reply = parseTokenReply(JSON.parse(await fetchText(MSTODO_TOKEN_URL, {
+                method: 'POST', body: mstodoRefreshBody(this.config.mstodo.clientId, saved.refresh_token), contentType: 'application/x-www-form-urlencoded',
+            })));
+        } catch (e) {
+            throw new Error(/answered 400/.test(e.message) ? 'sign in again' : e.message);
+        }
+        this.writeData('mstodo.json', {refresh_token: reply.refreshToken || saved.refresh_token, access_token: reply.accessToken, expires: Date.now() + reply.expiresIn * 1000});
+        return reply.accessToken;
+    }
+
+    pollMsTodo() {
+        return this.poll('mstodo', async () => {
+            const config = this.config.mstodo;
+            if (config.enabled === false || !config.clientId) {
+                this.localData.mstodo = null;
+                return;
+            }
+            const token = await this.mstodoToken();
+            if (!token) {
+                this.localData.mstodo = null;
+                return;
+            }
+            const headers = {Authorization: `Bearer ${token}`};
+            const lists = JSON.parse(await fetchText(mstodoListsUrl(), {headers})).value ?? [];
+            const withTasks = await Promise.all(lists.map(async list => ({
+                list, tasks: JSON.parse(await fetchText(mstodoTasksUrl(list.id), {headers}).catch(() => '{"value":[]}')).value ?? [],
+            })));
+            this.localData.mstodo = parseTodo(withTasks, Date.now(), endOfToday());
+        });
+    }
+
     ticktickRedirect() {
         return `http://127.0.0.1:${this.port}/ticktick/callback`;
     }
@@ -666,7 +764,7 @@ export class Model extends EventEmitter {
             return this.tasks ? {...this.tasks, working: 0} : null;
         if (PROVIDERS[key])
             return this.providerData[key] ?? null;
-        if (key === 'system' || key === 'reminders')
+        if (key === 'system' || key === 'reminders' || key === 'mstodo')
             return this.localData[key] ?? null;
         if (key === 'apps') {
             const apps = this.badgeApps();
@@ -702,7 +800,7 @@ export class Model extends EventEmitter {
         const n = summary.attention;
         let kind = summary.working > 0 ? 'running' : 'idle';
         if (n > 0)
-            kind = key === 'apps' || ((key === 'tasks' || key === 'reminders') && summary.overdue === 0) ? 'active' : 'urgent';
+            kind = key === 'apps' || ((key === 'tasks' || key === 'reminders' || key === 'mstodo') && summary.overdue === 0) ? 'active' : 'urgent';
         return {available: true, count: n, kind, running: summary.working};
     }
 
@@ -785,11 +883,12 @@ export class Model extends EventEmitter {
             }];
         }
         case 'system':
-        case 'reminders': {
+        case 'reminders':
+        case 'mstodo': {
             const summary = this.summary(key);
             return summary && [{
                 title: null,
-                items: summary.items.map(i => item(i.id, i.title, key === 'reminders' ? (i.status === 'failed' ? 'overdue' : clock(i.due)) : i.note,
+                items: summary.items.map(i => item(i.id, i.title, key === 'system' ? i.note : (i.status === 'failed' ? 'overdue' : clock(i.due)),
                     i.status, () => (i.url ? this.host.openUri(i.url) : null))),
             }];
         }
@@ -1170,6 +1269,14 @@ export class Model extends EventEmitter {
             const n = this.badgeApps().length;
             return [n ? `${n} with badges` : 'none yet', null];
         }
+        case 'mstodo':
+            if (!this.config.mstodo.clientId)
+                return ['set up', () => this.host.openSettings('mstodo')];
+            if (!this.readData('mstodo.json')?.refresh_token)
+                return ['sign in', () => this.host.openSettings('mstodo')];
+            if (error.mstodo)
+                return [error.mstodo, () => this.host.openSettings('mstodo')];
+            return [this.localData.mstodo ? `${this.localData.mstodo.items.length} due` : 'checking…', null];
         case 'system':
             return this.config.system.enabled === false ? ['off', () => this.host.openSettings('system')] : [this.localData.system ? `${this.localData.system.attention} to look at` : 'all fine', null];
         case 'reminders':

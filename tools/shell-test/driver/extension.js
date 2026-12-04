@@ -60,6 +60,7 @@ export default class ShotsDriver extends Extension {
         ext._pulseArmed = false;
         // This computer's own battery and disk must not change what the test sees.
         ext._pollSystem = () => {};
+        ext._pollMsTodo = () => {};
         ext._localData.system = null;
         s.set_string('theme', 'dark');
         s.set_string('layout', 'standard');
@@ -314,7 +315,15 @@ export default class ShotsDriver extends Extension {
         ext._localData.system = null;
         ext._refresh();
         const systemHidden = !ext._rows.system.row.visible;
-        const systemOk = systemShown && systemHidden;
+        ext._config.mstodo.clientId = 'x';
+        const todoStatus = ext._integrationStatus('mstodo')[0];
+        ext._localData.mstodo = {items: [{id: 't', title: 'Pay rent', list: 'Home', due: Date.now() - 1000, status: 'failed', url: 'https://to-do.live.com/tasks/'}], attention: 1, overdue: 1, working: 0};
+        ext._refresh();
+        const todoShown = ext._rows.mstodo.row.visible && ext._listFor('mstodo')[0].items[0].note === 'overdue' && todoStatus === 'sign in';
+        ext._localData.mstodo = null;
+        ext._config.mstodo.clientId = '';
+        ext._refresh();
+        const systemOk = systemShown && systemHidden && todoShown && !ext._rows.mstodo.row.visible;
         // The row appearing is a new item, so it pulsed; start the auto hide check calm.
         ext._pulseArmed = false;
         await sleep(2000);

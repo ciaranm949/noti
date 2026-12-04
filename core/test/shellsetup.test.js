@@ -12,6 +12,12 @@ test('the startup file for each shell', () => {
     assert.equal(shellPlan(undefined, '/h'), null);
 });
 
+test('PowerShell on Windows', () => {
+    assert.equal(shellPlan(undefined, 'C:\\Users\\a', 'win32').file, 'C:\\Users\\a\\Documents\\WindowsPowerShell\\Microsoft.PowerShell_profile.ps1');
+    assert.equal(shellPlan(undefined, 'C:\\Users\\a', 'win32', {pwsh: true}).file, 'C:\\Users\\a\\Documents\\PowerShell\\Microsoft.PowerShell_profile.ps1');
+    assert.match(withBlock('', 'powershell'), /Get-Command noti .*Invoke-Expression/);
+});
+
 test('adding and removing the block leaves the file as it was', () => {
     for (const original of ['', 'export A=1\n', 'export A=1', 'export A=1\n\nalias x=y\n']) {
         const added = withBlock(original, 'zsh');

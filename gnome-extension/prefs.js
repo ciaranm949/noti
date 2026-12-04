@@ -28,6 +28,7 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 // @include core/themes.js
 // @include core/qol.js
 // @include core/localrows.js
+// @include core/mstodo.js
 // @include core/common.js
 // @include core/transfer.js
 
@@ -98,6 +99,7 @@ export default class NotiPreferences extends ExtensionPreferences {
             jenkins: this._jenkinsPage(),
             calendar: this._calendarPage(),
             ticktick: this._ticktickPage(),
+            mstodo: this._mstodoPage(),
             apps: this._appsPage(),
             backup: this._backupPage(),
         };
@@ -184,20 +186,34 @@ export default class NotiPreferences extends ExtensionPreferences {
     }
 
     // A colour that can also be "the theme's own".
+    // A colour that follows the theme until it is changed. Reset goes back.
     _colour(group, title, subtitle, key, fallback) {
         const row = new Adw.ActionRow({title, subtitle});
         const current = this._settings.get_string(key);
-        const button = new Gtk.ColorDialogButton({dialog: new Gtk.ColorDialog({with_alpha: false}), valign: Gtk.Align.CENTER,
-            sensitive: Boolean(current)});
+        const button = new Gtk.ColorDialogButton({dialog: new Gtk.ColorDialog({with_alpha: false}), valign: Gtk.Align.CENTER});
         button.set_rgba(rgbaOf(current || fallback));
-        button.connect('notify::rgba', () => this._settings.set_string(key, hexOf(button.get_rgba())));
-        const useTheme = new Gtk.Switch({active: !current, valign: Gtk.Align.CENTER, tooltip_text: 'Use the theme\'s own'});
-        useTheme.connect('notify::active', () => {
-            button.set_sensitive(!useTheme.get_active());
-            this._settings.set_string(key, useTheme.get_active() ? '' : hexOf(button.get_rgba()));
+        const note = new Gtk.Label({label: 'Theme\'s own', css_classes: ['dim-label'], visible: !current});
+        const reset = new Gtk.Button({label: 'Reset', valign: Gtk.Align.CENTER, css_classes: ['flat'], visible: Boolean(current),
+            tooltip_text: 'Go back to the theme\'s own'});
+        let loading = true;
+        button.connect('notify::rgba', () => {
+            if (loading)
+                return;
+            this._settings.set_string(key, hexOf(button.get_rgba()));
+            note.set_visible(false);
+            reset.set_visible(true);
         });
-        row.add_suffix(new Gtk.Label({label: 'Theme\'s own', css_classes: ['dim-label']}));
-        row.add_suffix(useTheme);
+        reset.connect('clicked', () => {
+            this._settings.set_string(key, '');
+            note.set_visible(true);
+            reset.set_visible(false);
+            loading = true;
+            button.set_rgba(rgbaOf(fallback));
+            loading = false;
+        });
+        loading = false;
+        row.add_suffix(note);
+        row.add_suffix(reset);
         row.add_suffix(button);
         group.add(row);
     }
@@ -219,15 +235,28 @@ export default class NotiPreferences extends ExtensionPreferences {
         const opacity = new Adw.ActionRow({title: 'Background opacity', subtitle: 'How see through the widget is.'});
         const current = this._settings.get_double('opacity');
         const scale = new Gtk.Scale({orientation: Gtk.Orientation.HORIZONTAL, adjustment: new Gtk.Adjustment({lower: 20, upper: 100, step_increment: 1, value: current >= 0 ? current * 100 : 95}),
-            draw_value: true, digits: 0, width_request: 180, valign: Gtk.Align.CENTER, sensitive: current >= 0});
-        scale.connect('value-changed', () => this._settings.set_double('opacity', scale.get_value() / 100));
-        const useTheme = new Gtk.Switch({active: current < 0, valign: Gtk.Align.CENTER});
-        useTheme.connect('notify::active', () => {
-            scale.set_sensitive(!useTheme.get_active());
-            this._settings.set_double('opacity', useTheme.get_active() ? -1 : scale.get_value() / 100);
+            draw_value: true, digits: 0, width_request: 180, valign: Gtk.Align.CENTER});
+        const note = new Gtk.Label({label: 'Theme\'s own', css_classes: ['dim-label'], visible: current < 0});
+        const reset = new Gtk.Button({label: 'Reset', valign: Gtk.Align.CENTER, css_classes: ['flat'], visible: current >= 0,
+            tooltip_text: 'Go back to the theme\'s own'});
+        let loading = false;
+        scale.connect('value-changed', () => {
+            if (loading)
+                return;
+            this._settings.set_double('opacity', scale.get_value() / 100);
+            note.set_visible(false);
+            reset.set_visible(true);
         });
-        opacity.add_suffix(new Gtk.Label({label: 'Theme\'s own', css_classes: ['dim-label']}));
-        opacity.add_suffix(useTheme);
+        reset.connect('clicked', () => {
+            this._settings.set_double('opacity', -1);
+            note.set_visible(true);
+            reset.set_visible(false);
+            loading = true;
+            scale.set_value(95);
+            loading = false;
+        });
+        opacity.add_suffix(note);
+        opacity.add_suffix(reset);
         opacity.add_suffix(scale);
         look.add(opacity);
 
@@ -745,6 +774,20 @@ export default class NotiPreferences extends ExtensionPreferences {
         this._configSwitch(group, 'calendar', 'outlook', 'Outlook on the web', 'Use the meetings the Chrome extension reads from Outlook.');
         page.add(group);
         this._lines(page, 'calendar', 'ics', 'Calendar links', 'Treat these like passwords: anyone with a link can read your calendar.');
+        return page;
+    }
+
+    _mstodoPage() {
+        const page = this._page('mstodo', 'Microsoft To Do', 'checkbox-checked-symbolic');
+        this._guide(page, 'Set up once', [
+            `<a href="${MSTODO_REGISTER_URL}">Register an app</a> and name it Noti. For account types choose any organisational directory and personal Microsoft accounts. Leave the redirect address empty and click <b>Register</b>.`,
+            'Open <b>Authentication</b>, scroll to <b>Advanced settings</b>, set <b>Allow public client flows</b> to Yes and save.',
+            'Open <b>API permissions</b>, click <b>Add a permission</b>, choose <b>Microsoft Graph</b>, <b>Delegated</b>, and tick <b>Tasks.Read</b>.',
+            'Copy the <b>Application (client) ID</b> from the Overview page into the field below. Then choose <b>Integrations</b>, <b>Microsoft To Do</b> in the Noti tray menu. Noti shows a short code, opens Microsoft\'s page and copies the code. Paste it there and approve.',
+        ]);
+        const group = new Adw.PreferencesGroup({title: 'App'});
+        this._entry(group, 'mstodo', 'clientId', 'Application (client) ID');
+        page.add(group);
         return page;
     }
 

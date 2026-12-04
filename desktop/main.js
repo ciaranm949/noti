@@ -959,7 +959,7 @@ class NotiApp {
                 !codex.installed ? 'unavailable' : (codex.connected ? 'done' : 'todo'), 'Codex is not installed.'),
             item('shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs, then turn done or failed.',
                 !plan ? 'unavailable' : (shellInstalled(plan) ? 'done' : 'todo'), 'Your shell is not zsh, bash, fish or PowerShell.'),
-            item('command', 'The noti command', 'Lets terminals and scripts report to Noti.', this.cliInstalled() || shellInstalled(plan) ? 'done' : 'todo'),
+            item('command', 'The noti command', 'Lets terminals and scripts report to Noti.', this.cliInstalled() || (!isWindows && shellInstalled(plan)) ? 'done' : 'todo'),
             item('github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
                 this.model.config.github.token ? 'done' : (which('gh') ? 'todo' : 'unavailable'),
                 'Install the GitHub CLI and run gh auth login, or add a token on the GitHub page.'),

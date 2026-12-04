@@ -19,9 +19,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libglib2.0-bin zip shellcheck
       - name: Check tag matches version
         run: |
-          version="$(python3 -c 'import json; print(json.load(open("extension/metadata.json"))["version-name"])')"
+          version="$(python3 -c 'import json; print(json.load(open("gnome-extension/metadata.json"))["version-name"])')"
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match version $version in extension/metadata.json" >&2
+            echo "Tag $GITHUB_REF_NAME does not match version $version in gnome-extension/metadata.json" >&2
             exit 1
           fi
       - name: Lint

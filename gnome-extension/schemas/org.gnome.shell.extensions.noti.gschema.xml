@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
-  <schema id="org.gnome.shell.extensions.ash-notify-widget"
-          path="/org/gnome/shell/extensions/ash-notify-widget/">
+  <schema id="org.gnome.shell.extensions.noti"
+          path="/org/gnome/shell/extensions/noti/">
     <key name="ghost" type="b">
       <default>false</default>
       <summary>Click through mode</summary>
@@ -10,6 +10,10 @@
     <key name="hidden" type="b">
       <default>false</default>
       <summary>Hide the widget</summary>
+    </key>
+    <key name="show-for-calls" type="b">
+      <default>true</default>
+      <summary>Show the widget while a Teams call rings, even when hidden</summary>
     </key>
     <key name="corner" type="i">
       <default>3</default>

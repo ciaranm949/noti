@@ -16,4 +16,4 @@ clean:
 	rm -rf dist
 
 shell-test:
-	./tools/screenshots/run.sh
+	./tools/shell-test/run.sh

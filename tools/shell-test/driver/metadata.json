@@ -1,0 +1,7 @@
+{
+  "uuid": "noti-test@dev",
+  "name": "Noti shell test driver",
+  "description": "Development only. Drives Noti in a headless shell to test clicks and render screenshots.",
+  "shell-version": ["46"],
+  "version": 1
+}

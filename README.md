@@ -1,24 +1,25 @@
-# Ash Notify Widget
+# Noti
 
-A small floating widget for GNOME on Linux that shows, at a glance:
+Noti is a small floating widget for GNOME on Linux that keeps you up to date at a glance:
 
-- **Teams**: unread chats and activity
+- **Teams**: unread chats and activity, and incoming calls
 - **Outlook**: unread mail in the inbox
-- **Agents**: [herdr](https://herdr.dev) coding agents that are running, waiting for input or done
+- **Agents**: [herdr](https://herdr.dev) coding agents that are running, waiting for input or done, on this computer and on your saved remote machines
 
-It sits in a corner of the screen above your windows. It can be dragged anywhere, switched to click through mode so it never gets in the way, or hidden. Everything else lives in a tray icon in the top bar.
+It sits in a corner of the screen above your windows. Drag it anywhere, switch it to click through mode so it never gets in the way, or hide it. Everything else lives in a tray icon in the top bar.
 
 <p>
-  <img src="docs/screenshots/widget-big.png" alt="Widget showing Teams, Outlook and Agents rows with unread counts">
-  <img src="docs/screenshots/widget-agents.png" alt="Agents row expanded to list each herdr workspace and its status">
+  <img src="docs/screenshots/widget-big.png" alt="Noti showing Teams, Outlook and Agents rows with unread counts">
+  <img src="docs/screenshots/widget-call.png" alt="Noti showing an incoming Teams call from Jordan Lee">
 </p>
 
 ## Screenshots
 
 | | |
 |---|---|
-| **Agent list.** Click the Agents row to see each herdr workspace and its status. The blue chip counts running agents, the red badge counts agents waiting for you or done. | <img src="docs/screenshots/widget-agents.png" alt="Agent list"> |
-| **Small mode.** A compact strip, with the same agent list. | <img src="docs/screenshots/widget-small-agents.png" alt="Small mode with agent list"> |
+| **Incoming call.** The Teams row shows the caller and the widget border pulses green while a call rings. Click the row to jump to the call. | <img src="docs/screenshots/widget-call.png" alt="Incoming call"> |
+| **Agent list.** Click the Agents row to see each herdr workspace and its status, grouped by machine. The blue chip counts running agents, the red badge counts agents waiting for you or done. | <img src="docs/screenshots/widget-agents.png" alt="Agent list"> |
+| **Small mode.** A compact strip, with the same agent list and call alert. | <img src="docs/screenshots/widget-small-agents.png" alt="Small mode with agent list"> |
 | **No tab open.** Outlook is struck through because no Outlook tab is open in Chrome. | <img src="docs/screenshots/widget-tab-closed.png" alt="Outlook row struck through"> |
 | **Click through mode.** A blue border shows that clicks pass through to the window underneath. | <img src="docs/screenshots/widget-click-through.png" alt="Widget with blue click through border"> |
 | **Tray menu.** All options live here, so the widget stays uncluttered. | <img src="docs/screenshots/tray-menu.png" alt="Tray menu"> |
@@ -29,63 +30,66 @@ It sits in a corner of the screen above your windows. It can be dragged anywhere
 
 ## Features
 
-- Event driven: herdr agent changes arrive over herdr's event socket, and Teams and Outlook counts are pushed by a companion Chrome extension as the pages change.
+- Incoming Teams calls: the caller's name, a phone icon and a pulsing green border while the call rings, even when the widget is hidden. Click the row to switch to the ringing Teams tab.
+- Event driven: herdr agent changes arrive over herdr's event socket, and Teams and Outlook changes are pushed by the companion Chrome extension, Noti for Chrome, as the pages change.
 - Strikes through Teams or Outlook when no tab for it is open.
-- Agent list: click the Agents row to see every agent with its herdr workspace name and status (running, waiting, done, idle), grouped by machine when you have saved herdr remote machines. Click one to focus it in herdr.
-- Click through mode: clicks pass to the window underneath, and the widget fades out while the pointer is over it. A coloured border marks the mode.
+- Agent list with each agent's herdr workspace and status, grouped by machine when you have saved herdr remote machines. Click one to focus it in herdr.
+- Click through mode: clicks pass to the window underneath, and the widget fades out while the pointer is over it.
 - Big or Small layout, 16 colour themes, and badge text that always contrasts with its badge.
 - Drag to move. Dropping near a corner snaps it there.
-- A pulse when a count goes up.
-- Tray menu: show or hide, click through, size, theme, which rows to show, move to a corner, and setup for herdr and the Chrome extension.
+- Installs its Chrome extension for you, and keeps it updated.
 - Updates itself from GitHub releases, and new versions start running without logging out.
 
 ## Requirements
 
 - GNOME Shell 46 (Ubuntu 24.04), Wayland or X11
-- Google Chrome or Chromium, for the Teams and Outlook counts
+- Google Chrome or Chromium, for Teams and Outlook
 - [herdr](https://herdr.dev), for the Agents row (the installer offers to install it)
+- `python3` and `openssl`, which Ubuntu includes
 
 ## Install
 
 ```sh
-git clone https://github.com/ciaranm949/ash-notify-widget.git
-cd ash-notify-widget
+git clone https://github.com/ciaranm949/noti.git
+cd noti
 ./install.sh
 ```
 
-The installer builds the extension, installs and enables it, and offers to install herdr if it is missing. On Wayland, log out and back in once to start it. After that, running `./install.sh` again reloads the widget in place.
-
-Options:
+The installer builds Noti, installs and enables it, offers to install herdr if it is missing, and offers to install Noti for Chrome. On Wayland, log out and back in once to start it. After that, running `./install.sh` again reloads Noti in place.
 
 | Command | What it does |
 |---|---|
-| `./install.sh` | Install or update, asking before installing herdr |
-| `./install.sh --yes` | Install without questions, installing herdr if missing |
-| `./install.sh --uninstall` | Remove the GNOME Shell extension |
+| `./install.sh` | Install or update, asking before installing herdr or the Chrome extension |
+| `./install.sh --yes` | Install without questions |
+| `./install.sh --uninstall` | Remove Noti, its Chrome extension and its data |
 
-You can also install a release build: download `ash-notify-widget@ash.shell-extension.zip` from the [releases page](https://github.com/ciaranm949/ash-notify-widget/releases) and run `gnome-extensions install --force` on it.
+You can also install a release build: download `noti@ciaranm949.github.io.shell-extension.zip` from the [releases page](https://github.com/ciaranm949/noti/releases) and run `gnome-extensions install --force` on it.
 
-### Chrome extension
+### Noti for Chrome
 
-Teams and Outlook run in the browser, so the widget needs a small Chrome extension, Ash Notify Bridge, to read their unread counts. Chrome only accepts unlisted extensions loaded by hand:
+Teams and Outlook run in the browser, so Noti uses a small Chrome extension, Noti for Chrome, to read unread counts and incoming calls from their pages.
 
-1. Click the tray icon and choose **Set up Chrome extension…**. This opens `chrome://extensions` and copies the extension folder path.
-2. Turn on **Developer mode** (top right).
-3. Click **Load unpacked**, press Ctrl+L, paste the path and confirm.
+Choose **Install Chrome extension…** in the tray menu, or say yes when `install.sh` offers it. You are asked for your password once, and Chrome installs the extension within a minute. Restart Chrome if it does not appear.
 
-The tray menu shows whether the extension is connected. Without it, the widget falls back to browser window titles and desktop notifications, which only see the active tab.
+How it works: Chrome only installs extensions from outside its store when a Chrome policy lists them. Noti signs a package of the extension with a key created on your computer, serves it from Noti itself on `127.0.0.1`, and adds a policy file under `/etc/opt/chrome/policies/managed/` that points Chrome at it, which is why it needs your password. Because of that policy, Chrome's menu says the browser is managed by your organisation. Removing Noti with `./install.sh --uninstall` removes the policy too.
+
+The tray menu shows whether the extension is connected. Without it, Noti falls back to browser window titles and desktop notifications, which only see the active tab.
+
+### Moving from Ash Notify Widget
+
+Noti was called Ash Notify Widget before version 2.0.0. Running `./install.sh` replaces it and keeps your settings, then asks you to log out once, because the extension's ID changed. If you loaded the old Ash Notify Bridge extension by hand, remove it at `chrome://extensions` and install Noti for Chrome from the tray menu instead.
 
 ## Updates
 
-The widget checks the latest GitHub release every 6 hours, and the tray menu shows the installed version with **Check for updates**. When a newer release exists you get a notification, and the menu offers **Install update**, which downloads the release, installs it and reloads the widget. No logout is needed.
+Noti checks the latest GitHub release every 6 hours, and the tray menu shows the installed version with **Check for updates**. When a newer release exists you get a notification, and the menu offers **Install update**, which downloads the release, installs it and reloads Noti. No logout is needed.
 
 Because the repository is private, update checks go through the GitHub CLI using your login. Run `gh auth login` once if the menu says update checks need the GitHub CLI.
 
-The Chrome extension updates too: it ships inside the widget, and reloads itself when it sees the widget's version has changed. This works when Chrome loaded it from the folder that **Set up Chrome extension…** gives you. If it was loaded from somewhere else, the tray menu says it is outdated.
+Noti for Chrome updates with Noti: when it sees Noti's version change, it asks Chrome to fetch the new package from Noti straight away.
 
 ### Why the first install needs a logout
 
-GNOME Shell on Wayland loads each extension's `extension.js` once per login and keeps it cached. So `extension.js` here is a small loader that rarely changes, and the widget itself lives in `widget.js`. The loader imports a copy of `widget.js` named after its content hash. A new version gets a new name, so reloading the extension runs the new code. A logout is only needed for the first install, or for the rare release that changes the loader itself.
+GNOME Shell on Wayland loads each extension's `extension.js` once per login and keeps it cached. So `extension.js` here is a small loader that rarely changes, and Noti itself lives in `widget.js`. The loader imports a copy of `widget.js` named after its content hash. A new version gets a new name, so reloading the extension runs the new code. A logout is only needed for the first install, or for the rare release that changes the loader itself.
 
 ## Usage
 
@@ -94,49 +98,51 @@ GNOME Shell on Wayland loads each extension's `extension.js` once per login and 
 | Show or hide the widget | `Super+Shift+H`, or the tray menu |
 | Toggle click through | `Super+Shift+N`, right click the widget, or the tray menu |
 | Open Teams or Outlook | Click its row |
+| Answer a call | Click the Teams row while it rings to switch to the call in Chrome |
 | Show agents | Click the Agents row, then click an agent to focus it |
 | Move | Drag the widget; drop near a corner to snap |
 
-In click through mode the widget ignores the mouse, so use the shortcut or the tray menu to leave it.
+In click through mode the widget ignores the mouse, so use the shortcut or the tray menu to leave it. **Show for incoming calls** in the tray menu controls whether a hidden widget appears while a call rings.
 
 ## How it works
 
 | Row | Source |
 |---|---|
-| Teams, Outlook | Ash Notify Bridge reads the unread badges in the Teams app bar and the Outlook inbox, and reports which tabs are open. It posts to the widget on `127.0.0.1:47821`. Nothing leaves your machine. |
+| Teams, Outlook | Noti for Chrome reads the unread badges in the Teams app bar and the Outlook inbox, watches Teams for the incoming call popup, and reports which tabs are open. It posts to Noti on `127.0.0.1:47821`. Nothing leaves your computer. Without the extension, Teams desktop notifications that mention a call are used instead. |
 | Agents | `herdr agent list` and `herdr workspace list`, refreshed when herdr reports an event. Machines saved with `herdr machine add` are checked every 10 seconds through `herdr --machine`, and one that does not answer within 8 seconds shows as offline. Disabled machines are skipped. Waiting and done agents count as needing attention. |
 
-Microsoft changes the Teams and Outlook pages often. If a count looks wrong, open DevTools on that tab and look for `[ash-notify]` lines in the console, which say how the count was read.
+Microsoft changes the Teams and Outlook pages often. If a count or a call looks wrong, open DevTools on that tab and look for `[noti]` lines in the console, which say how each reading was made.
 
 ## Configuration
 
-Everything is in the tray menu. The settings live under `/org/gnome/shell/extensions/ash-notify-widget/` and can also be changed with `dconf-editor`, including the keyboard shortcuts and the edge margin.
+Everything is in the tray menu. The settings live under `/org/gnome/shell/extensions/noti/` and can also be changed with `dconf-editor`, including the keyboard shortcuts and the edge margin.
 
 ## Troubleshooting
 
-- **Nothing appears after installing:** on Wayland, log out and back in once. Check `gnome-extensions info ash-notify-widget@ash` reports `ACTIVE`.
+- **Nothing appears after installing:** on Wayland, log out and back in once. Check `gnome-extensions info noti@ciaranm949.github.io` reports `ACTIVE`.
+- **Chrome extension does not install:** make sure Noti is running, then restart Chrome. `chrome://policy` should list `ExtensionInstallForcelist`, and `chrome://extensions` should show Noti for Chrome.
 - **Update check failed:** run `gh auth status`, and `gh auth login` if needed.
-- **Errors:** `journalctl --user -b -o cat | grep ash-notify`
+- **Errors:** `journalctl --user -b -o cat | grep noti:`
 - **Agents row is empty:** make sure herdr is running (`herdr status`).
-- **Chrome extension not connected:** reload it at `chrome://extensions` and refresh the Teams and Outlook tabs.
 
 ## Development
 
 ```
-extension/          GNOME Shell extension: extension.js (stable loader), widget.js (the widget),
-                    styles, icons and settings schema
-chrome-extension/   Ash Notify Bridge Chrome extension
+gnome-extension/    GNOME Shell extension: extension.js (stable loader), widget.js (Noti itself),
+                    styles, icons, settings schema, Chrome packer and policy helper
+chrome-extension/   Noti for Chrome
 scripts/build.sh    builds dist/*.zip
 scripts/lint.sh     syntax, JSON, schema and shell checks
-tools/screenshots/  headless GNOME Shell test that clicks the widget and renders the README screenshots
+tools/shell-test/   headless GNOME Shell test that clicks the widget, rings a call, reloads it,
+                    and renders the README screenshots
 install.sh          user installer
 ```
 
 ```sh
-make lint     # static checks
-make build    # dist/ash-notify-widget@ash.shell-extension.zip and dist/ash-notify-bridge-chrome.zip
-make install  # build and install for the current user
-make shell-test  # headless GNOME Shell: test a real click and a live reload, refresh docs/screenshots
+make lint        # static checks
+make build       # dist/noti@ciaranm949.github.io.shell-extension.zip and dist/noti-chrome-extension.zip
+make install     # build and install for the current user
+make shell-test  # headless GNOME Shell tests, and refresh docs/screenshots
 ```
 
 `make shell-test` uses a throwaway home folder, settings store and session bus with sample data, so it never touches your desktop or shows your real workspaces. CI runs it on every push.
@@ -145,7 +151,7 @@ make shell-test  # headless GNOME Shell: test a real click and a live reload, re
 
 ## Releasing
 
-1. Bump `version-name` in `extension/metadata.json`, `version` in `chrome-extension/manifest.json` (they must match) and the integer `version` in `extension/metadata.json`.
-2. Commit, then tag and push, for example `git tag v1.0.1 && git push origin v1.0.1`.
+1. Bump `version-name` in `gnome-extension/metadata.json`, `version` in `chrome-extension/manifest.json` (they must match) and the integer `version` in `gnome-extension/metadata.json`.
+2. Commit, then tag and push, for example `git tag v2.0.1 && git push origin v2.0.1`.
 
 The Release workflow checks the tag matches the version, runs the checks, builds both zips and publishes a GitHub release with them.

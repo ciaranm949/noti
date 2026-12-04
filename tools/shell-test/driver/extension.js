@@ -1,5 +1,5 @@
 // Development only: loaded into a throwaway headless GNOME Shell by
-// tools/screenshots/run.sh. It reaches into the widget's internals to set up
+// tools/shell-test/run.sh. It reaches into the widget's internals to set up
 // sample states, which is acceptable here because it never ships.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -9,8 +9,8 @@ import Shell from 'gi://Shell';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-const TARGET = 'ash-notify-widget@ash';
-const OUT = GLib.getenv('ASH_SHOTS_DIR');
+const TARGET = 'noti@ciaranm949.github.io';
+const OUT = GLib.getenv('NOTI_TEST_DIR');
 const THEMES = [
     'dark', 'light', 'glass', 'midnight', 'nord', 'dracula', 'solarized-dark', 'solarized-light',
     'gruvbox-dark', 'gruvbox-light', 'catppuccin-mocha', 'catppuccin-latte', 'tokyo-night',
@@ -141,12 +141,54 @@ export default class ShotsDriver extends Extension {
         }
         s.set_string('theme', 'dark');
 
+        // Incoming call, as the Chrome extension reports it.
+        const ring = caller => {
+            ext._web.teams.call = caller === null ? null : {caller};
+            ext._webSeen = GLib.get_monotonic_time();
+            ext._refresh();
+        };
+        const freezeRing = () => {
+            ext._stopRinging();
+            ext._ringPhase = true;
+            ext._paint();
+        };
+        ring('Jordan Lee');
+        freezeRing();
+        await shot('widget-call');
+        s.set_string('size', 'small');
+        await sleep(100);
+        freezeRing();
+        await shot('widget-call-small');
+        s.set_string('size', 'big');
+        ring(null);
+
+        // A hidden widget appears for the call and hides again afterwards.
+        s.set_boolean('hidden', true);
+        await sleep(200);
+        const hiddenBefore = !ext._actor.visible;
+        ring('Jordan Lee');
+        await sleep(200);
+        const shownForCall = ext._actor.visible && ext._rows.teams.name.text === 'Jordan Lee';
+        ring(null);
+        await sleep(200);
+        const hiddenAfter = !ext._actor.visible && ext._rows.teams.name.text === 'Teams';
+        s.set_boolean('hidden', false);
+        report(`call test: ${hiddenBefore && shownForCall && hiddenAfter ? 'PASS' : 'FAIL'} ` +
+            `(hidden before=${hiddenBefore}, shown for call=${shownForCall}, hidden after=${hiddenAfter})`);
+        await sleep(300);
+
         // Show a connected Chrome extension and a pending update in the menu.
         ext._chromeVersion = ext._metadata['version-name'];
+        ext._chromePolicyOk = true;
         ext._setUpdate('available', {latest: '9.9.9'});
         ext._indicator.menu.open(false);
         await shot('tray-menu', ext._indicator.menu.actor, 12);
         ext._indicator.menu.close(false);
+
+        // The widget packs a signed copy of the Chrome extension at start.
+        for (let i = 0; i < 50 && !/^[a-p]{32}$/.test(ext._chromeId ?? ''); i++)
+            await sleep(100);
+        report(`chrome pack test: ${/^[a-p]{32}$/.test(ext._chromeId ?? '') ? 'PASS' : 'FAIL'} (id=${ext._chromeId})`);
 
         await this._reloadTest();
     }
@@ -157,7 +199,7 @@ export default class ShotsDriver extends Extension {
         const before = Main.extensionManager.lookup(TARGET).stateObj.widgetPath;
         const file = Main.extensionManager.lookup(TARGET).dir.get_child('widget.js');
         const [, bytes] = file.load_contents(null);
-        const text = `${new TextDecoder().decode(bytes)}\nglobalThis.ashNotifyReloadMarker = true;\n`;
+        const text = `${new TextDecoder().decode(bytes)}\nglobalThis.notiReloadMarker = true;\n`;
         file.replace_contents(new TextEncoder().encode(text), null, false, Gio.FileCreateFlags.NONE, null);
 
         Main.extensionManager.reloadExtension(Main.extensionManager.lookup(TARGET));
@@ -167,7 +209,7 @@ export default class ShotsDriver extends Extension {
             loader = Main.extensionManager.lookup(TARGET)?.stateObj;
         }
         const widget = loader?._impl;
-        const reloaded = loader?.widgetPath !== before && globalThis.ashNotifyReloadMarker === true;
+        const reloaded = loader?.widgetPath !== before && globalThis.notiReloadMarker === true;
         report(`reload test: ${reloaded && widget?._actor ? 'PASS' : 'FAIL'} (new module=${reloaded}, widget running=${Boolean(widget?._actor)})`);
     }
 }

@@ -9,7 +9,7 @@ import GLib from 'gi://GLib';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 function cacheDir() {
-    return GLib.build_filenamev([GLib.get_user_cache_dir(), 'ash-notify-widget']);
+    return GLib.build_filenamev([GLib.get_user_cache_dir(), 'noti']);
 }
 
 // Copies widget.js into the cache under its hash and removes older copies.
@@ -40,11 +40,11 @@ function markRunning() {
     GLib.file_set_contents(marker, `${new Gio.Credentials().get_unix_pid()}\n`);
 }
 
-export default class AshNotifyLoader extends Extension {
+export default class NotiLoader extends Extension {
     enable() {
         this._enabled = true;
         markRunning();
-        this._load().catch(e => console.error(`ash-notify: cannot load widget: ${e.message}\n${e.stack}`));
+        this._load().catch(e => console.error(`noti: cannot load widget: ${e.message}\n${e.stack}`));
     }
 
     disable() {

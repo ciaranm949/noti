@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
-# Installs Ash Notify Widget for the current user.
+# Installs Noti for the current user.
 #
 #   ./install.sh              install or update
 #   ./install.sh --yes        install without questions (also installs herdr if missing)
-#   ./install.sh --uninstall  remove the GNOME Shell extension
+#   ./install.sh --uninstall  remove Noti, its Chrome policy and its data
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")" && pwd)"
-uuid="ash-notify-widget@ash"
+uuid="noti@ciaranm949.github.io"
 target="$HOME/.local/share/gnome-shell/extensions/$uuid"
 herdr_install='curl -fsSL https://herdr.dev/install.sh | sh'
+# Versions before 2.0.0 were called Ash Notify Widget.
+old_uuid="ash-notify-widget@ash"
+old_target="$HOME/.local/share/gnome-shell/extensions/$old_uuid"
+data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/noti"
+chrome_out="$data_dir/chrome"
+chrome_policy="/etc/opt/chrome/policies/managed/noti.json"
 
 assume_yes=false
 uninstall=false
@@ -93,15 +99,25 @@ reload_widget() {
     return 1
 }
 
+# Prints the extension ID, building the signed Chrome package if needed.
+chrome_id() {
+    python3 -I "$root/gnome-extension/chrome-pack.py" "$root/chrome-extension" "$chrome_out"
+}
+
 if $uninstall; then
     say "Removing $uuid"
     gnome-extensions disable "$uuid" 2>/dev/null || true
     if [ -L "$target" ]; then
         rm "$target"
     else
-        gnome-extensions uninstall "$uuid" 2>/dev/null || rm -rf "$target"
+        gnome-extensions uninstall "$uuid" 2>/dev/null || rm -rf "${target:?}"
     fi
-    say "Removed. Remove the Ash Notify Bridge Chrome extension from chrome://extensions if you added it."
+    if [ -f "$chrome_policy" ]; then
+        say "Removing the Chrome policy, which uninstalls Noti for Chrome (needs sudo)"
+        sudo sh "$root/gnome-extension/chrome-policy.sh" remove
+    fi
+    rm -rf "${data_dir:?}" "${XDG_CACHE_HOME:-$HOME/.cache}/noti"
+    say "Removed."
     exit 0
 fi
 
@@ -121,10 +137,27 @@ say "Building"
 # The loader in 1.1.0 and later can pick up new code without logging out, but
 # only when the running shell started with it.
 can_reload=false
-marker="${XDG_CACHE_HOME:-$HOME/.cache}/ash-notify-widget/loader-pid"
+marker="${XDG_CACHE_HOME:-$HOME/.cache}/noti/loader-pid"
 shell_pid="$(pgrep -u "$(id -u)" -x gnome-shell | head -n1 || true)"
 if [ -n "$shell_pid" ] && [ -f "$marker" ] && [ "$(cat "$marker")" = "$shell_pid" ]; then
     can_reload=true
+fi
+
+# Moves an Ash Notify Widget install over to Noti, keeping its settings.
+if [ -e "$old_target" ]; then
+    say "Replacing Ash Notify Widget with Noti"
+    if command -v dconf > /dev/null && [ -z "$(dconf dump /org/gnome/shell/extensions/noti/)" ]; then
+        dconf dump /org/gnome/shell/extensions/ash-notify-widget/ | dconf load /org/gnome/shell/extensions/noti/
+    fi
+    gnome-extensions disable "$old_uuid" 2>/dev/null || true
+    if [ -L "$old_target" ]; then
+        rm "$old_target"
+    else
+        gnome-extensions uninstall "$old_uuid" 2>/dev/null || rm -rf "${old_target:?}"
+    fi
+    rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/ash-notify-widget"
+    # GNOME only discovers an extension with a new ID at login.
+    can_reload=false
 fi
 
 # A development symlink would make gnome-extensions write into the source tree.
@@ -156,15 +189,19 @@ else
     say "herdr found at $(find_herdr)"
 fi
 
-chrome_dir="$target/chrome-extension"
-say "Chrome extension for Teams and Outlook counts"
-cat <<MSG
-    Chrome only loads this kind of extension by hand:
-      1. Open chrome://extensions and turn on Developer mode.
-      2. Click "Load unpacked" and choose:
-         $chrome_dir
-    The widget tray menu has "Set up Chrome extension…", which does the same.
-MSG
+if command -v google-chrome > /dev/null || command -v chromium > /dev/null || command -v chromium-browser > /dev/null; then
+    id="$(chrome_id)"
+    if [ -f "$chrome_policy" ] && grep -q "$id" "$chrome_policy"; then
+        say "Noti for Chrome is installed through Noti's Chrome policy"
+    elif ask "Install Noti for Chrome, for Teams and Outlook? It adds a Chrome policy, so it needs sudo."; then
+        sudo sh "$root/gnome-extension/chrome-policy.sh" install "$id"
+        say "Chrome installs Noti for Chrome from Noti within a minute of Noti running. Restart Chrome if it does not appear."
+    else
+        say "Skipped. Install it later from the tray menu: Install Chrome extension…"
+    fi
+else
+    warn "Chrome or Chromium not found, so the Teams and Outlook rows will use window titles only."
+fi
 
 if $can_reload; then
     say "Done. The new version is running."

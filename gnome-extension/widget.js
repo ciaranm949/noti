@@ -91,10 +91,17 @@ function paletteFor(id) {
         ok: t.ok,
         ghost: t.ghost,
         ghostText: contrastOn(t.ghost),
+        okText: contrastOn(t.ok),
     };
 }
 
 const UPDATE_CHECK_SECONDS = 6 * 3600;
+// Desktop notifications for Teams calls, used when the Chrome extension is
+// not connected. A notification that is never dismissed stops ringing here.
+const CALL_TEXT = /\b(incoming (video |audio )?call|is calling|calling you|call from)\b/i;
+const NOTIFIED_CALL_SECONDS = 60;
+const RING_PULSE_MS = 650;
+const CALL_QUIET_SECONDS = 5;
 
 // True when version a is newer than b, comparing dotted numbers.
 function newerThan(a, b) {
@@ -188,7 +195,7 @@ function firstProgram(names) {
 }
 
 const HERDR_INSTALL = 'curl -fsSL https://herdr.dev/install.sh | sh';
-const CHROME_BINARIES = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];
+const CHROME_POLICY = '/etc/opt/chrome/policies/managed/noti.json';
 // Each entry is a terminal and the arguments that make it run a command.
 const TERMINALS = [
     ['ptyxis', '--'],
@@ -210,7 +217,7 @@ function loadSettings(dir, schemaId) {
     return new Gio.Settings({settings_schema: source.lookup(schemaId, false)});
 }
 
-export default class AshNotifyWidget {
+export default class NotiWidget {
     constructor(extension) {
         this.dir = extension.dir;
         this.uuid = extension.uuid;
@@ -246,6 +253,10 @@ export default class AshNotifyWidget {
         this._busy = {herdr: false, remotes: false};
         this._update = {state: 'idle', latest: null, error: null};
         this._chromeVersion = null;
+        this._notifiedCall = null;
+        this._ringing = null;
+        this._ringPhase = false;
+        this._focusCallRequested = false;
         this._laters = {};
         this._agentPanes = [];
         this._subscribedSignature = null;
@@ -254,10 +265,12 @@ export default class AshNotifyWidget {
         this._buildIndicator();
         this._watchNotifications();
         this._startServer();
+        this._packChrome().catch(e => console.error(`noti: cannot pack the Chrome extension: ${e.message}`));
 
         this._settings.connectObject(
             'changed::ghost', () => this._applyMode(),
             'changed::hidden', () => this._applyMode(),
+            'changed::show-for-calls', () => this._applyMode(),
             'changed::corner', () => this._reposition(),
             'changed::margin', () => this._reposition(),
             'changed::x', () => this._reposition(),
@@ -304,6 +317,7 @@ export default class AshNotifyWidget {
         if (this._armTimer)
             GLib.source_remove(this._armTimer);
         this._armTimer = 0;
+        this._stopRinging();
         this._stopHoverWatch();
         for (const id of Object.values(this._laters)) {
             if (id)
@@ -361,10 +375,14 @@ export default class AshNotifyWidget {
         });
     }
 
+    _iconFile(name) {
+        return Gio.FileIcon.new(this.dir.get_child('icons').get_child(`${name}-symbolic.svg`));
+    }
+
     _icon(name, extraClass = '', size = 16) {
         return new St.Icon({
-            style_class: `ash-icon ${extraClass}`.trim(),
-            gicon: Gio.FileIcon.new(this.dir.get_child('icons').get_child(`${name}-symbolic.svg`)),
+            style_class: `noti-icon ${extraClass}`.trim(),
+            gicon: this._iconFile(name),
             icon_size: size,
             y_align: Clutter.ActorAlign.CENTER,
         });
@@ -372,9 +390,9 @@ export default class AshNotifyWidget {
 
     // Small badge with a play icon and the number of running agents.
     _chip() {
-        const box = new St.BoxLayout({style_class: 'ash-chip'});
+        const box = new St.BoxLayout({style_class: 'noti-chip'});
         const icon = this._icon('status-working', '', 10);
-        const label = new St.Label({style_class: 'ash-chip-label', y_align: Clutter.ActorAlign.CENTER});
+        const label = new St.Label({style_class: 'noti-chip-label', y_align: Clutter.ActorAlign.CENTER});
         box.add_child(icon);
         box.add_child(label);
         box.hide();
@@ -390,21 +408,21 @@ export default class AshNotifyWidget {
     }
 
     _buildActor() {
-        this._actor = new St.BoxLayout({style_class: 'ash-widget', vertical: true, reactive: true, track_hover: false});
+        this._actor = new St.BoxLayout({style_class: 'noti-widget', vertical: true, reactive: true, track_hover: false});
 
-        this._mini = new St.BoxLayout({style_class: 'ash-mini'});
-        this._full = new St.BoxLayout({style_class: 'ash-full', vertical: true});
-        this._dropdown = new St.BoxLayout({style_class: 'ash-dropdown', vertical: true});
+        this._mini = new St.BoxLayout({style_class: 'noti-mini'});
+        this._full = new St.BoxLayout({style_class: 'noti-full', vertical: true});
+        this._dropdown = new St.BoxLayout({style_class: 'noti-dropdown', vertical: true});
         this._actor.add_child(this._mini);
         this._actor.add_child(this._full);
         this._actor.add_child(this._dropdown);
         this._dropdown.hide();
 
         for (const [key, source] of Object.entries(SOURCES)) {
-            const row = new St.BoxLayout({style_class: 'ash-row'});
+            const row = new St.BoxLayout({style_class: 'noti-row'});
             const icon = this._icon(source.icon);
-            const name = new St.Label({style_class: 'ash-name', text: source.name, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-            const count = new St.Label({style_class: 'ash-count', text: '0', y_align: Clutter.ActorAlign.CENTER});
+            const name = new St.Label({style_class: 'noti-name', text: source.name, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+            const count = new St.Label({style_class: 'noti-count', text: '0', y_align: Clutter.ActorAlign.CENTER});
             count.set_pivot_point(0.5, 0.5);
             const chip = key === 'agents' ? this._chip() : null;
             row.add_child(icon);
@@ -416,10 +434,10 @@ export default class AshNotifyWidget {
             this._full.add_child(row);
             this._rows[key] = {row, icon, name, count, chip};
 
-            const box = new St.BoxLayout({style_class: 'ash-mini-item'});
+            const box = new St.BoxLayout({style_class: 'noti-mini-item'});
             const miniIcon = this._icon(source.icon);
             const miniChip = key === 'agents' ? this._chip() : null;
-            const miniCount = new St.Label({style_class: 'ash-count ash-mini-count', text: '', y_align: Clutter.ActorAlign.CENTER});
+            const miniCount = new St.Label({style_class: 'noti-count noti-mini-count', text: '', y_align: Clutter.ActorAlign.CENTER});
             miniCount.set_pivot_point(0.5, 0.5);
             box.add_child(miniIcon);
             if (miniChip)
@@ -473,7 +491,7 @@ export default class AshNotifyWidget {
                 else if (group.agents.length === 0)
                     note = ' · no agents';
                 this._dropdown.add_child(new St.Label({
-                    style_class: 'ash-agent-machine', text: `${group.title}${note}`.toUpperCase(),
+                    style_class: 'noti-agent-machine', text: `${group.title}${note}`.toUpperCase(),
                     style: `color: ${t.faint};`,
                 }));
             }
@@ -487,18 +505,18 @@ export default class AshNotifyWidget {
 
     _agentItem(t, agent) {
         const color = this._statusColor(t, agent.status);
-        const item = new St.BoxLayout({style_class: 'ash-agent'});
+        const item = new St.BoxLayout({style_class: 'noti-agent'});
         const icon = this._icon(`status-${agent.status === 'unknown' ? 'idle' : agent.status}`, '', 12);
         icon.style = `color: ${color};`;
         const title = new St.Label({
-            style_class: 'ash-agent-title', text: agent.workspace, x_expand: true,
+            style_class: 'noti-agent-title', text: agent.workspace, x_expand: true,
             y_align: Clutter.ActorAlign.CENTER, style: `color: ${t.text};`,
         });
         title.clutter_text.ellipsize = 3;
         item.add_child(icon);
         item.add_child(title);
         item.add_child(new St.Label({
-            style_class: 'ash-agent-status', text: STATUS_WORDS[agent.status] ?? agent.status,
+            style_class: 'noti-agent-status', text: STATUS_WORDS[agent.status] ?? agent.status,
             y_align: Clutter.ActorAlign.CENTER, style: `color: ${color};`,
         }));
         this._hit(item, () => this._focusAgent(agent));
@@ -513,7 +531,7 @@ export default class AshNotifyWidget {
         try {
             await run([herdr, ...machine, 'agent', 'focus', agent.pane], this._cancellable, REMOTE_TIMEOUT_SECONDS);
         } catch (e) {
-            console.error(`ash-notify: herdr focus failed: ${e.message}`);
+            console.error(`noti: herdr focus failed: ${e.message}`);
         }
     }
 
@@ -551,7 +569,8 @@ export default class AshNotifyWidget {
             return;
         const hidden = this._settings.get_boolean('hidden');
         const ghost = this._settings.get_boolean('ghost');
-        this._actor.visible = !hidden;
+        // An incoming call shows the widget even when it is hidden.
+        this._actor.visible = !hidden || Boolean(this._ringing && this._settings.get_boolean('show-for-calls'));
         // Every clickable child must be unreactive too, or it would catch clicks.
         this._actor.reactive = !ghost;
         for (const actor of this._hits.keys())
@@ -677,9 +696,66 @@ export default class AshNotifyWidget {
             this._refresh();
             return;
         }
+        if (key === 'teams' && this._ringing) {
+            this._showCall();
+            return;
+        }
         this._pending[key].clear();
         this._refresh();
         Gio.AppInfo.launch_default_for_uri(SOURCES[key].uri, global.create_app_launch_context(0, -1));
+    }
+
+    // Brings the ringing Teams tab forward. The Chrome extension switches to
+    // the tab on its next report, within a second while a call rings, and the
+    // shell then raises that Chrome window.
+    _showCall() {
+        this._focusCallRequested = true;
+        const raise = () => {
+            const win = global.get_window_actors().map(a => a.meta_window).find(w =>
+                /chrome|chromium/i.test(w.get_wm_class() ?? '') && /teams/i.test(w.get_title() ?? ''));
+            if (win)
+                Main.activateWindow(win);
+            return GLib.SOURCE_REMOVE;
+        };
+        raise();
+        this._later('raise-call', 1500, raise);
+    }
+
+    // The ringing call, from the Teams page when the Chrome extension is
+    // connected, otherwise from a desktop notification.
+    _currentCall() {
+        // A ringing tab reports every second, so a quiet one has stopped.
+        const quiet = (GLib.get_monotonic_time() - this._webSeen) / 1e6;
+        if (this._webMode() === 'live' && this._web.teams.open && this._web.teams.call && quiet < CALL_QUIET_SECONDS)
+            return this._web.teams.call;
+        const notified = this._notifiedCall;
+        if (notified && (GLib.get_monotonic_time() - notified.at) / 1e6 < NOTIFIED_CALL_SECONDS)
+            return {caller: notified.caller};
+        return null;
+    }
+
+    _startRinging() {
+        if (this._ringTimer)
+            return;
+        this._ringTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, RING_PULSE_MS, () => {
+            if (!this._currentCall()) {
+                // The call ended without a report, for example Chrome closed.
+                this._ringTimer = 0;
+                this._ringPhase = false;
+                this._refresh();
+                return GLib.SOURCE_REMOVE;
+            }
+            this._ringPhase = !this._ringPhase;
+            this._paint();
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _stopRinging() {
+        if (this._ringTimer)
+            GLib.source_remove(this._ringTimer);
+        this._ringTimer = 0;
+        this._ringPhase = false;
     }
 
     // State
@@ -717,6 +793,9 @@ export default class AshNotifyWidget {
         const hiddenRows = this._settings.get_strv('hidden-rows');
         const small = this._settings.get_string('size') === 'small';
         let total = 0;
+        const call = this._currentCall();
+        const wasRinging = Boolean(this._ringing);
+        this._ringing = call;
         for (const key of Object.keys(SOURCES)) {
             const visible = !hiddenRows.includes(key);
             const closed = key !== 'agents' && this._isClosed(key);
@@ -726,7 +805,9 @@ export default class AshNotifyWidget {
                 total += n;
 
             let kind = 'idle';
-            if (closed)
+            if (key === 'teams' && call)
+                kind = 'ringing';
+            else if (closed)
                 kind = 'closed';
             else if (n > 0)
                 kind = key === 'agents' ? 'urgent' : 'active';
@@ -741,6 +822,13 @@ export default class AshNotifyWidget {
             count.text = closed ? '–' : (n > 99 ? '99+' : `${n}`);
             mini.count.visible = n > 0 && !closed;
             mini.count.text = n > 99 ? '99+' : `${n}`;
+            if (kind === 'ringing') {
+                count.text = 'CALL';
+                mini.count.visible = true;
+                mini.count.text = 'CALL';
+            }
+            if (key === 'teams')
+                this._showRinging(call);
             if (chip) {
                 chip.box.visible = this._working > 0;
                 chip.label.text = `${this._working}`;
@@ -751,6 +839,14 @@ export default class AshNotifyWidget {
             if (this._pulseArmed && visible && n > this._prevCounts[key])
                 this._pulse(key);
             this._prevCounts[key] = n;
+        }
+
+        if (call && !wasRinging) {
+            this._startRinging();
+            this._applyMode();
+        } else if (!call && wasRinging) {
+            this._stopRinging();
+            this._applyMode();
         }
 
         this._full.visible = !small;
@@ -770,6 +866,20 @@ export default class AshNotifyWidget {
         this._syncMenu?.();
     }
 
+    // Swaps the Teams row to a phone icon and the caller's name while ringing.
+    _showRinging(call) {
+        const ringing = Boolean(call);
+        if (ringing === this._rowShowsCall && (!ringing || call.caller === this._rowCaller))
+            return;
+        this._rowShowsCall = ringing;
+        this._rowCaller = call?.caller;
+        const icon = this._iconFile(ringing ? 'call' : SOURCES.teams.icon);
+        this._rows.teams.icon.gicon = icon;
+        this._minis.teams.icon.gicon = icon;
+        this._rows.teams.name.text = ringing ? (call.caller || 'Incoming call') : SOURCES.teams.name;
+        this._rows.teams.name.clutter_text.ellipsize = 3;
+    }
+
     // Colours are set inline from the theme, so the stylesheet only has layout.
     _paint() {
         const t = paletteFor(this._settings.get_string('theme'));
@@ -778,6 +888,8 @@ export default class AshNotifyWidget {
         let border = ghost ? t.ghost : t.border;
         if (this._alerting)
             border = t.accent;
+        if (this._ringing && this._ringPhase)
+            border = t.ok;
         this._actor.style = `background-color: ${t.bg}; border-color: ${border};`;
         const looks = {
             idle: {icon: t.dim, name: t.dim, badge: 'transparent', badgeText: t.dim},
@@ -785,6 +897,7 @@ export default class AshNotifyWidget {
             active: {icon: t.accent, name: t.text, badge: t.accent, badgeText: t.accentText},
             urgent: {icon: t.urgent, name: t.text, badge: t.urgent, badgeText: t.urgentText},
             closed: {icon: t.faint, name: t.faint, badge: 'transparent', badgeText: t.faint, strike: true},
+            ringing: {icon: this._ringPhase ? t.text : t.ok, name: t.text, badge: t.ok, badgeText: t.okText},
         };
         for (const key of Object.keys(SOURCES)) {
             if (!this._state[key])
@@ -831,7 +944,7 @@ export default class AshNotifyWidget {
     // Tray icon
 
     _buildIndicator() {
-        this._indicator = new PanelMenu.Button(0.0, 'Ash Notify Widget', false);
+        this._indicator = new PanelMenu.Button(0.0, 'Noti', false);
         const box = new St.BoxLayout({style_class: 'panel-status-menu-box'});
         box.add_child(new St.Icon({icon_name: 'preferences-system-notifications-symbolic', style_class: 'system-status-icon'}));
         this._indicatorLabel = new St.Label({text: '', y_align: Clutter.ActorAlign.CENTER});
@@ -858,6 +971,7 @@ export default class AshNotifyWidget {
 
         addSwitch(menu, 'Show widget', 'show', state => this._settings.set_boolean('hidden', !state));
         addSwitch(menu, 'Click through', 'ghost', state => this._settings.set_boolean('ghost', state));
+        addSwitch(menu, 'Show for incoming calls', 'calls', state => this._settings.set_boolean('show-for-calls', state));
 
         const size = new PopupMenu.PopupSubMenuMenuItem('Size');
         for (const [id, label] of Object.entries(SIZES))
@@ -893,7 +1007,7 @@ export default class AshNotifyWidget {
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this._statusItem = new PopupMenu.PopupMenuItem('', {reactive: false});
         menu.addMenuItem(this._statusItem);
-        menu.addAction('Set up Chrome extension…', () => this._setupChrome());
+        this._chromeItem = menu.addAction('Install Chrome extension…', () => this._installChrome());
         this._herdrItem = menu.addAction('Install herdr…', () => this._installHerdr());
 
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
@@ -914,6 +1028,7 @@ export default class AshNotifyWidget {
             const hiddenRows = this._settings.get_strv('hidden-rows');
             switches.show.setToggleState(!this._settings.get_boolean('hidden'));
             switches.ghost.setToggleState(this._settings.get_boolean('ghost'));
+            switches.calls.setToggleState(this._settings.get_boolean('show-for-calls'));
             for (const key of Object.keys(SOURCES))
                 switches[`row-${key}`].setToggleState(!hiddenRows.includes(key));
             for (const {item, setting, id} of radios) {
@@ -930,6 +1045,7 @@ export default class AshNotifyWidget {
                 status = 'Chrome extension: outdated, reload it';
             this._statusItem.label.text = status;
             this._herdrItem.visible = Boolean(this._herdrMissing);
+            this._chromeItem.visible = !this._chromePolicyOk;
 
             const version = this._metadata['version-name'];
             const update = this._update;
@@ -948,6 +1064,10 @@ export default class AshNotifyWidget {
             this._updateItem.visible = update.state !== 'checking' && update.state !== 'installing';
         };
 
+        menu.connect('open-state-changed', (_m, open) => {
+            if (open)
+                this._checkChromePolicy();
+        });
         Main.panel.addToStatusArea(this.uuid, this._indicator);
     }
 
@@ -983,11 +1103,11 @@ export default class AshNotifyWidget {
             this._setUpdate('available', {latest});
             if (this._settings.get_string('notified-version') !== latest) {
                 this._settings.set_string('notified-version', latest);
-                Main.notify('Ash Notify Widget update', `Version ${latest} is available. Install it from the tray menu.`);
+                Main.notify('Noti update', `Version ${latest} is available. Install it from the tray menu.`);
             }
         } catch (e) {
             if (!this._cancellable.is_cancelled()) {
-                console.error(`ash-notify: update check failed: ${e.message}`);
+                console.error(`noti: update check failed: ${e.message}`);
                 this._setUpdate('error');
             }
         }
@@ -1000,14 +1120,14 @@ export default class AshNotifyWidget {
         if (!gh || !tool)
             return;
         this._setUpdate('installing');
-        const folder = GLib.dir_make_tmp('ash-notify-XXXXXX');
+        const folder = GLib.dir_make_tmp('noti-XXXXXX');
         const zip = GLib.build_filenamev([folder, `${this.uuid}.shell-extension.zip`]);
         try {
             await run([gh, 'release', 'download', `v${latest}`, '--repo', this._repo(),
                 '--pattern', `${this.uuid}.shell-extension.zip`, '--dir', folder], this._cancellable);
             await run([tool, 'install', '--force', zip], this._cancellable);
         } catch (e) {
-            console.error(`ash-notify: update failed: ${e.message}`);
+            console.error(`noti: update failed: ${e.message}`);
             this._setUpdate('error');
             return;
         } finally {
@@ -1019,7 +1139,7 @@ export default class AshNotifyWidget {
                 }
             }
         }
-        Main.notify('Ash Notify Widget updated', `Version ${latest} is installed and running.`);
+        Main.notify('Noti updated', `Version ${latest} is installed and running.`);
         // Reloading builds a new loader, which imports the new widget code.
         // Done from an idle callback because it tears down this object.
         const uuid = this.uuid;
@@ -1033,22 +1153,80 @@ export default class AshNotifyWidget {
 
     // Setup
 
-    // Chrome only installs unlisted extensions through "Load unpacked", so
-    // copy the bundled folder path and open the extensions page.
-    _setupChrome() {
-        const path = this.dir.get_child('chrome-extension').get_path();
-        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, path);
-        const chrome = firstProgram(CHROME_BINARIES);
-        if (chrome) {
-            try {
-                Gio.Subprocess.new([chrome, 'chrome://extensions'], Gio.SubprocessFlags.NONE);
-            } catch (e) {
-                console.error(`ash-notify: cannot open Chrome: ${e.message}`);
-            }
+    // Chrome installs extensions that are not in its store only when a policy
+    // lists them. Noti packs and signs its Chrome extension with a key kept on
+    // this computer, serves it from its local server, and adds that policy.
+
+    _chromeDir() {
+        return GLib.build_filenamev([GLib.get_user_data_dir(), 'noti', 'chrome']);
+    }
+
+    // Builds or refreshes the signed package, and returns its extension ID.
+    async _packChrome() {
+        const packer = this.dir.get_child('chrome-pack.py').get_path();
+        const source = this.dir.get_child('chrome-extension').get_path();
+        const out = await run(['python3', '-I', packer, source, this._chromeDir()], this._cancellable, 60);
+        this._chromeId = out.trim();
+        this._checkChromePolicy();
+        return this._chromeId;
+    }
+
+    _checkChromePolicy() {
+        try {
+            const [, bytes] = GLib.file_get_contents(CHROME_POLICY);
+            this._chromePolicyOk = Boolean(this._chromeId) && new TextDecoder().decode(bytes).includes(this._chromeId);
+        } catch (_e) {
+            this._chromePolicyOk = false;
         }
-        Main.notify('Set up the Chrome extension',
-            'In Chrome extensions, turn on Developer mode, click "Load unpacked", ' +
-            `press Ctrl+L and paste the copied folder path: ${path}`);
+        this._syncMenu?.();
+    }
+
+    async _installChrome() {
+        const pkexec = firstProgram(['pkexec']);
+        if (!pkexec) {
+            Main.notify('Noti', 'Cannot install the Chrome extension: pkexec is missing. Run install.sh instead.');
+            return;
+        }
+        let id;
+        try {
+            id = await this._packChrome();
+        } catch (e) {
+            console.error(`noti: cannot pack the Chrome extension: ${e.message}`);
+            Main.notify('Noti', 'Could not prepare the Chrome extension. Check that python3 and openssl are installed.');
+            return;
+        }
+        const helper = this.dir.get_child('chrome-policy.sh').get_path();
+        try {
+            // pkexec shows the system password prompt, because the policy lives in /etc.
+            await run([pkexec, '/bin/sh', helper, 'install', id], this._cancellable);
+        } catch (e) {
+            if (!this._cancellable.is_cancelled())
+                Main.notify('Noti', 'The Chrome extension was not installed, because authentication was cancelled or failed.');
+            return;
+        }
+        this._checkChromePolicy();
+        Main.notify('Installing Noti for Chrome',
+            'Chrome adds it within a minute; restart Chrome if it does not. ' +
+            'Chrome then says it is managed by your organisation, because Noti installs it through a Chrome policy.');
+    }
+
+    _serveChrome(msg, path) {
+        const files = {
+            '/chrome/updates.xml': ['updates.xml', 'application/xml'],
+            '/chrome/noti.crx': ['noti.crx', 'application/x-chrome-extension'],
+        };
+        const file = files[path];
+        if (msg.get_method() !== 'GET' || !file) {
+            msg.set_status(404, null);
+            return;
+        }
+        try {
+            const [, bytes] = GLib.file_get_contents(GLib.build_filenamev([this._chromeDir(), file[0]]));
+            msg.set_status(200, null);
+            msg.set_response(file[1], Soup.MemoryUse.COPY, bytes);
+        } catch (_e) {
+            msg.set_status(404, null);
+        }
     }
 
     // Runs the official installer in a terminal so its output is visible.
@@ -1062,7 +1240,7 @@ export default class AshNotifyWidget {
                 Gio.Subprocess.new([terminal, flag, 'sh', '-c', script], Gio.SubprocessFlags.NONE);
                 return;
             } catch (e) {
-                console.error(`ash-notify: cannot start ${name}: ${e.message}`);
+                console.error(`noti: cannot start ${name}: ${e.message}`);
             }
         }
         Main.notify('Install herdr', `No terminal found. Run this yourself: ${HERDR_INSTALL}`);
@@ -1092,7 +1270,7 @@ export default class AshNotifyWidget {
         } catch (e) {
             if (!this._cancellable.is_cancelled()) {
                 if (e.message !== this._lastHerdrError)
-                    console.error(`ash-notify: herdr poll failed: ${e.message}`);
+                    console.error(`noti: herdr poll failed: ${e.message}`);
                 this._lastHerdrError = e.message;
                 this._localAgents = [];
                 this._mergeAgents();
@@ -1177,7 +1355,7 @@ export default class AshNotifyWidget {
             const subscriptions = HERDR_EVENTS.map(type => ({type}));
             for (const pane_id of this._agentPanes)
                 subscriptions.push({type: 'pane.agent_status_changed', pane_id});
-            const request = JSON.stringify({id: 'ash-notify', method: 'events.subscribe', params: {subscriptions}});
+            const request = JSON.stringify({id: 'noti-notify', method: 'events.subscribe', params: {subscriptions}});
             try {
                 connection.get_output_stream().write_all(new TextEncoder().encode(`${request}\n`), null);
             } catch (_e) {
@@ -1266,17 +1444,18 @@ export default class AshNotifyWidget {
     _startServer() {
         this._server = new Soup.Server();
         this._server.add_handler('/state', (_server, msg) => this._onState(msg));
+        this._server.add_handler('/chrome', (_server, msg, path) => this._serveChrome(msg, path));
         try {
             this._server.listen_local(WEB_PORT, Soup.ServerListenOptions.IPV4_ONLY);
         } catch (e) {
-            console.error(`ash-notify: cannot listen on port ${WEB_PORT}: ${e.message}`);
+            console.error(`noti: cannot listen on port ${WEB_PORT}: ${e.message}`);
             this._server = null;
         }
     }
 
     _onState(msg) {
         // A custom header cannot be sent by a web page without CORS approval.
-        if (msg.get_method() !== 'POST' || msg.get_request_headers().get_one('X-Ash-Notify') !== '1') {
+        if (msg.get_method() !== 'POST' || msg.get_request_headers().get_one('X-Noti') !== '1') {
             msg.set_status(403, null);
             return;
         }
@@ -1285,9 +1464,11 @@ export default class AshNotifyWidget {
             const data = JSON.parse(new TextDecoder().decode(body.get_data()));
             for (const key of WEB_KEYS) {
                 const entry = data[key];
+                const caller = entry?.call?.caller;
                 this._web[key] = {
                     open: entry?.open === true,
                     count: Number.isInteger(entry?.count) && entry.count > 0 ? entry.count : 0,
+                    call: typeof caller === 'string' ? {caller: caller.slice(0, 80)} : null,
                 };
             }
             this._webSeen = GLib.get_monotonic_time();
@@ -1296,8 +1477,10 @@ export default class AshNotifyWidget {
                 this._settings.set_boolean('browser-ext-seen', true);
             // The Chrome extension reloads itself when this version differs from its own.
             msg.set_status(200, null);
-            msg.set_response('application/json', Soup.MemoryUse.COPY,
-                new TextEncoder().encode(JSON.stringify({version: this._metadata['version-name']})));
+            // focusCall asks the extension to switch to the ringing Teams tab.
+            const reply = {version: this._metadata['version-name'], focusCall: this._focusCallRequested};
+            this._focusCallRequested = false;
+            msg.set_response('application/json', Soup.MemoryUse.COPY, new TextEncoder().encode(JSON.stringify(reply)));
             this._refresh();
         } catch (_e) {
             msg.set_status(400, null);
@@ -1324,6 +1507,10 @@ export default class AshNotifyWidget {
 
     _onNotification(source, notification) {
         const text = [source.title, notification.title, notification.body].filter(Boolean).join(' ');
+        if (SOURCES.teams.match.test(text) && CALL_TEXT.test(text)) {
+            this._onCallNotification(notification);
+            return;
+        }
         for (const key of WEB_KEYS) {
             if (!SOURCES[key].match.test(text))
                 continue;
@@ -1333,6 +1520,22 @@ export default class AshNotifyWidget {
                 this._refresh();
             });
         }
+        this._refresh();
+    }
+
+    // Teams names the caller in the title, for example "Jane Doe is calling".
+    _onCallNotification(notification) {
+        const caller = [notification.title, notification.body]
+            .map(text => (text ?? '').match(/^(.+?)\s+is calling\b/i)?.[1] ?? (text ?? '').match(/\bcall from\s+(.+)/i)?.[1])
+            .find(Boolean) ?? '';
+        const entry = {caller: caller.trim(), at: GLib.get_monotonic_time()};
+        this._notifiedCall = entry;
+        notification.connect('destroy', () => {
+            if (this._notifiedCall === entry) {
+                this._notifiedCall = null;
+                this._refresh();
+            }
+        });
         this._refresh();
     }
 }

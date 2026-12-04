@@ -4,7 +4,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-uuid="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["uuid"])' "$root/extension/metadata.json")"
+uuid="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["uuid"])' "$root/gnome-extension/metadata.json")"
 dist="$root/dist"
 stage="$(mktemp -d)"
 trap 'rm -rf "${stage:?}"' EXIT
@@ -12,13 +12,13 @@ trap 'rm -rf "${stage:?}"' EXIT
 rm -rf "${dist:?}"
 mkdir -p "$dist"
 
-cp -r "$root/extension/." "$stage/"
+cp -r "$root/gnome-extension/." "$stage/"
 rm -f "$stage/schemas/gschemas.compiled"
 cp -r "$root/chrome-extension" "$stage/chrome-extension"
 glib-compile-schemas --strict "$stage/schemas"
 
 (cd "$stage" && zip -qr "$dist/$uuid.shell-extension.zip" .)
-(cd "$root/chrome-extension" && zip -qr "$dist/ash-notify-bridge-chrome.zip" .)
+(cd "$root/chrome-extension" && zip -qr "$dist/noti-chrome-extension.zip" .)
 
 echo "Built:"
 ls -1 "$dist"

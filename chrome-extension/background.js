@@ -18,18 +18,29 @@ async function loadReadings() {
     return (await chrome.storage.session.get('readings')).readings ?? {};
 }
 
+// A ringing tab reports every second, so an older call reading is stale,
+// for example from a tab that was closed or reloaded mid ring.
+const CALL_STALE_MS = 5000;
+
 async function report() {
     const readings = await loadReadings();
     const state = {};
+    let callTab = null;
     for (const [app, urls] of Object.entries(PATTERNS)) {
         const tabs = await chrome.tabs.query({url: urls});
         let count = 0;
+        let call = null;
         for (const tab of tabs) {
             const reading = readings[tab.id];
-            if (reading && reading.app === app)
-                count = Math.max(count, reading.count);
+            if (!reading || reading.app !== app)
+                continue;
+            count = Math.max(count, reading.count);
+            if (typeof reading.call === 'string' && Date.now() - reading.callAt < CALL_STALE_MS && !call) {
+                call = {caller: reading.call};
+                callTab = tab;
+            }
         }
-        state[app] = {open: tabs.length > 0, count};
+        state[app] = {open: tabs.length > 0, count, call};
     }
     state.version = chrome.runtime.getManifest().version;
     let reply;
@@ -38,7 +49,7 @@ async function report() {
         // page sends it, so only this extension can update the widget.
         const response = await fetch(ENDPOINT, {
             method: 'POST',
-            headers: {'Content-Type': 'application/json', 'X-Ash-Notify': '1'},
+            headers: {'Content-Type': 'application/json', 'X-Noti': '1'},
             body: JSON.stringify(state),
         });
         reply = await response.json();
@@ -46,28 +57,44 @@ async function report() {
         // The widget is not running, or is too old to reply. Try again later.
         return;
     }
-    await reloadIfUpdated(reply?.version);
+    if (reply?.focusCall && callTab)
+        await focusTab(callTab);
+    await updateIfOutdated(reply?.version);
 }
 
-// The widget ships this extension inside its own folder, so after a widget
-// update the files on disk are newer than what Chrome is running. Reloading
-// picks them up. It is tried once per version, because Chrome may have loaded
-// the extension from some other folder that will never change.
-async function reloadIfUpdated(widgetVersion) {
+// The widget asks for this when its Teams row is clicked during a call.
+async function focusTab(tab) {
+    await chrome.tabs.update(tab.id, {active: true});
+    await chrome.windows.update(tab.windowId, {focused: true});
+}
+
+// After Noti updates, the widget reports a newer version than this one.
+// Installed by Noti's Chrome policy, the extension asks Chrome to fetch the
+// new package from the widget now rather than hours later. Loaded by hand
+// from a folder, it reloads to pick up the new files in that folder. Each is
+// tried once per version, so an extension loaded from a folder that never
+// changes does not reload forever.
+async function updateIfOutdated(widgetVersion) {
     if (!widgetVersion || widgetVersion === chrome.runtime.getManifest().version)
         return;
-    const {reloadedFor} = await chrome.storage.local.get('reloadedFor');
-    if (reloadedFor === widgetVersion)
+    const {triedFor} = await chrome.storage.local.get('triedFor');
+    if (triedFor === widgetVersion)
         return;
-    await chrome.storage.local.set({reloadedFor: widgetVersion});
-    chrome.runtime.reload();
+    await chrome.storage.local.set({triedFor: widgetVersion});
+    if (chrome.runtime.getManifest().update_url)
+        chrome.runtime.requestUpdateCheck().catch(() => {});
+    else
+        chrome.runtime.reload();
 }
+
+// Chrome waits for an idle moment to apply an update unless told otherwise.
+chrome.runtime.onUpdateAvailable.addListener(() => chrome.runtime.reload());
 
 chrome.runtime.onMessage.addListener((message, sender) => {
     if (!sender.tab)
         return;
     loadReadings().then(readings => {
-        readings[sender.tab.id] = {app: message.app, count: message.count};
+        readings[sender.tab.id] = {app: message.app, count: message.count, call: message.call ?? null, callAt: Date.now()};
         return chrome.storage.session.set({readings});
     }).then(report);
 });

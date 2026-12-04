@@ -14,23 +14,23 @@ trap 'rm -rf "${work:?}"' EXIT
 
 home="$work/home"
 extensions="$home/.local/share/gnome-shell/extensions"
-mkdir -p "$extensions/ash-notify-widget@ash" "$home/.local/bin" "$work/runtime" "$work/shots"
+mkdir -p "$extensions/noti@ciaranm949.github.io" "$home/.local/bin" "$work/runtime" "$work/shots"
 chmod 700 "$work/runtime"
-unzip -q "$root/dist/ash-notify-widget@ash.shell-extension.zip" -d "$extensions/ash-notify-widget@ash"
-cp -r "$here/driver" "$extensions/ash-notify-shots@dev"
+unzip -q "$root/dist/noti@ciaranm949.github.io.shell-extension.zip" -d "$extensions/noti@ciaranm949.github.io"
+cp -r "$here/driver" "$extensions/noti-test@dev"
 cp "$here/fake-herdr" "$home/.local/bin/herdr"
 
 env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
     XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
     XDG_CACHE_HOME="$home/.cache" XDG_RUNTIME_DIR="$work/runtime" \
-    ASH_SHOTS_DIR="$work/shots" \
+    NOTI_TEST_DIR="$work/shots" \
     dbus-run-session -- "$here/session.sh"
 
 cat "$work/shots/report.txt" 2>/dev/null || { tail -20 "$work/shots/shell.log"; exit 1; }
-if grep -q -E '^(ERROR|click test: FAIL|reload test: FAIL)' "$work/shots/report.txt" ||
-    ! grep -q '^reload test: PASS' "$work/shots/report.txt"; then
+passes="$(grep -c -E '^(click|call|chrome pack|reload) test: PASS' "$work/shots/report.txt" || true)"
+if grep -q -E '^(ERROR|[a-z ]+ test: FAIL)' "$work/shots/report.txt" || [ "$passes" != 4 ]; then
     echo "Widget check failed. Shell log:" >&2
-    grep -i -E -A6 'ash-notify|JS ERROR|Error' "$work/shots/shell.log" | tail -40 >&2 || true
+    grep -i -E -A6 'noti:|JS ERROR|Error' "$work/shots/shell.log" | tail -40 >&2 || true
     exit 1
 fi
 

@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install GNOME Shell
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gnome-shell gnome-shell-common dbus-daemon libglib2.0-bin zip unzip python3-pil fonts-dejavu-core
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gnome-shell gnome-shell-common gnome-shell-extension-prefs gir1.2-adw-1 dbus-daemon libglib2.0-bin zip unzip python3-pil fonts-dejavu-core
       - name: Click test and screenshots
         run: make shell-test
       - uses: actions/upload-artifact@v4

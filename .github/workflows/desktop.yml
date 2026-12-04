@@ -43,6 +43,8 @@ jobs:
       - name: Self-test (Linux)
         if: runner.os == 'Linux'
         timeout-minutes: 6
+        env:
+          NOTI_ELECTRON_ARGS: --no-sandbox
         # Screenshot captures sometimes time out in the headless shell; any other failure counts.
         run: |
           sh scripts/linux-self-test.sh "$PWD/self-test" || true

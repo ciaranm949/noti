@@ -150,7 +150,12 @@ export async function main(argv) {
         process.on('SIGINT', () => {});
         process.on('SIGTERM', () => {});
         const code = await new Promise(resolve => {
-            const child = spawn(options.command[0], options.command.slice(1), {stdio: 'inherit', shell: process.platform === 'win32'});
+            // Windows runs the command through cmd, which finds .cmd and .bat files too. Each
+            // word is quoted so spaces and & | stay part of the command, not cmd syntax.
+            const quote = word => (/^[\w@%+=:,./\\-]+$/.test(word) ? word : `"${word.replace(/"/g, '""')}"`);
+            const child = process.platform === 'win32'
+                ? spawn('cmd.exe', ['/d', '/s', '/c', `"${options.command.map(quote).join(' ')}"`], {stdio: 'inherit', windowsVerbatimArguments: true})
+                : spawn(options.command[0], options.command.slice(1), {stdio: 'inherit'});
             child.on('error', e => {
                 console.error(`noti: ${e.message}`);
                 resolve(127);

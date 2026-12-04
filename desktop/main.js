@@ -1202,7 +1202,8 @@ class NotiApp {
             if (isWindows) {
                 // The installer replaces this copy and starts the new one,
                 // then its folder is removed.
-                spawn('cmd.exe', ['/c', `"${file}" & rmdir /s /q "${folder}"`], {detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true}).unref();
+                // /s keeps cmd from mangling the quotes, and start /wait holds the rmdir until the installer ends.
+                spawn('cmd.exe', ['/d', '/s', '/c', `"start /wait "" "${file}" & rmdir /s /q "${folder}""`], {detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true}).unref();
             } else if (isLinux) {
                 // Replace the AppImage in place, then start the new one.
                 const target = process.env.APPIMAGE;

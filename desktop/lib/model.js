@@ -552,6 +552,11 @@ export class Model extends EventEmitter {
         try {
             const login = parseDeviceCode(JSON.parse(await fetchText(MSTODO_DEVICE_URL, {
                 method: 'POST', body: mstodoDeviceBody(clientId), contentType: 'application/x-www-form-urlencoded',
+            // Microsoft explains a refusal in the body of its 400 answer.
+            }).catch(e => {
+                if (e.body)
+                    return e.body;
+                throw e;
             })));
             clearTimeout(this.mstodoTimer);
             const until = Date.now() + login.expiresIn * 1000;

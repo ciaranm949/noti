@@ -43,6 +43,7 @@ function markRunning() {
 export default class NotiLoader extends Extension {
     enable() {
         this._enabled = true;
+        this._generation = (this._generation ?? 0) + 1;
         markRunning();
         this._load().catch(e => console.error(`noti: cannot load widget: ${e.message}\n${e.stack}`));
     }
@@ -54,10 +55,12 @@ export default class NotiLoader extends Extension {
     }
 
     async _load() {
+        const generation = this._generation;
         const path = stageWidget(this.dir);
         const {default: Widget} = await import(GLib.filename_to_uri(path, null));
-        // disable() may have run while the import was pending.
-        if (!this._enabled)
+        // disable() may have run while the import was pending, and enable() may
+        // have started another load since.
+        if (!this._enabled || generation !== this._generation)
             return;
         this.widgetPath = path;
         this._impl = new Widget(this);

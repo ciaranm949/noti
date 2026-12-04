@@ -58,7 +58,7 @@ export function hasHooks(text, app) {
 // Codex runs hooks only with the hooks feature on in config.toml. Returns
 // the text unchanged when it already is.
 export function withCodexHooksFeature(text) {
-    const section = /^\[features\][ \t]*\r?$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text);
+    const section = /^\[[ \t]*features[ \t]*\][ \t]*(?:#.*)?\r?$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text);
     if (section && /^\s*hooks\s*=\s*true\b/m.test(section[1]))
         return text;
     if (section && /^\s*hooks\s*=/m.test(section[1])) {

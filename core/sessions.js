@@ -61,7 +61,7 @@ export function applyHookEvent(sessions, app, payload, now) {
         title: baseName(cwd) || 'Session',
         status,
         // A finished turn stays done until the user looks at it.
-        seen: status === 'done' ? false : before?.seen ?? true,
+        seen: status === 'done' && before?.status !== 'done' ? false : before?.seen ?? true,
         at: now,
     };
     sessions.set(key, session);

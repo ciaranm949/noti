@@ -806,10 +806,17 @@ class NotiApp {
         if (!defaults || typeof defaults !== 'object' || !values || typeof values !== 'object')
             return;
         let raw = {};
-        try {
-            raw = JSON.parse(fs.readFileSync(this.configPath(), 'utf8'));
-        } catch (_e) {
-            // No file yet.
+        if (fs.existsSync(this.configPath())) {
+            try {
+                raw = JSON.parse(fs.readFileSync(this.configPath(), 'utf8'));
+            } catch (e) {
+                // Saving one section over a file that cannot be read would lose the rest.
+                console.error(`noti: config.json is not valid, not saving: ${e.message}`);
+                this.notify('Settings not saved', 'config.json is not valid JSON. Fix or remove it, then try again.');
+                return;
+            }
+            if (raw === null || typeof raw !== 'object' || Array.isArray(raw))
+                return;
         }
         const next = {...(raw[section] ?? {})};
         for (const [key, value] of Object.entries(values)) {
@@ -1102,7 +1109,7 @@ class NotiApp {
             fs.rmSync(path.join(this.dir, 'cli', 'shared'), {recursive: true, force: true});
             fs.cpSync(path.join(source, 'shared', 'core'), path.join(this.dir, 'cli', 'shared', 'core'), {recursive: true});
             fs.writeFileSync(path.join(this.dir, 'cli', 'package.json'), '{"type": "module"}\n');
-            fs.writeFileSync(launcher, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${startCommand()} "${this.cliScript()}" "$@"\n`, {mode: 0o755});
+            fs.writeFileSync(launcher, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${startCommand({sandbox: false})} "${this.cliScript()}" "$@"\n`, {mode: 0o755});
         } else if (isWindows) {
             fs.writeFileSync(launcher, `@echo off\r\nsetlocal\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" "${this.cliScript()}" %*\r\n`);
         } else {
@@ -1236,17 +1243,19 @@ function autostartFile() {
 
 // The command that starts this copy of Noti. An AppImage runs from a
 // temporary mount, so its own file is the one to start.
-function startCommand() {
+function startCommand({sandbox = true} = {}) {
     if (!process.env.APPIMAGE)
         return `"${process.execPath}"`;
-    // Ubuntu 24.04 and later stop an AppImage's sandbox from starting.
+    // Ubuntu 24.04 and later stop an AppImage's sandbox from starting. The
+    // flag is for running the app; the noti command runs Electron as Node,
+    // which rejects it.
     let restricted = false;
     try {
         restricted = fs.readFileSync('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').trim() === '1';
     } catch (_e) {
         // Not an AppArmor system.
     }
-    return `"${process.env.APPIMAGE}"${restricted ? ' --no-sandbox' : ''}`;
+    return `"${process.env.APPIMAGE}"${restricted && sandbox ? ' --no-sandbox' : ''}`;
 }
 
 function openAtLogin() {

@@ -79,7 +79,7 @@ def hook_command(app):
 
 def is_noti(entry):
     return any(HOOK_MARK in str(h.get('command', '')) or 'noti-cli.py hook' in str(h.get('command', ''))
-               for h in entry.get('hooks', []) if isinstance(h, dict))
+               for h in (entry.get('hooks') or []) if isinstance(h, dict))
 
 
 def write_json(path, data):
@@ -102,6 +102,9 @@ def set_hooks(app, connect):
     if not path.parent.is_dir():
         sys.exit(f'noti: {path.parent} not found; is {app} installed?')
     data = json.loads(path.read_text()) if path.exists() and path.read_text().strip() else {}
+    if not isinstance(data, dict) or not isinstance(data.get('hooks', {}), dict) or \
+            not all(isinstance(v, list) for v in data.get('hooks', {}).values()):
+        sys.exit(f'noti: {path} does not look like {app} settings; fix it by hand first')
     hooks = data.setdefault('hooks', {})
     for event in list(hooks):
         hooks[event] = [e for e in hooks[event] if not (isinstance(e, dict) and is_noti(e))]
@@ -242,9 +245,12 @@ def set_github_token():
     if not token:
         return False
     config.setdefault('github', {})['token'] = token
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(config, indent=2) + '\n')
-    os.chmod(path, 0o600)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # A private temporary file replaces the config, so the token is never readable by others.
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + '.')
+    with os.fdopen(fd, 'w') as f:
+        f.write(json.dumps(config, indent=2) + '\n')
+    os.replace(tmp, path)
     return True
 
 
@@ -285,7 +291,14 @@ def main():
     sub.add_parser('setup').add_argument('what', nargs='?', default='status', choices=['status', 'run', 'shell', 'no-shell', 'github'])
     for name in ('connect', 'disconnect', 'hook'):
         sub.add_parser(name).add_argument('app', choices=['claude', 'codex'])
-    args = parser.parse_args()
+    # Everything after -- is the command for run, even words that look like options.
+    raw = sys.argv[1:]
+    trailing = []
+    if raw[:1] == ['run'] and '--' in raw:
+        split = raw.index('--')
+        trailing = raw[split + 1:]
+        raw = raw[:split]
+    args = parser.parse_args(raw)
 
     if args.command == 'set':
         job = {k: v for k, v in {'id': args.id, 'title': args.title, 'status': args.status, 'detail': args.detail,
@@ -294,7 +307,7 @@ def main():
             job['notify'] = False
         return 0 if send_job(job) else 1
     if args.command == 'run':
-        argv = args.argv[1:] if args.argv[:1] == ['--'] else args.argv
+        argv = trailing or (args.argv[1:] if args.argv[:1] == ['--'] else args.argv)
         if not argv:
             parser.error('run needs a command after --')
         base = {k: v for k, v in {'id': args.id, 'title': args.title or ' '.join(argv)[:80], 'url': args.url}.items() if v}
@@ -304,6 +317,8 @@ def main():
         except OSError as e:
             print(f'noti: {e}', file=sys.stderr)
             code = 127
+        except KeyboardInterrupt:
+            code = 130
         send_job({**base, 'status': 'done' if code == 0 else 'failed',
                   'detail': args.detail or ('' if code == 0 else f'exit code {code}')})
         return code

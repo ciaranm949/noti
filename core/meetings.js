@@ -3,9 +3,9 @@
 const JOIN_PATTERNS = [
     /https:\/\/teams\.microsoft\.com\/l\/meetup-join\/[^\s"'<>]+/i,
     /https:\/\/teams\.live\.com\/meet\/[^\s"'<>]+/i,
-    /https:\/\/[\w.-]*zoom\.us\/[jw]\/[^\s"'<>]+/i,
+    /https:\/\/(?:[\w-]+\.)*zoom\.us\/[jw]\/[^\s"'<>]+/i,
     /https:\/\/meet\.google\.com\/[a-z-]+/i,
-    /https:\/\/[\w.-]*webex\.com\/[^\s"'<>]+/i,
+    /https:\/\/(?:[\w-]+\.)*webex\.com\/[^\s"'<>]+/i,
 ];
 
 export function joinLink(event) {

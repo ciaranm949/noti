@@ -37,3 +37,8 @@ test('the extension repeats the hosts in core/webapps.js', () => {
         assert.ok(SOURCES[key].webApp);
     }
 });
+
+test('counts with thousands separators read whole', () => {
+    assert.equal(titleCount('(1,234) Inbox'), 1234);
+    assert.equal(titleCount('1,234 new messages'), 1234);
+});

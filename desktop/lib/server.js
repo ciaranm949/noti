@@ -36,10 +36,18 @@ export class Server {
             this.http = http.createServer((req, res) => this.handle(req, res).catch(() => this.reply(res, 500)));
             this.wss = new WebSocketServer({noServer: true});
             this.http.on('upgrade', (req, socket, head) => {
+                // A reset connection must not become an uncaught error.
+                socket.on('error', () => {});
                 // Browsers always send a page's real origin, so only
                 // extensions get through.
                 const origin = req.headers.origin ?? '';
-                if (new URL(req.url, 'http://x').pathname !== '/events' || !origin.startsWith('chrome-extension://') || !this.hostOk(req)) {
+                let pathname = '';
+                try {
+                    pathname = new URL(req.url, 'http://x').pathname;
+                } catch (_e) {
+                    // Not a URL: refused below.
+                }
+                if (pathname !== '/events' || !origin.startsWith('chrome-extension://') || !this.hostOk(req)) {
                     socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
                     return;
                 }

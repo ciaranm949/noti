@@ -112,6 +112,8 @@ export function parseFailedRuns(runs) {
     for (const {repo, json} of runs) {
         const newest = new Map();
         for (const run of json?.workflow_runs ?? []) {
+            if (!run)
+                continue;
             const key = `${run.workflow_id}|${run.head_branch}`;
             if (!newest.has(key) || Date.parse(run.created_at) > Date.parse(newest.get(key).created_at))
                 newest.set(key, run);

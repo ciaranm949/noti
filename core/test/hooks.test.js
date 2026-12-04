@@ -42,3 +42,11 @@ test('the Codex hooks feature is turned on in config.toml', () => {
     assert.equal(withCodexHooksFeature('[features]\nweb = true\n\n[other]\na = 1\n'),
         '[features]\nweb = true\nhooks = true\n\n[other]\na = 1\n');
 });
+
+test('Codex hooks go into an existing features table with a comment or spaces', () => {
+    for (const header of ['[features] # on', '[ features ]']) {
+        const out = withCodexHooksFeature(`${header}\nfoo = 1\n`);
+        assert.equal(out.match(/features/g).length, 1, out);
+        assert.match(out, /hooks = true/);
+    }
+});

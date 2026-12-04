@@ -695,11 +695,15 @@ export class Model extends EventEmitter {
         return this.poll('calendar', async () => {
             const links = (this.config.calendar.ics ?? []).filter(l => typeof l === 'string' && /^(https?|webcal):\/\//.test(l));
             const now = Date.now();
-            const results = await Promise.all(links.map(async link => {
+            // One bad link must not freeze the others.
+            const results = await Promise.allSettled(links.map(async link => {
                 const text = await fetchText(link.replace(/^webcal:/, 'https:'));
                 return [link, eventsBetween(text, now - 86400000, now + 2 * 86400000)];
             }));
-            this.icsEvents = new Map(results);
+            this.icsEvents = new Map(results.filter(r => r.status === 'fulfilled').map(r => r.value));
+            const bad = results.find(r => r.status === 'rejected');
+            if (bad)
+                throw bad.reason;
         });
     }
 
@@ -739,7 +743,7 @@ export class Model extends EventEmitter {
         const config = this.config.appBadges;
         if (config.enabled === false)
             return [];
-        const ignore = new Set((config.ignore ?? []).map(s => String(s).toLowerCase()));
+        const ignore = new Set((Array.isArray(config.ignore) ? config.ignore : []).map(s => String(s).toLowerCase()));
         return (this.desktop.state.apps ?? [])
             .filter(a => a.count > 0 && !ignore.has(a.id.toLowerCase()) && !ignore.has(a.name.toLowerCase()))
             .sort((a, b) => b.count - a.count);

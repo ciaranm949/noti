@@ -38,17 +38,29 @@ const PAGE_FILE = () => GLib.build_filenamev([GLib.get_user_cache_dir(), 'noti',
 const CONFIG_FILE = () => GLib.build_filenamev([GLib.get_user_config_dir(), 'noti', 'config.json']);
 const CORNERS = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
 
+function readConfigStrict() {
+    if (!GLib.file_test(CONFIG_FILE(), GLib.FileTest.EXISTS))
+        return {};
+    // A file that cannot be read throws, so saving never replaces it with one section.
+    const value = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(CONFIG_FILE())[1]));
+    if (value === null || typeof value !== 'object' || Array.isArray(value))
+        throw new Error('config.json is not an object');
+    return value;
+}
+
+// For showing settings: an unreadable file looks empty.
 function readConfig() {
     try {
-        return JSON.parse(new TextDecoder().decode(GLib.file_get_contents(CONFIG_FILE())[1]));
+        return readConfigStrict();
     } catch (_e) {
         return {};
     }
 }
 
-// Saves values into one section, keeping every other section as it is.
+// Saves values into one section, keeping every other section as it is. It
+// refuses to save over a file it cannot read, which would lose the rest.
 function saveConfig(section, values) {
-    const raw = readConfig();
+    const raw = readConfigStrict();
     raw[section] = {...(raw[section] ?? {}), ...values};
     GLib.mkdir_with_parents(GLib.path_get_dirname(CONFIG_FILE()), 0o700);
     GLib.file_set_contents(CONFIG_FILE(), `${JSON.stringify(raw, null, 2)}\n`);

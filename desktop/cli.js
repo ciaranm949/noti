@@ -44,9 +44,11 @@ function writeKeepingBackup(file, text) {
     if (fs.existsSync(file) && !fs.existsSync(backup))
         fs.copyFileSync(file, backup);
     fs.mkdirSync(path.dirname(file), {recursive: true});
-    const tmp = `${file}.${process.pid}.tmp`;
+    // A symlinked file, such as one in a dotfiles repository, is written through.
+    const target = fs.existsSync(file) ? fs.realpathSync(file) : file;
+    const tmp = `${target}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, text);
-    fs.renameSync(tmp, file);
+    fs.renameSync(tmp, target);
 }
 
 // Adds or removes Noti's hooks. Throws when the app is not installed.
@@ -144,6 +146,9 @@ export async function main(argv) {
             throw new Error('run needs a job ID, then -- and a command');
         const base = compact({id: rest[0], title: options.title || options.command.join(' ').slice(0, 80), url: options.url});
         await sendJob({...base, status: 'working', detail: options.detail ?? ''});
+        // Ctrl-C reaches the command too; stay alive to report how it ended.
+        process.on('SIGINT', () => {});
+        process.on('SIGTERM', () => {});
         const code = await new Promise(resolve => {
             const child = spawn(options.command[0], options.command.slice(1), {stdio: 'inherit', shell: process.platform === 'win32'});
             child.on('error', e => {

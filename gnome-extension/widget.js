@@ -1162,6 +1162,9 @@ export default class NotiWidget {
     _refresh() {
         if (!this._actor)
             return;
+        // Return and Escape are only taken while the quick list is open, however it was closed.
+        if (this._quickOn && this._openList !== 'quick')
+            this._quickKeys(false);
         const hiddenRows = this._settings.get_strv('hidden-rows');
         const hideEmpty = this._settings.get_strv('hide-empty-rows');
         const layout = this._settings.get_string('layout');
@@ -1415,7 +1418,8 @@ export default class NotiWidget {
         if (!this._settings.get_boolean('digest'))
             return;
         const day = digestDue(new Date(), this._settings.get_int('digest-hour'), this._settings.get_string('digest-last'));
-        if (!day)
+        // Held back under do not disturb or quiet hours; tried again until it can show.
+        if (!day || this._dndNow() || this._quietNow())
             return;
         this._settings.set_string('digest-last', day);
         const names = Object.fromEntries(Object.entries(SOURCES).map(([key, source]) => [key, source.name]));
@@ -2158,7 +2162,7 @@ export default class NotiWidget {
         const bytes = await this._http.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, this._cancellable);
         const status = msg.get_status();
         if (status < 200 || status >= 300)
-            throw Object.assign(new Error(`${url.replace(/\?.*/, '')} answered ${status}`), {body: new TextDecoder().decode(bytes.get_data() ?? new Uint8Array())});
+            throw Object.assign(new Error(`${new URL(url).origin} answered ${status}`), {body: new TextDecoder().decode(bytes.get_data() ?? new Uint8Array())});
         return raw ? bytes.get_data() : new TextDecoder().decode(bytes.get_data() ?? new Uint8Array());
     }
 
@@ -2342,7 +2346,7 @@ export default class NotiWidget {
             let interval = login.interval;
             this._openUri(login.url);
             St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, login.userCode);
-            this._notify('Microsoft To Do sign in', `Enter ${login.userCode} on the page that opened. The code is copied.`);
+            this._notify('Microsoft To Do sign in', `Enter ${login.userCode} on the page that opened. The code is copied.`, null, true);
             const poll = async () => {
                 if (this._cancellable.is_cancelled() || Date.now() > until)
                     return;
@@ -2356,12 +2360,12 @@ export default class NotiWidget {
                 }
                 if (reply.state === 'ok') {
                     this._writeData('mstodo.json', {refresh_token: reply.refreshToken, access_token: reply.accessToken, expires: Date.now() + reply.expiresIn * 1000});
-                    this._notify('Microsoft To Do connected', 'Tasks due today and overdue show in the To Do row.');
+                    this._notify('Microsoft To Do connected', 'Tasks due today and overdue show in the To Do row.', null, true);
                     this._pollMsTodo();
                     return;
                 }
                 if (reply.state === 'failed') {
-                    this._notify('Microsoft To Do sign in failed', reply.message);
+                    this._notify('Microsoft To Do sign in failed', reply.message, null, true);
                     return;
                 }
                 if (reply.state === 'slow')
@@ -2376,7 +2380,7 @@ export default class NotiWidget {
                 return GLib.SOURCE_REMOVE;
             });
         } catch (e) {
-            this._notify('Microsoft To Do sign in failed', e.message);
+            this._notify('Microsoft To Do sign in failed', e.message, null, true);
         }
     }
 
@@ -2493,11 +2497,16 @@ export default class NotiWidget {
         return this._poll('calendar', async () => {
             const links = (this._config.calendar.ics ?? []).filter(l => typeof l === 'string' && /^(https?|webcal):\/\//.test(l));
             const now = Date.now();
-            const results = await Promise.all(links.map(async link => {
+            // One bad link must not freeze the others.
+            const results = await Promise.allSettled(links.map(async link => {
                 const text = await this._fetch(link.replace(/^webcal:/, 'https:'));
                 return [link, eventsBetween(text, now - 86400000, now + 2 * 86400000)];
             }));
-            this._icsEvents = new Map(results);
+            const good = results.filter(r => r.status === 'fulfilled').map(r => r.value);
+            this._icsEvents = new Map(good);
+            const bad = results.find(r => r.status === 'rejected');
+            if (bad)
+                throw bad.reason;
         });
     }
 
@@ -2555,7 +2564,7 @@ export default class NotiWidget {
         const config = this._config.appBadges;
         if (config.enabled === false)
             return [];
-        const ignore = new Set(config.ignore ?? []);
+        const ignore = new Set(Array.isArray(config.ignore) ? config.ignore : []);
         const apps = [];
         for (const [id, entry] of this._badges) {
             if (!entry.visible || entry.count <= 0 || ignore.has(id) || ignore.has(id.replace(/\.desktop$/, '')))
@@ -2571,10 +2580,10 @@ export default class NotiWidget {
     }
 
     // A desktop notification from Noti, optionally with one button.
-    _notify(title, body, action = null) {
+    _notify(title, body, action = null, force = false) {
         // GNOME has no way to silence one notification, so do not disturb and
         // quiet hours both hold them back.
-        if (this._dndNow() || this._quietNow())
+        if (!force && (this._dndNow() || this._quietNow()))
             return;
         const source = MessageTray.getSystemSource();
         const notification = new MessageTray.Notification({source, title, body: body ?? '', isTransient: false});

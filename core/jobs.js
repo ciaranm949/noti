@@ -23,7 +23,8 @@ export function parseJob(input, now) {
     if (url && !/^https?:\/\//.test(url))
         return {error: 'url must start with http:// or https://'};
     let ttl = Number.isFinite(input.ttl) && input.ttl > 0 ? Math.min(input.ttl, 30 * 24 * 3600) : 0;
-    if (!ttl && (status === 'done' || status === 'failed'))
+    // A job whose script died never reports again, so even a running one clears itself.
+    if (!ttl)
         ttl = JOB_FINISHED_TTL_SECONDS;
     return {
         job: {

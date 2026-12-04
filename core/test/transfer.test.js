@@ -58,3 +58,11 @@ test('an old size becomes a layout, and the new settings round trip', () => {
     assert.deepEqual(bad.settings, {});
     assert.equal(bad.skipped, 3);
 });
+
+test('an import refuses names that only exist on Object.prototype', () => {
+    for (const settings of [{theme: 'constructor'}, {layout: 'toString'}, {layout: ['compact']}, {alertRules: {teams: 'toString'}}]) {
+        const text = JSON.stringify({kind: 'noti-settings', version: 1, settings, config: {}});
+        const read = readBundle(text);
+        assert.deepEqual(read.settings ?? {}, {}, JSON.stringify(settings));
+    }
+});

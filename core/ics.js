@@ -5,6 +5,7 @@
 const DAY_MS = 24 * 3600 * 1000;
 const WEEKDAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 const MAX_STEPS = 5000;
+const MAX_COUNT_STEPS = 50000;
 
 // Common Windows zone names, for feeds that name a zone without describing it.
 const WINDOWS_ZONES = {
@@ -241,7 +242,7 @@ function eventBasics(component, zones) {
 }
 
 // Start times, as local fields, of a repeating event, in order.
-function* occurrences(start, rule) {
+function* occurrences(start, rule, from) {
     const freq = rule.FREQ;
     const interval = Math.max(1, +rule.INTERVAL || 1);
     const f = start.fields;
@@ -252,7 +253,27 @@ function* occurrences(start, rule) {
     }).filter(Boolean);
     const bymonthday = (rule.BYMONTHDAY ?? '').split(',').filter(Boolean).map(Number);
     const withDay = (y, mo, d) => fieldsFromUtcGuess(Date.UTC(y, mo - 1, d, f.h, f.mi, f.s), f.date);
-    for (let step = 0; step < MAX_STEPS; step++) {
+    // Without COUNT, steps long before the window can be skipped. COUNT needs
+    // every occurrence from the start counted.
+    const unit = {DAILY: interval * DAY_MS, WEEKLY: interval * 7 * DAY_MS}[freq];
+    let first = 0;
+    if (!rule.COUNT && Number.isFinite(from)) {
+        const fromDate = new Date(from);
+        if (unit)
+            first = Math.floor((from - startGuess) / unit) - 2;
+        else if (freq === 'MONTHLY')
+            first = Math.floor((fromDate.getUTCFullYear() * 12 + fromDate.getUTCMonth() - (f.y * 12 + f.mo - 1)) / interval) - 2;
+        else if (freq === 'YEARLY')
+            first = Math.floor((fromDate.getUTCFullYear() - f.y) / interval) - 2;
+        first = Math.max(0, first);
+    }
+    if (!['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(freq)) {
+        // A rule this reader does not know, such as HOURLY: show the first one.
+        yield f;
+        return;
+    }
+    const limit = rule.COUNT ? MAX_COUNT_STEPS : MAX_STEPS;
+    for (let step = first; step < first + limit; step++) {
         if (freq === 'DAILY') {
             yield fieldsFromUtcGuess(startGuess + step * interval * DAY_MS, f.date);
         } else if (freq === 'WEEKLY') {
@@ -270,9 +291,23 @@ function* occurrences(start, rule) {
             const mo = (total % 12) + 1;
             const lastDay = new Date(Date.UTC(y, mo, 0)).getUTCDate();
             let days = [];
-            if (byday.length)
-                days = byday.map(b => nthWeekday(y, mo, b.day, b.n || 1));
-            else if (bymonthday.length)
+            if (byday.length) {
+                // A weekday with a number is one day of the month; without, every such weekday.
+                for (const b of byday) {
+                    if (b.n) {
+                        days.push(nthWeekday(y, mo, b.day, b.n));
+                        continue;
+                    }
+                    for (let d = 1; d <= lastDay; d++) {
+                        if (new Date(Date.UTC(y, mo - 1, d)).getUTCDay() === b.day)
+                            days.push(d);
+                    }
+                }
+                days = [...new Set(days.filter(d => d >= 1 && d <= lastDay))].sort((a, b) => a - b);
+                const positions = (rule.BYSETPOS ?? '').split(',').filter(Boolean).map(Number);
+                if (positions.length)
+                    days = positions.map(p => (p > 0 ? days[p - 1] : days[days.length + p])).filter(Boolean);
+            } else if (bymonthday.length)
                 days = bymonthday.map(d => (d < 0 ? lastDay + d + 1 : d));
             else
                 days = [f.d];
@@ -284,8 +319,13 @@ function* occurrences(start, rule) {
         } else if (freq === 'YEARLY') {
             const y = f.y + step * interval;
             const mo = rule.BYMONTH ? +rule.BYMONTH : f.mo;
-            const d = byday.length ? nthWeekday(y, mo, byday[0].day, byday[0].n || 1) : f.d;
-            yield withDay(y, mo, d);
+            const d = byday.length ? nthWeekday(y, mo, byday[0].day, byday[0].n || 1) : (bymonthday.length ? bymonthday[0] : f.d);
+            // A day the month does not have, such as 29 February, skips that year.
+            if (d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate())
+                continue;
+            const out = withDay(y, mo, d);
+            if (fieldsToUtcGuess(out) >= startGuess)
+                yield out;
         } else {
             return;
         }
@@ -356,8 +396,8 @@ export function eventsBetween(text, from, to) {
             }
         }
         let n = 0;
-        for (const fields of occurrences(basics.start, rule)) {
-            const startUtc = fields.date ? fieldsToUtcGuess(fields) : toUtc(fields, basics.start.resolver);
+        for (const fields of occurrences(basics.start, rule, from)) {
+            const startUtc = fields.date || basics.start.fields.utc ? fieldsToUtcGuess(fields) : toUtc(fields, basics.start.resolver);
             if (startUtc > untilUtc || n >= count || startUtc >= to)
                 break;
             n++;

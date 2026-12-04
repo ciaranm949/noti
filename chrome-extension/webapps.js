@@ -12,10 +12,10 @@ const APPS = {
 const app = APPS[location.hostname];
 
 function titleCount(title) {
-    const number = title.match(/\((\d{1,4})\+?\)/) ?? title.match(/\[(\d{1,4})\+?\]/) ??
-        title.match(/\b(\d{1,4})\+?\s+(?:new|unread)\b/i);
+    const number = title.match(/\((\d[\d,]{0,6})\+?\)/) ?? title.match(/\[(\d[\d,]{0,6})\+?\]/) ??
+        title.match(/\b(\d[\d,]{0,6})\+?\s+(?:new|unread)\b/i);
     if (number)
-        return parseInt(number[1], 10);
+        return parseInt(number[1].replace(/,/g, ''), 10);
     return /^\s*[•*!]/.test(title) ? 1 : 0;
 }
 
@@ -23,13 +23,23 @@ function titleCount(title) {
 // title only shows the count in the inbox itself.
 function gmailCount() {
     for (const link of document.querySelectorAll('a[href$="#inbox"][aria-label], a[aria-label^="Inbox"]')) {
-        const match = (link.getAttribute('aria-label') ?? '').match(/(\d+)\+?\s+unread/i);
+        const match = (link.getAttribute('aria-label') ?? '').match(/(\d[\d,]*)\+?\s+unread/i);
         if (match)
-            return parseInt(match[1], 10);
+            return parseInt(match[1].replace(/,/g, ''), 10);
         if (/^inbox$/i.test((link.getAttribute('aria-label') ?? '').trim()))
             return 0;
     }
     return null;
+}
+
+// After the extension reloads, this page's script is orphaned and sendMessage
+// throws. Quietly do nothing then; the page needs a reload to read again.
+function report(message) {
+    try {
+        chrome.runtime.sendMessage(message).catch(() => {});
+    } catch (_e) {
+        // Extension context invalidated.
+    }
 }
 
 let lastSent = -1;
@@ -38,7 +48,7 @@ function tick() {
     const count = (app === 'gmail' ? gmailCount() : null) ?? titleCount(document.title);
     const now = Date.now();
     if (count !== lastSent || now - lastSentAt > 20000) {
-        chrome.runtime.sendMessage({app, count}).catch(() => {});
+        report({app, count});
         lastSent = count;
         lastSentAt = now;
     }

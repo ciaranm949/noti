@@ -63,7 +63,7 @@ export async function fetchText(url, {method = 'GET', headers = {}, body = null,
     });
     const text = await response.text();
     if (!response.ok)
-        throw Object.assign(new Error(`${url.replace(/\?.*/, '')} answered ${response.status}`), {body: text});
+        throw Object.assign(new Error(`${new URL(url).origin} answered ${response.status}`), {body: text});
     return text;
 }
 

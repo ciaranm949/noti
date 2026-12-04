@@ -4,7 +4,7 @@
 const app = /teams/.test(location.hostname) ? 'teams' : 'outlook';
 
 function titleBadge() {
-    const match = document.title.match(/\((\d+)\)/);
+    const match = document.title.match(/^\s*\((\d+)\+?\)/);
     return match ? parseInt(match[1], 10) : 0;
 }
 
@@ -25,8 +25,8 @@ function leafNumber(element) {
 }
 
 function labelCount(label) {
-    const match = label.match(/(\d+)\+?\s*(unread|new|notification)/i);
-    return match ? parseInt(match[1], 10) : null;
+    const match = label.match(/(\d[\d,]*)\+?\s*(unread|new|notification)/i);
+    return match ? parseInt(match[1].replace(/,/g, ''), 10) : null;
 }
 
 function outlookCount() {
@@ -310,12 +310,22 @@ function tick() {
     const resendAfter = call === null ? 20000 : 1000;
     if (count !== lastSent || sectionText !== lastSections || meetingsText !== lastMeetings || call !== lastCall ||
         now - lastSentAt > resendAfter) {
-        chrome.runtime.sendMessage({app, count, call, sections, meetings}).catch(() => {});
+        report({app, count, call, sections, meetings});
         lastSent = count;
         lastSections = sectionText;
         lastMeetings = meetingsText;
         lastCall = call;
         lastSentAt = now;
+    }
+}
+
+// After the extension reloads, this page's script is orphaned and sendMessage
+// throws. Quietly do nothing then; the page needs a reload to read again.
+function report(message) {
+    try {
+        chrome.runtime.sendMessage(message).catch(() => {});
+    } catch (_e) {
+        // Extension context invalidated.
     }
 }
 

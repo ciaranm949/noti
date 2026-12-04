@@ -44,7 +44,7 @@ export const vercelProvider = {
         const list = Array.isArray(responses[0]?.deployments) ? responses[0].deployments : [];
         const watch = (Array.isArray(config.projects) ? config.projects : []).filter(Boolean);
         const latest = new Map();
-        for (const d of [...list].sort((a, b) => (b.created ?? 0) - (a.created ?? 0))) {
+        for (const d of [...list].filter(Boolean).sort((a, b) => (b.created ?? 0) - (a.created ?? 0))) {
             const project = d?.name;
             if (!project || latest.has(project) || (watch.length > 0 && !watch.includes(project)))
                 continue;

@@ -68,6 +68,8 @@ export class Settings extends EventEmitter {
         let saved = {};
         try {
             saved = JSON.parse(fs.readFileSync(this.path, 'utf8'));
+            if (saved === null || typeof saved !== 'object' || Array.isArray(saved))
+                saved = {};
         } catch (_e) {
             // First run, or a broken file: start from the defaults.
         }
@@ -92,7 +94,9 @@ export class Settings extends EventEmitter {
         this.values[key] = value;
         try {
             fs.mkdirSync(path.dirname(this.path), {recursive: true});
-            fs.writeFileSync(this.path, JSON.stringify(this.values, null, 2));
+            // A temporary file then rename, so a crash never leaves half a file.
+            fs.writeFileSync(`${this.path}.tmp`, JSON.stringify(this.values, null, 2));
+            fs.renameSync(`${this.path}.tmp`, this.path);
         } catch (e) {
             console.error(`noti: cannot save settings: ${e.message}`);
         }

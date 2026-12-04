@@ -118,3 +118,36 @@ test('upcoming meetings, join links and the badge', () => {
     assert.equal(meetingWhen(list[0], now - 3600000, () => '09:30'), '09:30');
     assert.equal(joinLink({location: 'https://meet.google.com/abc-defg-hij.'}), 'https://meet.google.com/abc-defg-hij');
 });
+
+const feed = (...lines) => ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:t', 'SUMMARY:T', ...lines, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+const day = text => new Date(text).getTime();
+
+test('repeating events starting in UTC stay at the same UTC time', () => {
+    const events = eventsBetween(feed('DTSTART:20261201T090000Z', 'DTEND:20261201T093000Z', 'RRULE:FREQ=DAILY;COUNT=3'), day('2026-11-30'), day('2026-12-10'));
+    assert.deepEqual(events.map(e => new Date(e.start).toISOString()), ['2026-12-01T09:00:00.000Z', '2026-12-02T09:00:00.000Z', '2026-12-03T09:00:00.000Z']);
+});
+
+test('old repeating events still appear, and unknown frequencies show once', () => {
+    const old = eventsBetween(feed('DTSTART:20100104T090000Z', 'DTEND:20100104T093000Z', 'RRULE:FREQ=DAILY'), day('2026-12-05'), day('2026-12-06'));
+    assert.equal(old.length, 1);
+    const hourly = eventsBetween(feed('DTSTART:20261201T090000Z', 'DTEND:20261201T093000Z', 'RRULE:FREQ=HOURLY;COUNT=5'), day('2026-12-01'), day('2026-12-02'));
+    assert.equal(hourly.length, 1);
+});
+
+test('yearly rules skip days a month lacks and respect BYMONTHDAY', () => {
+    const leap = eventsBetween(feed('DTSTART;VALUE=DATE:20240229', 'RRULE:FREQ=YEARLY;COUNT=3'), day('2024-01-01'), day('2040-01-01'));
+    assert.deepEqual(leap.map(e => new Date(e.start).getUTCFullYear()), [2024, 2028, 2032]);
+    const monthday = eventsBetween(feed('DTSTART;VALUE=DATE:20261215', 'RRULE:FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=5;COUNT=2'), day('2026-01-01'), day('2030-01-01'));
+    assert.deepEqual(monthday.map(e => new Date(e.start).toISOString().slice(0, 10)), ['2027-01-05', '2028-01-05']);
+});
+
+test('monthly weekdays without a number expand, and BYSETPOS picks one', () => {
+    const last = eventsBetween(feed('DTSTART;VALUE=DATE:20261201', 'RRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;COUNT=2'), day('2026-11-01'), day('2027-03-01'));
+    assert.deepEqual(last.map(e => new Date(e.start).toISOString().slice(0, 10)), ['2026-12-31', '2027-01-29']);
+});
+
+test('join links need a real zoom or webex domain', async () => {
+    const {joinLink} = await import('../meetings.js');
+    assert.equal(joinLink({description: 'https://evilzoom.us/j/1'}), '');
+    assert.match(joinLink({description: 'https://us02web.zoom.us/j/123'}), /zoom\.us/);
+});

@@ -38,7 +38,7 @@ export function parseJenkins(responses) {
             if (!job?.url || !job.color)
                 continue;
             const [status, note] = statusOf(job);
-            items.push({id: job.url, title: job.fullName || job.name, url: job.lastBuild?.url || job.url, status, note});
+            items.push({id: job.url, title: String(job.fullName || job.name || job.url), url: job.lastBuild?.url || job.url, status, note});
         }
     }
     const order = {failed: 0, working: 1, done: 2, idle: 3};

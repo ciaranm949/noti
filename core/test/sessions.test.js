@@ -62,3 +62,11 @@ test('bad input is ignored', () => {
     assert.equal(applyHookEvent(sessions, 'claude', null, 1), false);
     assert.equal(sessions.size, 0);
 });
+
+test('an unrelated hook event does not make a seen done session unseen again', () => {
+    const sessions = new Map();
+    applyHookEvent(sessions, 'claude', {hook_event_name: 'Stop', session_id: 's', cwd: '/x'}, 1);
+    markSessionSeen(sessions, 'claude|s');
+    applyHookEvent(sessions, 'claude', {hook_event_name: 'Notification', notification_type: 'idle_prompt', session_id: 's', cwd: '/x'}, 2);
+    assert.equal(sessions.get('claude|s').seen, true);
+});

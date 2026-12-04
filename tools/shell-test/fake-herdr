@@ -34,8 +34,8 @@ JSON
 "laptop:agent list")
     cat <<'JSON'
 {"id":"cli:agent:list","result":{"agents":[
-{"agent":"claude","agent_status":"done","cwd":"/Users/user/src/web","pane_id":"w1:p1","workspace_id":"w1"},
-{"agent":"codex","agent_status":"idle","cwd":"/Users/user/notes","pane_id":"w2:p1","workspace_id":"w2"}
+{"agent":"claude","agent_status":"idle","completion_seq":7,"focused":false,"cwd":"/Users/user/src/web","pane_id":"w1:p1","workspace_id":"w1"},
+{"agent":"codex","agent_status":"idle","completion_seq":5,"focused":true,"cwd":"/Users/user/notes","pane_id":"w2:p1","workspace_id":"w2"}
 ],"type":"agent_list"}}
 JSON
     ;;

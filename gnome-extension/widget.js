@@ -165,6 +165,8 @@ function parseAgents(agentOut, workspaceOut, machine) {
         machine,
         pane: a.pane_id,
         status: a.agent_status,
+        completion: a.completion_seq ?? null,
+        focused: Boolean(a.focused),
         workspace: labels.get(a.workspace_id) || GLib.path_get_basename(a.cwd ?? '') || a.pane_id,
     }));
 }
@@ -245,6 +247,7 @@ export default class NotiWidget {
         this._localAgents = [];
         this._machines = [];
         this._remotes = new Map();
+        this._seen = this._loadSeen();
         this._working = 0;
         this._agentsOpen = false;
         this._pulseArmed = false;
@@ -527,6 +530,11 @@ export default class NotiWidget {
         const herdr = herdrPath();
         if (!herdr)
             return;
+        if (agent.completion !== null) {
+            this._markSeen(agent);
+            this._mergeAgents();
+            this._refresh();
+        }
         const machine = agent.machine ? ['--machine', agent.machine] : [];
         try {
             await run([herdr, ...machine, 'agent', 'focus', agent.pane], this._cancellable, REMOTE_TIMEOUT_SECONDS);
@@ -1262,6 +1270,7 @@ export default class NotiWidget {
                 run([herdr, 'workspace', 'list'], this._cancellable).catch(() => null),
             ]);
             this._localAgents = parseAgents(agentOut, workspaceOut, null);
+            this._localLoaded = true;
             this._mergeAgents();
             this._agentPanes = this._localAgents.map(a => a.pane).sort();
             this._lastHerdrError = null;
@@ -1273,6 +1282,7 @@ export default class NotiWidget {
                     console.error(`noti: herdr poll failed: ${e.message}`);
                 this._lastHerdrError = e.message;
                 this._localAgents = [];
+                this._localLoaded = false;
                 this._mergeAgents();
                 if (!this._herdrConnection && !this._herdrRetryTimer)
                     this._herdrRetry();
@@ -1283,11 +1293,81 @@ export default class NotiWidget {
         }
     }
 
+    // herdr's CLI reports done only until its server marks a completion
+    // seen, and each herdr window keeps its own seen state that the CLI
+    // cannot read. So Noti keeps its own: a completion is done until its
+    // agent is focused in herdr or clicked in Noti.
+    _seenPath() {
+        return GLib.build_filenamev([GLib.get_user_data_dir(), 'noti', 'seen.json']);
+    }
+
+    _loadSeen() {
+        try {
+            const [, bytes] = GLib.file_get_contents(this._seenPath());
+            return new Map(Object.entries(JSON.parse(new TextDecoder().decode(bytes))));
+        } catch (_e) {
+            return new Map();
+        }
+    }
+
+    _saveSeen() {
+        const path = this._seenPath();
+        try {
+            GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o700);
+            GLib.file_set_contents(path, JSON.stringify(Object.fromEntries(this._seen)));
+        } catch (e) {
+            console.error(`noti: cannot save seen agents: ${e.message}`);
+        }
+    }
+
+    _seenKey(agent) {
+        return `${agent.machine ?? ''}|${agent.pane}`;
+    }
+
+    _markSeen(agent) {
+        const key = this._seenKey(agent);
+        if (this._seen.get(key) === agent.completion)
+            return false;
+        this._seen.set(key, agent.completion);
+        this._seenDirty = true;
+        return true;
+    }
+
+    _applySeen(agents) {
+        for (const agent of agents) {
+            if ((agent.status !== 'idle' && agent.status !== 'done') || agent.completion === null)
+                continue;
+            if (agent.focused)
+                this._markSeen(agent);
+            agent.status = this._seen.get(this._seenKey(agent)) === agent.completion ? 'idle' : 'done';
+        }
+    }
+
+    // Forgets panes that have gone from machines that answered.
+    _pruneSeen(all) {
+        const live = new Set(all.map(a => this._seenKey(a)));
+        const answered = new Set(this._machines.filter(m => this._remotes.get(m)?.online));
+        for (const key of [...this._seen.keys()]) {
+            const machine = key.slice(0, key.indexOf('|'));
+            const listed = machine === '' ? this._localLoaded : answered.has(machine);
+            if (listed && !live.has(key)) {
+                this._seen.delete(key);
+                this._seenDirty = true;
+            }
+        }
+    }
+
     // Combines this computer's agents with those of every saved machine.
     _mergeAgents() {
         const all = [...this._localAgents];
         for (const label of this._machines)
             all.push(...(this._remotes.get(label)?.agents ?? []));
+        this._applySeen(all);
+        this._pruneSeen(all);
+        if (this._seenDirty) {
+            this._seenDirty = false;
+            this._saveSeen();
+        }
         this._agents = all.sort(byStatus);
         // blocked means waiting for input, done means finished and unseen.
         this._attention = this._agents.filter(a => a.status === 'blocked' || a.status === 'done');

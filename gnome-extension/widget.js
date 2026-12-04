@@ -21,6 +21,19 @@ const HERDR_EVENTS = [
     'pane.focused', 'tab.focused', 'workspace.focused', 'workspace.closed',
     'workspace.created', 'workspace.renamed', 'workspace.updated',
 ];
+// Keyboard shortcuts: [settings key, label in the tray menu].
+const SHORTCUTS = [
+    ['toggle-hidden', 'Show or hide widget'],
+    ['toggle-ghost', 'Click through'],
+    ['toggle-teams', 'Teams list'],
+    ['toggle-agents', 'Agent list'],
+];
+const MODIFIER_NAMES = [
+    [Clutter.ModifierType.SUPER_MASK | Clutter.ModifierType.MOD4_MASK, 'Super', 'Super'],
+    [Clutter.ModifierType.CONTROL_MASK, 'Control', 'Ctrl'],
+    [Clutter.ModifierType.MOD1_MASK, 'Alt', 'Alt'],
+    [Clutter.ModifierType.SHIFT_MASK, 'Shift', 'Shift'],
+];
 const HOVER_POLL_MS = 80;
 const GHOST_OPACITY = 190;
 const DRAG_THRESHOLD = 6;
@@ -182,6 +195,35 @@ function parseSections(value) {
     })).filter(s => s.count > 0 || s.dot);
 }
 
+// Turns a key press into an accelerator such as <Shift><Super>t. Returns
+// null for a key that needs a modifier, so a bare letter cannot take over
+// typing. Function keys may stand alone.
+function acceleratorFor(keyval, state) {
+    let name = Clutter.keyval_name(keyval);
+    // A modifier on its own is still being held down for the real key.
+    if (!name || /^((Shift|Control|Alt|Super|Meta|Hyper)_[LR]|ISO_Level3_Shift|Caps_Lock|Num_Lock)$/.test(name))
+        return null;
+    // Shift turns t into T, but accelerators name the unshifted key.
+    if (name.length === 1)
+        name = name.toLowerCase();
+    const mods = MODIFIER_NAMES.filter(([mask]) => state & mask).map(([, id]) => `<${id}>`);
+    const needsModifier = !/^F\d+$/.test(name);
+    if (needsModifier && !mods.some(m => m !== '<Shift>'))
+        return null;
+    return `${mods.join('')}${name}`;
+}
+
+// <Shift><Super>t becomes Shift+Super+T for the tray menu.
+function acceleratorLabel(accelerator) {
+    if (!accelerator)
+        return 'Off';
+    const mods = [...accelerator.matchAll(/<(\w+)>/g)].map(m => m[1]);
+    const key = accelerator.replace(/<\w+>/g, '');
+    const names = MODIFIER_NAMES.filter(([, id]) => mods.includes(id) ||
+        (id === 'Control' && mods.includes('Primary')) || (id === 'Super' && mods.includes('Mod4'))).map(([, , label]) => label);
+    return [...names, key.length === 1 ? key.toUpperCase() : key].join('+');
+}
+
 function byStatus(a, b) {
     return (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9);
 }
@@ -299,9 +341,17 @@ export default class NotiWidget {
             'changed::hidden-rows', () => this._refresh(),
             this);
 
-        for (const name of ['toggle-ghost', 'toggle-hidden']) {
+        // Shortcuts are off while a menu is open, so the tray menu can
+        // record a new one without the old one firing.
+        const actions = {
+            'toggle-hidden': () => this._toggle('hidden'),
+            'toggle-ghost': () => this._toggle('ghost'),
+            'toggle-teams': () => this._rowShortcut('teams'),
+            'toggle-agents': () => this._rowShortcut('agents'),
+        };
+        for (const [name] of SHORTCUTS) {
             Main.wm.addKeybinding(name, this._settings, Meta.KeyBindingFlags.NONE,
-                Shell.ActionMode.ALL, () => this._toggle(name === 'toggle-ghost' ? 'ghost' : 'hidden'));
+                Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, actions[name]);
         }
 
         this._watchWindows();
@@ -356,8 +406,9 @@ export default class NotiWidget {
             this._server = null;
         }
 
-        Main.wm.removeKeybinding('toggle-ghost');
-        Main.wm.removeKeybinding('toggle-hidden');
+        this._stopRecording();
+        for (const [name] of SHORTCUTS)
+            Main.wm.removeKeybinding(name);
         Main.layoutManager.disconnectObject(this);
         this._settings.disconnectObject(this);
         for (const source of this._trackedSources)
@@ -790,6 +841,14 @@ export default class NotiWidget {
         Gio.AppInfo.launch_default_for_uri(SOURCES[key].uri, global.create_app_launch_context(0, -1));
     }
 
+    // A shortcut does what clicking the row does, showing the widget first
+    // if it is hidden.
+    _rowShortcut(key) {
+        if (this._settings.get_boolean('hidden'))
+            this._settings.set_boolean('hidden', false);
+        this._onRowClick(key);
+    }
+
     _toggleList(name) {
         this._openList = this._openList === name ? null : name;
         this._refresh();
@@ -1119,6 +1178,25 @@ export default class NotiWidget {
         });
         menu.addMenuItem(corners);
 
+        const keys = new PopupMenu.PopupSubMenuMenuItem('Keyboard shortcuts');
+        this._shortcutItems = SHORTCUTS.map(([name, label]) => {
+            const item = new PopupMenu.PopupMenuItem(label);
+            const keysLabel = new St.Label({
+                style_class: 'noti-accel', x_expand: true, x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.CENTER,
+                opacity: 170,
+            });
+            item.add_child(keysLabel);
+            item.activate = () => this._recordShortcut(name);
+            keys.menu.addMenuItem(item);
+            return {name, keysLabel};
+        });
+        this._shortcutHint = new PopupMenu.PopupMenuItem('', {reactive: false});
+        this._shortcutHint.label.add_style_class_name('noti-accel-hint');
+        this._shortcutHint.label.opacity = 170;
+        keys.menu.addMenuItem(this._shortcutHint);
+        menu.addMenuItem(keys);
+        this._shortcutMenu = keys;
+
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this._statusItem = new PopupMenu.PopupMenuItem('', {reactive: false});
         menu.addMenuItem(this._statusItem);
@@ -1159,6 +1237,12 @@ export default class NotiWidget {
             if (this._webMode() === 'live' && this._chromeVersion !== this._metadata['version-name'])
                 status = 'Chrome extension: outdated, reload it';
             this._statusItem.label.text = status;
+            for (const {name, keysLabel} of this._shortcutItems) {
+                keysLabel.text = this._recording === name
+                    ? 'Press keys…' : acceleratorLabel(this._settings.get_strv(name)[0]);
+            }
+            this._shortcutHint.label.text = this._recording
+                ? 'Esc cancels, Backspace turns it off' : 'Click one to change it';
             this._herdrItem.visible = Boolean(this._herdrMissing);
             this._chromeItem.visible = !this._chromePolicyOk;
 
@@ -1182,8 +1266,48 @@ export default class NotiWidget {
         menu.connect('open-state-changed', (_m, open) => {
             if (open)
                 this._checkChromePolicy();
+            else
+                this._stopRecording();
         });
         Main.panel.addToStatusArea(this.uuid, this._indicator);
+    }
+
+    // Waits for the next key press in the open tray menu and saves it as the
+    // shortcut. The menu holds the keyboard, so its events are read there.
+    _recordShortcut(name) {
+        this._stopRecording();
+        this._recording = name;
+        const actor = this._indicator.menu.actor;
+        this._recordHandler = actor.connect('captured-event', (_a, event) => {
+            if (event.type() !== Clutter.EventType.KEY_PRESS)
+                return Clutter.EVENT_PROPAGATE;
+            const keyval = event.get_key_symbol();
+            const state = event.get_state();
+            const modifiers = MODIFIER_NAMES.some(([mask]) => state & mask);
+            if (keyval === Clutter.KEY_Escape && !modifiers) {
+                this._stopRecording();
+            } else if (keyval === Clutter.KEY_BackSpace && !modifiers) {
+                this._settings.set_strv(name, []);
+                this._stopRecording();
+            } else {
+                const accelerator = acceleratorFor(keyval, state);
+                if (accelerator) {
+                    this._settings.set_strv(name, [accelerator]);
+                    this._stopRecording();
+                }
+            }
+            // Modifier keys alone, and keys that need a modifier, keep waiting.
+            return Clutter.EVENT_STOP;
+        });
+        this._syncMenu?.();
+    }
+
+    _stopRecording() {
+        if (this._recordHandler)
+            this._indicator?.menu.actor.disconnect(this._recordHandler);
+        this._recordHandler = 0;
+        this._recording = null;
+        this._syncMenu?.();
     }
 
     // Updates. The repository is private, so releases are read through the

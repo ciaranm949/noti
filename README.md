@@ -99,13 +99,13 @@ GNOME Shell on Wayland loads each extension's `extension.js` once per login and 
 |---|---|
 | Show or hide the widget | `Super+Shift+H`, or the tray menu |
 | Toggle click through | `Super+Shift+N`, right click the widget, or the tray menu |
-| See what is new in Teams | Click the Teams row, then click a section to open it |
+| See what is new in Teams | `Super+Shift+T`, or click the Teams row, then click a section to open it |
 | Open Outlook | Click its row |
 | Answer a call | Click the Teams row while it rings to switch to the call in Chrome |
-| Show agents | Click the Agents row, then click an agent to focus it |
+| Show agents | `Super+Shift+A`, or click the Agents row, then click an agent to focus it |
 | Move | Drag the widget; drop near a corner to snap |
 
-In click through mode the widget ignores the mouse, so use the shortcut or the tray menu to leave it. **Show for incoming calls** in the tray menu controls whether a hidden widget appears while a call rings.
+In click through mode the widget ignores the mouse, so use the shortcut or the tray menu to leave it. The Teams and Agents shortcuts still open their lists in click through mode, and show the widget if it is hidden. Press the same shortcut again to close the list. **Show for incoming calls** in the tray menu controls whether a hidden widget appears while a call rings.
 
 ## How it works
 
@@ -118,7 +118,7 @@ Microsoft changes the Teams and Outlook pages often. If a count or a call looks 
 
 ## Configuration
 
-Everything is in the tray menu. The settings live under `/org/gnome/shell/extensions/noti/` and can also be changed with `dconf-editor`, including the keyboard shortcuts and the edge margin.
+Everything is in the tray menu. To change a shortcut, open **Keyboard shortcuts**, click the shortcut and press the new keys. Esc cancels and Backspace turns the shortcut off. The settings live under `/org/gnome/shell/extensions/noti/` and can also be changed with `dconf-editor`, including the edge margin.
 
 ## Troubleshooting
 

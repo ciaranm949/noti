@@ -60,5 +60,13 @@
       <default>["&lt;Super&gt;&lt;Shift&gt;h"]</default>
       <summary>Show or hide the widget</summary>
     </key>
+    <key name="toggle-teams" type="as">
+      <default>["&lt;Super&gt;&lt;Shift&gt;t"]</default>
+      <summary>Show or hide the Teams list</summary>
+    </key>
+    <key name="toggle-agents" type="as">
+      <default>["&lt;Super&gt;&lt;Shift&gt;a"]</default>
+      <summary>Show or hide the agent list</summary>
+    </key>
   </schema>
 </schemalist>

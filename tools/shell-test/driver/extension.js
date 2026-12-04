@@ -102,6 +102,7 @@ export default class ShotsDriver extends Extension {
         const teamsClosed = !ext._openList && !ext._dropdown.visible;
         report(`teams test: ${teamsOpened && teamsClosed ? 'PASS' : 'FAIL'} (opened=${teamsOpened}, closed again=${teamsClosed})`);
         report(`socket test: ${socketResult}`);
+        report(`shortcut test: ${await this._shortcutTest(ext, now)}`);
         pointer.notify_absolute_motion(now(), 40, 760);
         await sleep(300);
 
@@ -200,6 +201,9 @@ export default class ShotsDriver extends Extension {
         ext._setUpdate('available', {latest: '9.9.9'});
         ext._indicator.menu.open(false);
         await shot('tray-menu', ext._indicator.menu.actor, 12);
+        ext._shortcutMenu.setSubmenuShown(true);
+        await shot('tray-shortcuts', ext._indicator.menu.actor, 12);
+        ext._shortcutMenu.setSubmenuShown(false);
         ext._indicator.menu.close(false);
 
         // The widget packs a signed copy of the Chrome extension at start.
@@ -208,6 +212,48 @@ export default class ShotsDriver extends Extension {
         report(`chrome pack test: ${/^[a-p]{32}$/.test(ext._chromeId ?? '') ? 'PASS' : 'FAIL'} (id=${ext._chromeId})`);
 
         await this._reloadTest();
+    }
+
+    // Presses the list shortcuts on a virtual keyboard, then records a new
+    // Teams shortcut through the tray menu and checks it works.
+    async _shortcutTest(ext, now) {
+        const seat = Clutter.get_default_backend().get_default_seat();
+        const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        const press = async (mods, key) => {
+            for (const m of mods)
+                keyboard.notify_keyval(now(), m, Clutter.KeyState.PRESSED);
+            keyboard.notify_keyval(now(), key, Clutter.KeyState.PRESSED);
+            keyboard.notify_keyval(now(), key, Clutter.KeyState.RELEASED);
+            for (const m of [...mods].reverse())
+                keyboard.notify_keyval(now(), m, Clutter.KeyState.RELEASED);
+            await sleep(400);
+        };
+        const superShift = [Clutter.KEY_Super_L, Clutter.KEY_Shift_L];
+        await press(superShift, Clutter.KEY_t);
+        const teamsOpened = ext._openList === 'teams';
+        await press(superShift, Clutter.KEY_a);
+        const agentsOpened = ext._openList === 'agents';
+        await press(superShift, Clutter.KEY_a);
+        const closed = ext._openList === null;
+
+        ext._indicator.menu.open(false);
+        await sleep(300);
+        ext._recordShortcut('toggle-teams');
+        await press([Clutter.KEY_Control_L, Clutter.KEY_Alt_L], Clutter.KEY_y);
+        const recorded = ext._settings.get_strv('toggle-teams')[0];
+        const label = ext._shortcutItems.find(i => i.name === 'toggle-teams').keysLabel.text;
+        ext._indicator.menu.close(false);
+        await sleep(300);
+        await press([Clutter.KEY_Control_L, Clutter.KEY_Alt_L], Clutter.KEY_y);
+        const newWorks = ext._openList === 'teams';
+        ext._openList = null;
+        ext._settings.reset('toggle-teams');
+        ext._refresh();
+        await sleep(200);
+
+        const ok = teamsOpened && agentsOpened && closed && recorded === '<Control><Alt>y' && label === 'Ctrl+Alt+Y' && newWorks;
+        return `${ok ? 'PASS' : 'FAIL'} (teams=${teamsOpened}, agents=${agentsOpened}, closed=${closed}, ` +
+            `recorded=${recorded}, label=${label}, new shortcut works=${newWorks})`;
     }
 
     // Connects as the Chrome extension would and checks a click on a Teams

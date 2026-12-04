@@ -65,8 +65,8 @@ PY
 
 # Waits up to five seconds for the extension to reach the given state.
 wait_for_state() {
-    local want="$1" i
-    for i in $(seq 1 50); do
+    local want="$1"
+    for _ in $(seq 1 50); do
         if gnome-extensions info "$uuid" 2>/dev/null | grep -q "State: $want\$"; then
             return 0
         fi

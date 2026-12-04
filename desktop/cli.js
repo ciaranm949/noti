@@ -19,6 +19,7 @@ const USAGE = `Usage:
   noti list
   noti connect claude|codex
   noti disconnect claude|codex
+  noti shell-hook bash|zsh|fish   (prints a script that reports long commands)
 
 Statuses: ${STATUSES.join(', ')}. A done or failed job shows in Noti until
 you click it, and clears itself after a day.`;
@@ -170,6 +171,13 @@ export async function main(argv) {
         console.log(`${command === 'connect' ? 'Connected' : 'Disconnected'} ${app} (${file})`);
         if (app === 'codex' && command === 'connect')
             console.log('Codex asks you to approve the new hooks the next time it starts.');
+        return 0;
+    }
+    if (command === 'shell-hook') {
+        if (!['bash', 'zsh', 'fish'].includes(args[0]))
+            throw new Error('shell-hook needs bash, zsh or fish');
+        const here = path.dirname(fileURLToPath(import.meta.url));
+        process.stdout.write(fs.readFileSync(path.join(here, 'shared', 'shell', `noti.${args[0]}`), 'utf8'));
         return 0;
     }
     if (command === 'hook') {

@@ -1,0 +1,38 @@
+# Noti shell hook for fish: commands that run longer than NOTI_SHELL_MIN
+# seconds (default 10) show in the widget's Jobs list, then turn done or
+# failed. Add to ~/.config/fish/config.fish:  noti shell-hook fish | source
+# NOTI_SHELL_IGNORE lists commands never reported, for example editors.
+function _noti_ignored
+    set -l list vim nvim vi nano less man top htop btop tmux ssh fzf emacs watch claude codex exit logout
+    set -q NOTI_SHELL_IGNORE; and set list (string split ' ' -- $NOTI_SHELL_IGNORE)
+    contains -- $argv[1] $list
+end
+
+function _noti_preexec --on-event fish_preexec
+    set -g _noti_pid
+    _noti_ignored (string split ' ' -- $argv[1])[1]; and return
+    set -g _noti_title $argv[1]
+    set -g _noti_count (math (string length -q -- $_noti_count; or echo 0) + 1)
+    set -g _noti_id shell-$fish_pid-$_noti_count
+    set -g _noti_flag (set -q TMPDIR; and echo $TMPDIR; or echo /tmp)/noti-shell-(id -u)-$fish_pid
+    rm -f $_noti_flag
+    set -l wait 10
+    set -q NOTI_SHELL_MIN; and set wait $NOTI_SHELL_MIN
+    sh -c 'sleep "$1" && noti set "$2" --title "$3" --detail "$4" --status working --quiet && : > "$5"' _ $wait $_noti_id $_noti_title $PWD $_noti_flag >/dev/null 2>&1 &
+    set -g _noti_pid (jobs --last --pid)
+    disown $_noti_pid 2>/dev/null
+end
+
+function _noti_postexec --on-event fish_postexec
+    set -l code $status
+    test -n "$_noti_pid"; or return
+    kill $_noti_pid >/dev/null 2>&1
+    set -g _noti_pid
+    test -e $_noti_flag; or return
+    rm -f $_noti_flag
+    if test $code -eq 0
+        noti set $_noti_id --title $_noti_title --status done >/dev/null 2>&1
+    else
+        noti set $_noti_id --title $_noti_title --status failed --detail "exit code $code" >/dev/null 2>&1
+    end
+end

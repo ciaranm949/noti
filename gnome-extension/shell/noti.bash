@@ -1,0 +1,56 @@
+# Noti shell hook for bash: commands that run longer than NOTI_SHELL_MIN
+# seconds (default 10) show in the widget's Jobs list, then turn done or
+# failed. Add to ~/.bashrc:  eval "$(noti shell-hook bash)"
+# NOTI_SHELL_IGNORE lists commands never reported, for example editors.
+_noti_ignored() {
+    case " ${NOTI_SHELL_IGNORE:-vim nvim vi nano less man top htop btop tmux ssh fzf emacs watch claude codex exit logout} " in
+        *" $1 "*) return 0 ;;
+    esac
+    return 1
+}
+
+_noti_preexec() {
+    _noti_pid=
+    _noti_ignored "${1%% *}" && return
+    _noti_title="$1"
+    _noti_count=$((${_noti_count:-0} + 1))
+    _noti_id="shell-$$-$_noti_count"
+    _noti_flag="${TMPDIR:-/tmp}/noti-shell-$UID-$$"
+    rm -f "$_noti_flag"
+    ( sleep "${NOTI_SHELL_MIN:-10}" &&
+      noti set "$_noti_id" --title "$_noti_title" --detail "$PWD" --status working --quiet &&
+      : > "$_noti_flag" ) > /dev/null 2>&1 &
+    _noti_pid=$!
+    disown "$_noti_pid" 2> /dev/null
+}
+
+_noti_precmd() {
+    local code=$1
+    _noti_ready=1
+    [[ -n "${_noti_pid:-}" ]] || return
+    kill "$_noti_pid" > /dev/null 2>&1
+    _noti_pid=
+    [[ -e "$_noti_flag" ]] || return
+    rm -f "$_noti_flag"
+    if [[ $code -eq 0 ]]; then
+        noti set "$_noti_id" --title "$_noti_title" --status done > /dev/null 2>&1
+    else
+        noti set "$_noti_id" --title "$_noti_title" --status failed --detail "exit code $code" > /dev/null 2>&1
+    fi
+}
+
+# bash has no preexec, so the DEBUG trap stands in: it fires before each
+# command, and the first one after the prompt is the one typed. A DEBUG trap
+# someone else set is left alone, and then only the finish is missed.
+_noti_debug() {
+    [[ -n "${COMP_LINE:-}" || -z "${_noti_ready:-}" ]] && return
+    [[ "$BASH_COMMAND" == _noti_precmd* ]] && return
+    _noti_ready=
+    _noti_preexec "$(HISTTIMEFORMAT='' history 1 | sed 's/^ *[0-9]* *//')"
+}
+
+if [[ -z "$(trap -p DEBUG)" ]]; then
+    trap '_noti_debug' DEBUG
+fi
+# The status of the last command is read first, before anything else runs.
+PROMPT_COMMAND="_noti_precmd \$?${PROMPT_COMMAND:+;$PROMPT_COMMAND}"

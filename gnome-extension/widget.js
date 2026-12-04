@@ -31,6 +31,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/providers/netlify.js
 // @include core/providers/notion.js
 // @include core/providers.js
+// @include core/webapps.js
 // @include core/ticktick.js
 // @include core/ics.js
 // @include core/meetings.js
@@ -219,7 +220,8 @@ export default class NotiWidget {
         this._prevCounts = {};
         this._titleCounts = {teams: 0, outlook: 0};
         this._pending = {teams: new Set(), outlook: new Set()};
-        this._web = {teams: {open: false, count: 0, sections: []}, outlook: {open: false, count: 0, sections: []}};
+        this._web = {teams: {open: false, count: 0, sections: []}, outlook: {open: false, count: 0, sections: []},
+            ...Object.fromEntries(WEB_APP_KEYS.map(key => [key, {open: false, count: 0}]))};
         this._webSeen = 0;
         this._chromeRunning = false;
         this._attention = [];
@@ -483,6 +485,11 @@ export default class NotiWidget {
     // text or name, its kind (idle, running, active, urgent, closed,
     // ringing) and how many things are running.
     _rowState(key, call) {
+        if (WEB_APPS[key]) {
+            const web = this._web[key];
+            const open = this._webMode() === 'live' && web.open;
+            return {available: open, count: open ? web.count : 0, kind: open && web.count > 0 ? 'active' : 'idle'};
+        }
         if (key === 'teams' || key === 'outlook') {
             const closed = this._isClosed(key);
             const n = this._countFor(key);
@@ -945,7 +952,7 @@ export default class NotiWidget {
         }
         if (!SOURCES[key].uri)
             return;
-        this._pending[key].clear();
+        this._pending[key]?.clear();
         this._refresh();
         // An open tab is brought forward; a new one only opens when there is none.
         if (this._webMode() === 'live' && this._web[key].open) {
@@ -2603,6 +2610,8 @@ export default class NotiWidget {
             const data = JSON.parse(new TextDecoder().decode(body.get_data()));
             for (const key of WEB_KEYS)
                 this._web[key] = parseWebEntry(data[key]);
+            for (const key of WEB_APP_KEYS)
+                this._web[key] = parseWebAppEntry(data[key]);
             if (Array.isArray(data.outlook?.meetings)) {
                 this._webMeetings = parseWebMeetings(data.outlook.meetings);
                 this._webMeetingsAt = GLib.get_monotonic_time();

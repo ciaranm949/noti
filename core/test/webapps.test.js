@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {WEB_APPS, parseWebAppEntry, titleCount} from '../webapps.js';
+import {SOURCES} from '../common.js';
+
+const read = file => fs.readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
+
+test('title counts', () => {
+    assert.equal(titleCount('(3) WhatsApp'), 3);
+    assert.equal(titleCount('Inbox (12) - me@example.com - Gmail'), 12);
+    assert.equal(titleCount('[4] general - Slack'), 4);
+    assert.equal(titleCount('3 new items - Acme - Slack'), 3);
+    assert.equal(titleCount('• Discord | #general'), 1);
+    assert.equal(titleCount('Telegram'), 0);
+    assert.equal(titleCount(''), 0);
+});
+
+test('entries are sanitised', () => {
+    assert.deepEqual(parseWebAppEntry({open: true, count: 4}), {open: true, count: 4});
+    assert.deepEqual(parseWebAppEntry({open: 'yes', count: -1}), {open: false, count: 0});
+    assert.deepEqual(parseWebAppEntry(undefined), {open: false, count: 0});
+});
+
+test('the extension repeats the hosts in core/webapps.js', () => {
+    const manifest = JSON.parse(read('chrome-extension/manifest.json'));
+    const content = read('chrome-extension/webapps.js');
+    const background = read('chrome-extension/background.js');
+    for (const [key, app] of Object.entries(WEB_APPS)) {
+        for (const host of app.hosts) {
+            assert.ok(manifest.host_permissions.includes(`https://${host}/*`), `${key} host permission`);
+            assert.ok(manifest.content_scripts.some(c => c.js.includes('webapps.js') && c.matches.includes(`https://${host}/*`)), `${key} content script`);
+            assert.ok(content.includes(`'${host}': '${key}'`), `${key} in webapps.js`);
+            assert.ok(background.includes(`${key}: ['https://${host}/*']`), `${key} in background.js`);
+        }
+        assert.ok(fs.existsSync(new URL(`../../gnome-extension/icons/${app.icon}-symbolic.svg`, import.meta.url)), `${key} icon`);
+        assert.ok(SOURCES[key].webApp);
+    }
+});

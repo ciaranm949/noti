@@ -23,6 +23,7 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 // @include core/providers/netlify.js
 // @include core/providers/notion.js
 // @include core/providers.js
+// @include core/webapps.js
 // @include core/themes.js
 // @include core/common.js
 

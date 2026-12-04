@@ -45,6 +45,7 @@ for file in "$root/gnome-extension/chrome-pack.py" "$root/gnome-extension/noti-c
     python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$file"
 done
 python3 -I "$root/scripts/test-cli.py"
+sh "$root/scripts/test-shell-hook.sh"
 
 echo "JSON"
 for file in "$root/gnome-extension/metadata.json" "$root/chrome-extension/manifest.json" "$root/desktop/package.json"; do

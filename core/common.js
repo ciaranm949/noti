@@ -3,6 +3,7 @@
 
 import {GITHUB_DEFAULTS} from './github.js';
 import {PROVIDER_LIST, providerDefaults} from './providers.js';
+import {WEB_APPS} from './webapps.js';
 
 export const STATUS_ORDER = {blocked: 0, done: 1, working: 2, idle: 3, unknown: 4};
 export const STATUS_WORDS = {
@@ -25,12 +26,15 @@ export const SOURCES = {
     jenkins: {name: 'Jenkins', icon: 'jenkins'},
     tasks: {name: 'Tasks', icon: 'tasks'},
     apps: {name: 'Apps', icon: 'apps'},
+    // Mail and chat tabs the Chrome extension reads, from core/webapps.js.
+    ...Object.fromEntries(Object.entries(WEB_APPS).map(([key, app]) => [key, {...app, webApp: true}])),
     // Token based services, from core/providers/.
     ...Object.fromEntries(PROVIDER_LIST.map(p => [p.key, {name: p.name, icon: p.icon, provider: true}])),
 };
 // Rows with a chip counting things in progress.
 export const CHIP_ROWS = new Set(['agents', 'claude', 'codex', 'jobs', 'prs', 'jenkins']);
 export const WEB_KEYS = ['teams', 'outlook'];
+export const WEB_APP_KEYS = Object.keys(WEB_APPS);
 
 // Integration settings, in config.json. The settings window writes it, so
 // nobody needs to edit it by hand.

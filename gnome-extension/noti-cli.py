@@ -7,6 +7,7 @@
   noti list
   noti connect claude|codex
   noti disconnect claude|codex
+  noti shell-hook bash|zsh|fish   (prints a script that reports long commands)
   noti hook claude|codex          (used by the hooks; reads the event on stdin)
 
 Statuses: working, waiting, done, failed, idle. A done or failed job shows
@@ -153,6 +154,7 @@ def main():
             p.add_argument('argv', nargs=argparse.REMAINDER)
     sub.add_parser('clear').add_argument('id')
     sub.add_parser('list')
+    sub.add_parser('shell-hook').add_argument('shell', choices=['bash', 'zsh', 'fish'])
     for name in ('connect', 'disconnect', 'hook'):
         sub.add_parser(name).add_argument('app', choices=['claude', 'codex'])
     args = parser.parse_args()
@@ -187,6 +189,9 @@ def main():
             return 1
         for job in jobs:
             print(f"{job['status']:8} {job['id']:24} {job['title']}" + (f"  ({job['detail']})" if job.get('detail') else ''))
+        return 0
+    if args.command == 'shell-hook':
+        print((pathlib.Path(__file__).resolve().parent / 'shell' / f'noti.{args.shell}').read_text(), end='')
         return 0
     if args.command in ('connect', 'disconnect'):
         set_hooks(args.app, args.command == 'connect')

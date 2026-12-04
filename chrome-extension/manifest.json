@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Noti for Chrome",
   "version": "2.6.0",
-  "description": "Sends Teams and Outlook unread counts, Teams activity, missed calls and incoming calls to the Noti desktop widget on this computer.",
+  "description": "Sends Teams and Outlook unread counts, Teams activity, missed calls and incoming calls, plus unread counts from Gmail, Slack, Discord, WhatsApp Web and Telegram Web, to the Noti desktop widget on this computer.",
   "icons": {
     "16": "icons/noti-16.png",
     "32": "icons/noti-32.png",
@@ -22,6 +22,11 @@
     "https://outlook.office365.com/*",
     "https://outlook.live.com/*",
     "https://outlook.cloud.microsoft/*",
+    "https://mail.google.com/*",
+    "https://app.slack.com/*",
+    "https://discord.com/*",
+    "https://web.whatsapp.com/*",
+    "https://web.telegram.org/*",
     "http://127.0.0.1:47821/*"
   ],
   "background": {
@@ -40,6 +45,19 @@
       ],
       "js": [
         "content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://mail.google.com/*",
+        "https://app.slack.com/*",
+        "https://discord.com/*",
+        "https://web.whatsapp.com/*",
+        "https://web.telegram.org/*"
+      ],
+      "js": [
+        "webapps.js"
       ],
       "run_at": "document_idle"
     }

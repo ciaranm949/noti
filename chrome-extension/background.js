@@ -12,6 +12,12 @@ const PATTERNS = {
         'https://outlook.live.com/*',
         'https://outlook.cloud.microsoft/*',
     ],
+    // Mail and chat apps, as in core/webapps.js.
+    gmail: ['https://mail.google.com/*'],
+    slack: ['https://app.slack.com/*'],
+    discord: ['https://discord.com/*'],
+    whatsapp: ['https://web.whatsapp.com/*'],
+    telegram: ['https://web.telegram.org/*'],
 };
 
 // Service workers sleep, so per tab readings live in session storage.
@@ -68,7 +74,7 @@ async function report() {
     connect();
 }
 
-// Commands from the widget: focusApp with teams or outlook when its row is
+// Commands from the widget: focusApp with an app name when its row is
 // clicked, focusCall when its ringing Teams row is clicked,
 // openTeams with a section name, such as Calls, when one is clicked in its
 // Teams list, or an empty name to just show Teams.
@@ -79,7 +85,7 @@ async function runCommand(command) {
             await focusTab(tab);
     }
     // focusApp brings the open Teams or Outlook tab forward, and never opens a new one.
-    if (command.focusApp === 'teams' || command.focusApp === 'outlook') {
+    if (Object.hasOwn(PATTERNS, command.focusApp)) {
         const tab = await appTab(command.focusApp);
         if (tab)
             await focusTab(tab);

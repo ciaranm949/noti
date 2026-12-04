@@ -14,6 +14,7 @@ fs.mkdirSync(path.join(shared, 'core'), {recursive: true});
 // Everything in core/ except its tests, including the providers folder.
 fs.cpSync(path.join(root, 'core'), path.join(shared, 'core'), {recursive: true, filter: source => !source.includes(`${path.sep}test`)});
 fs.cpSync(path.join(root, 'gnome-extension', 'icons'), path.join(shared, 'icons'), {recursive: true});
+fs.cpSync(path.join(root, 'gnome-extension', 'shell'), path.join(shared, 'shell'), {recursive: true});
 fs.cpSync(path.join(root, 'chrome-extension'), path.join(shared, 'chrome-extension'), {recursive: true});
 
 // The app and the Chrome extension report the same version.

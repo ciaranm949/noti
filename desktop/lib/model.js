@@ -14,6 +14,7 @@ import {GITHUB_API, githubQuery, parsePullRequests} from '../shared/core/github.
 import {hasHooks} from '../shared/core/hooks.js';
 import {eventsBetween} from '../shared/core/ics.js';
 import {jenkinsUrls, parseJenkins} from '../shared/core/jenkins.js';
+import {WEB_APPS, parseWebAppEntry} from '../shared/core/webapps.js';
 import {PROVIDER_LIST, PROVIDERS, parseProvider, providerConfigured, providerError} from '../shared/core/providers.js';
 import {expireJobs, parseJob, seeJob, setJob, summarizeJobs} from '../shared/core/jobs.js';
 import {MEETING_REMIND_MINUTES, MEETING_SOON_MINUTES, meetingWhen, upcomingMeetings} from '../shared/core/meetings.js';
@@ -251,6 +252,8 @@ export class Model extends EventEmitter {
     onState(data) {
         for (const key of WEB_KEYS)
             this.web[key] = parseWebEntry(data?.[key]);
+        for (const key of Object.keys(WEB_APPS))
+            this.web[key] = parseWebAppEntry(data?.[key]);
         if (Array.isArray(data?.outlook?.meetings)) {
             this.webMeetings = parseWebMeetings(data.outlook.meetings);
             this.webMeetingsAt = Date.now();
@@ -592,6 +595,11 @@ export class Model extends EventEmitter {
                 return {available: true, count, kind: 'ringing', badge: 'CALL', name: call.caller || 'Incoming call', icon: 'call'};
             return {available: true, closed, count: closed ? 0 : count, kind: closed ? 'closed' : (count > 0 ? 'active' : 'idle')};
         }
+        if (WEB_APPS[key]) {
+            const web = this.web[key];
+            const open = Boolean(this.webLive() && web?.open);
+            return {available: open, count: open ? web.count : 0, kind: open && web.count > 0 ? 'active' : 'idle'};
+        }
         if (key === 'meeting')
             return this.meetingRow();
         if (key === 'agents') {
@@ -853,7 +861,7 @@ export class Model extends EventEmitter {
             this.refresh();
             return;
         }
-        if (key === 'teams' || key === 'outlook')
+        if (key === 'teams' || key === 'outlook' || WEB_APPS[key])
             this.openApp(key);
     }
 

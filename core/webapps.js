@@ -1,0 +1,34 @@
+// Mail and chat web apps the Chrome extension reads an unread count from.
+// The count comes from the page itself, or from the tab title. Teams and
+// Outlook are separate: they also read sections, calls and meetings.
+//
+// chrome-extension/webapps.js and background.js repeat the hosts, because
+// extension scripts cannot import this file; a test keeps them in step.
+
+export const WEB_APPS = {
+    gmail: {name: 'Gmail', icon: 'mail', uri: 'https://mail.google.com', hosts: ['mail.google.com'], match: /gmail/i},
+    slack: {name: 'Slack', icon: 'chat', uri: 'https://app.slack.com', hosts: ['app.slack.com'], match: /slack/i},
+    discord: {name: 'Discord', icon: 'chat', uri: 'https://discord.com/app', hosts: ['discord.com'], match: /discord/i},
+    whatsapp: {name: 'WhatsApp', icon: 'chat', uri: 'https://web.whatsapp.com', hosts: ['web.whatsapp.com'], match: /whatsapp/i},
+    telegram: {name: 'Telegram', icon: 'chat', uri: 'https://web.telegram.org', hosts: ['web.telegram.org'], match: /telegram/i},
+};
+
+// Unread count in a tab title: "(3) WhatsApp", "[3] Chat", "3 new items",
+// "Inbox (12) - me@example.com". A bullet or star prefix means "something
+// unread" and counts as one.
+export function titleCount(title) {
+    const text = String(title ?? '');
+    const number = text.match(/\((\d{1,4})\+?\)/) ?? text.match(/\[(\d{1,4})\+?\]/) ??
+        text.match(/\b(\d{1,4})\+?\s+(?:new|unread)\b/i);
+    if (number)
+        return parseInt(number[1], 10);
+    return /^\s*[•*!]/.test(text) ? 1 : 0;
+}
+
+// One app's entry in a Chrome extension report.
+export function parseWebAppEntry(entry) {
+    return {
+        open: entry?.open === true,
+        count: Number.isInteger(entry?.count) && entry.count > 0 ? entry.count : 0,
+    };
+}

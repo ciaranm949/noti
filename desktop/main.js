@@ -46,9 +46,12 @@ const selfTestDir = process.argv.find(a => a.startsWith('--self-test='))?.slice(
 if (selfTestDir) {
     // A throwaway data folder, so a test never touches real settings.
     app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'noti-selftest-')));
-} else if (!app.requestSingleInstanceLock()) {
-    app.quit();
 }
+// A second copy only tells the first to show its widget, then exits.
+// app.quit() would let startup carry on, so exit at once.
+const primary = Boolean(selfTestDir) || app.requestSingleInstanceLock();
+if (!primary)
+    app.exit(0);
 
 if (isWindows)
     app.setAppUserModelId('io.github.ciaranm949.noti');
@@ -723,6 +726,8 @@ app.on('window-all-closed', () => {
 });
 app.on('before-quit', () => noti?.stop());
 app.whenReady().then(async () => {
+    if (!primary)
+        return;
     if (isMac)
         app.dock?.hide();
     noti = new NotiApp();

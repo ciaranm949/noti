@@ -96,10 +96,6 @@ How it works: Chrome only installs extensions from outside its store when a Chro
 
 The tray menu shows whether the extension is connected. Without it, Noti falls back to browser window titles and desktop notifications, which only see the active tab.
 
-### Moving from Ash Notify Widget
-
-Noti was called Ash Notify Widget before version 2.0.0. Running `./install.sh` replaces it and keeps your settings, then asks you to log out once, because the extension's ID changed. If you loaded the old Ash Notify Bridge extension by hand, remove it at `chrome://extensions` and install Noti for Chrome from the tray menu instead.
-
 ## Windows and macOS
 
 Download the app from the [releases page](https://github.com/ciaranm949/noti/releases), or with the GitHub CLI:

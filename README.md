@@ -181,6 +181,22 @@ The settings are saved in `~/.config/noti/config.json` (on the desktop app, in t
 
 Noti reloads the file when you save it. It is readable only by you, as it can hold tokens.
 
+### Setup
+
+Noti sets up what it can on its own, the first time it runs, wherever nothing needs a decision from you:
+
+- connects Claude Code and Codex when they are installed (your own hooks are left alone, and a backup is kept),
+- adds the terminal hook to your shell's startup file (zsh, bash or fish) inside a marked block, and puts its own `noti` command on the path without a password,
+- takes the GitHub token from the GitHub CLI when it is signed in (`gh auth login`), so you do not make one.
+
+It tells you what it did. **Settings, Setup** lists each step with Undo, and a **Set up everything** button for anything you skipped. Steps that need a browser or a password, such as the Chrome extension, stay one click away there.
+
+### System and Reminders
+
+- **System** appears only when something needs a look: a low battery that is not charging, a nearly full disk, or a VPN that was connected and dropped (it fades after 15 minutes, so an intended disconnect does not nag). Nothing to set up; the thresholds are in Settings.
+- **Reminders** (Mac only) shows Apple Reminders due today or overdue. macOS asks once to let Noti control Reminders; choose Allow.
+- **GitHub Actions:** failed runs from the repositories you pushed to lately appear in the GitHub list, until a newer run of that workflow passes. Switch it off in the GitHub settings.
+
 ### Export and import
 
 **Settings, Export and import** saves how the widget looks and which integrations are set up to a file, and loads it again, for example on a new computer. Tokens, client secrets and calendar links are never exported, and an import keeps the credentials already on that computer.

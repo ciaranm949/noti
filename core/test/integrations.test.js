@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
 import {expireJobs, parseJob, seeJob, setJob, summarizeJobs} from '../jobs.js';
-import {githubQuery, parsePullRequests} from '../github.js';
+import {actionsRunsUrl, githubQuery, parseActionRepos, parseFailedRuns, parsePullRequests, withFailedRuns} from '../github.js';
 import {jenkinsUrls, parseJenkins} from '../jenkins.js';
 import {dueTasks} from '../ticktick.js';
 
@@ -90,4 +90,23 @@ test('github: drafts, review requests and bad tokens follow the settings', () =>
     assert.ok(!/pullRequests/.test(githubQuery({mine: false})));
     assert.ok(/pullRequests/.test(githubQuery({})) && /review-requested/.test(githubQuery({})));
     assert.throws(() => parsePullRequests({errors: [{message: 'Bad credentials'}]}), /Bad credentials/);
+});
+
+test('github actions: only the newest run of a workflow that failed counts', () => {
+    assert.deepEqual(parseActionRepos([{full_name: 'a/b'}, {full_name: 'a/old', archived: true}, {}]), ['a/b']);
+    assert.match(actionsRunsUrl('a/b', 'me', Date.parse('2026-12-04T00:00:00Z')), /actor=me.*created=%3E%3D2026-12-02/);
+    const runs = [{repo: 'a/b', json: {workflow_runs: [
+        {workflow_id: 1, head_branch: 'main', created_at: '2026-12-04T10:00:00Z', conclusion: 'failure', name: 'Build', html_url: 'https://github.com/a/b/actions/runs/2', run_number: 2},
+        {workflow_id: 1, head_branch: 'main', created_at: '2026-12-04T09:00:00Z', conclusion: 'success', name: 'Build', html_url: 'https://github.com/a/b/actions/runs/1', run_number: 1},
+        {workflow_id: 2, head_branch: 'main', created_at: '2026-12-04T08:00:00Z', conclusion: 'failure', name: 'Lint', html_url: 'https://github.com/a/b/actions/runs/3', run_number: 3},
+        {workflow_id: 2, head_branch: 'main', created_at: '2026-12-04T11:00:00Z', conclusion: 'success', name: 'Lint', html_url: 'https://github.com/a/b/actions/runs/4', run_number: 4},
+        {workflow_id: 3, head_branch: 'dev', created_at: '2026-12-04T11:00:00Z', conclusion: null, name: 'Deploy', html_url: 'https://github.com/a/b/actions/runs/5', run_number: 5},
+    ]}}];
+    const items = parseFailedRuns(runs);
+    assert.deepEqual(items.map(i => i.title), ['Build failed']);
+    const merged = withFailedRuns({items: [{id: 'p', status: 'done'}], working: 0, attention: 0}, items);
+    assert.equal(merged.items[0].status, 'failed');
+    assert.equal(merged.attention, 1);
+    assert.equal(withFailedRuns(null, items), null);
+    assert.ok(/login/.test(githubQuery({mine: true})) && /login/.test(githubQuery({mine: false})));
 });

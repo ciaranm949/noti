@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-import {HOOK_PORT, withCodexHooksFeature, withHooks} from './shared/core/hooks.js';
+import {HOOK_PORT, hasHooks, withCodexHooksFeature, withHooks} from './shared/core/hooks.js';
 
 const BASE = `http://127.0.0.1:${process.env.NOTI_PORT || HOOK_PORT}`;
 const STATUSES = ['working', 'waiting', 'done', 'failed', 'idle'];
@@ -20,12 +20,21 @@ const USAGE = `Usage:
   noti connect claude|codex
   noti disconnect claude|codex
   noti shell-hook bash|zsh|fish   (prints a script that reports long commands)
+  noti setup [status|run|shell|no-shell]   (sets Noti up: hooks, terminal hook)
 
 Statuses: ${STATUSES.join(', ')}. A done or failed job shows in Noti until
 you click it, and clears itself after a day.`;
 
 export function hookFile(app, home = os.homedir()) {
     return app === 'claude' ? path.join(home, '.claude', 'settings.json') : path.join(home, '.codex', 'hooks.json');
+}
+
+function hooksConnected(app) {
+    try {
+        return hasHooks(fs.readFileSync(hookFile(app), 'utf8'), app);
+    } catch (_e) {
+        return false;
+    }
 }
 
 // Writes through a temporary file, keeping one backup of the file as it was
@@ -171,6 +180,23 @@ export async function main(argv) {
         console.log(`${command === 'connect' ? 'Connected' : 'Disconnected'} ${app} (${file})`);
         if (app === 'codex' && command === 'connect')
             console.log('Codex asks you to approve the new hooks the next time it starts.');
+        return 0;
+    }
+    if (command === 'setup') {
+        const what = args[0] ?? 'status';
+        const {currentShell, setShell, shellInstalled} = await import('./lib/setup.js');
+        if (what === 'status') {
+            const plan = currentShell();
+            console.log(JSON.stringify({
+                claude: {installed: fs.existsSync(path.dirname(hookFile('claude'))), connected: hooksConnected('claude')},
+                codex: {installed: fs.existsSync(path.dirname(hookFile('codex'))), connected: hooksConnected('codex')},
+                shell: {shell: plan?.shell ?? null, file: plan?.file ?? null, installed: shellInstalled(plan)},
+            }));
+        } else if (what === 'shell' || what === 'no-shell') {
+            setShell(what === 'shell');
+        } else {
+            throw new Error('setup takes status, shell or no-shell');
+        }
         return 0;
     }
     if (command === 'shell-hook') {

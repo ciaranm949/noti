@@ -110,6 +110,9 @@ export async function selfTest(noti, dir) {
         }
     };
 
+    // This computer's own battery and disk must not change what the test sees.
+    model.pollSystem = () => {};
+    model.localData.system = null;
     loadSample(model);
     settings.set('hiddenRows', []);
     await sleep(800);
@@ -495,6 +498,23 @@ export async function selfTest(noti, dir) {
         await sleep(600);
         const back = win.getBounds().x + win.getBounds().width <= area.x + area.width;
         report('autohide', away && edge && glow && back, `away=${away} edge=${edge} glow=${glow} back=${back}`);
+    });
+
+    await attempt('system', async () => {
+        model.localData.system = {items: [{id: 'battery', title: 'Battery low', note: '12%', status: 'waiting', url: ''}], attention: 1, working: 0};
+        model.refresh();
+        const shown = Boolean(model.rows.system?.visible) && model.listFor('system')[0].items.length === 1;
+        model.localData.system = null;
+        model.refresh();
+        report('system', shown && !model.rows.system.visible && model.config.system.batteryPercent === 20, `shown=${shown}`);
+    });
+
+    await attempt('setup', async () => {
+        const items = noti.setupItems();
+        const keys = items.map(i => i.key).join(',');
+        const data = noti.settingsData();
+        const states = items.every(i => ['done', 'todo', 'unavailable'].includes(i.state));
+        report('setup', keys === 'claude,codex,shell,command,github,chrome,login' && states && data.setup.length === items.length, `items=${keys}`);
     });
 
     await attempt('tray', async () => {

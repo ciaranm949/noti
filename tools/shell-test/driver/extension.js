@@ -58,6 +58,9 @@ export default class ShotsDriver extends Extension {
 
         const s = ext._settings;
         ext._pulseArmed = false;
+        // This computer's own battery and disk must not change what the test sees.
+        ext._pollSystem = () => {};
+        ext._localData.system = null;
         s.set_string('theme', 'dark');
         s.set_string('layout', 'standard');
         s.set_boolean('ghost', false);
@@ -149,6 +152,8 @@ export default class ShotsDriver extends Extension {
         report(`prefs test: ${await this._prefsTest(ext, shot, 'appearance')}`);
         report(`prefs github test: ${await this._prefsTest(ext, shot, 'github')}`);
         report(`prefs alerts test: ${await this._prefsTest(ext, shot, 'alerts')}`);
+        report(`prefs setup test: ${await this._prefsTest(ext, shot, 'setup')}`);
+        report(`prefs system test: ${await this._prefsTest(ext, shot, 'system')}`);
         report(`prefs backup test: ${await this._prefsTest(ext, shot, 'backup')}`);
 
         agents(false);
@@ -302,6 +307,18 @@ export default class ShotsDriver extends Extension {
         const order = kids.indexOf(ext._rows.jobs.row) < kids.indexOf(ext._rows.claude.row) && kids.indexOf(ext._rows.claude.row) < kids.indexOf(ext._rows.teams.row);
         s.set_strv('row-order', []);
 
+        // The System row shows when something needs a look, and not otherwise.
+        ext._localData.system = {items: [{id: 'battery', title: 'Battery low', note: '12%', status: 'waiting', url: ''}], attention: 1, working: 0};
+        ext._refresh();
+        const systemShown = ext._rows.system.row.visible && ext._listFor('system')[0].items.length === 1;
+        ext._localData.system = null;
+        ext._refresh();
+        const systemHidden = !ext._rows.system.row.visible;
+        const systemOk = systemShown && systemHidden;
+        // The row appearing is a new item, so it pulsed; start the auto hide check calm.
+        ext._pulseArmed = false;
+        await sleep(2000);
+
         // Quick list.
         ext._openList = 'quick';
         ext._refresh();
@@ -320,13 +337,13 @@ export default class ShotsDriver extends Extension {
         ext._flashEdge(true);
         // With animations off, as in this headless shell, the glow runs and ends at once.
         const glow = (ext._glowCount ?? 0) === before + 1;
-        const glowInfo = `count=${ext._glowCount} visible=${ext._glow?.visible} dnd=${ext._dndNow()} away=${ext._isAway()}`;
+        const glowInfo = `ptr=${global.get_pointer()} pos=${ext._actor.get_transformed_position()} size=${ext._actor.get_transformed_size()} timer=${ext._autoTimer} goal=${ext._slideGoal} vis=${ext._actor.visible} open=${ext._openList} ring=${Boolean(ext._ringing)} alert=${ext._alerting} drag=${ext._dragging} count=${ext._glowCount} visible=${ext._glow?.visible} dnd=${ext._dndNow()} away=${ext._isAway()}`;
         s.set_boolean('auto-hide', false);
         await sleep(600);
         const [x2] = ext._actor.get_position();
         const returned = x2 + ext._actor.width <= monitor.x + monitor.width;
-        const ok = layoutsOk && expands && held && ruled && urgentOnly && urgentOk && snoozed && back && order && quick && away && edge && glow && returned;
-        return `${ok ? 'PASS' : 'FAIL'} (layouts=${JSON.stringify(layouts)} expands=${expands} dnd=${held} rule=${ruled}/${urgentOnly}/${urgentOk} snooze=${snoozed}/${back} order=${order} quick=${quick} away=${away} edge=${edge} glow=${glow} [${glowInfo}] returned=${returned})`;
+        const ok = layoutsOk && expands && held && ruled && urgentOnly && urgentOk && snoozed && back && order && systemOk && quick && away && edge && glow && returned;
+        return `${ok ? 'PASS' : 'FAIL'} (layouts=${JSON.stringify(layouts)} expands=${expands} dnd=${held} rule=${ruled}/${urgentOnly}/${urgentOk} snooze=${snoozed}/${back} order=${order} system=${systemOk} quick=${quick} away=${away} edge=${edge} glow=${glow} [${glowInfo}] returned=${returned})`;
     }
 
     // Appearance settings: a locked widget stays solid, opacity and border

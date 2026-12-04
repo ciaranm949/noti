@@ -27,6 +27,7 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 // @include core/webapps.js
 // @include core/themes.js
 // @include core/qol.js
+// @include core/localrows.js
 // @include core/common.js
 // @include core/transfer.js
 
@@ -87,10 +88,12 @@ export default class NotiPreferences extends ExtensionPreferences {
         window.set_search_enabled(true);
 
         const pages = {
+            setup: this._setupPage(),
             appearance: this._appearancePage(),
             rows: this._rowsPage(),
             alerts: this._alertsPage(),
             chrome: this._chromePage(),
+            system: this._systemPage(),
             github: this._githubPage(),
             jenkins: this._jenkinsPage(),
             calendar: this._calendarPage(),
@@ -321,6 +324,91 @@ export default class NotiPreferences extends ExtensionPreferences {
         }
     }
 
+    // Runs the noti command and returns its output, or null when it fails.
+    _cli(...args) {
+        try {
+            const proc = Gio.Subprocess.new(['python3', GLib.build_filenamev([this.path, 'noti-cli.py']), ...args],
+                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+            const [, out] = proc.communicate_utf8(null, null);
+            return proc.get_exit_status() === 0 ? out : null;
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    _setupPage() {
+        const page = this._page('setup', 'Setup', 'emblem-ok-symbolic');
+        this._setupPageWidget = page;
+        this._fillSetup();
+        return page;
+    }
+
+    // Built again after each step, so the buttons show what is now true.
+    _fillSetup() {
+        const page = this._setupPageWidget;
+        for (const group of this._setupGroups ?? [])
+            page.remove(group);
+        let status = {};
+        try {
+            status = JSON.parse(this._cli('setup', 'status') ?? '{}');
+        } catch (_e) {
+            status = {};
+        }
+        const hasToken = Boolean(this._config?.github?.token) || Boolean(mergeConfig(readConfig()).github.token);
+        const items = [
+            ['claude', 'Claude Code', 'Sessions report to Noti, so you see which need you.', status.claude, 'Claude Code is not installed.'],
+            ['codex', 'Codex', 'Sessions report to Noti. Codex asks you to approve the hook once.', status.codex, 'Codex is not installed.'],
+            ['shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs, then turn done or failed.',
+                status.shell?.shell ? {installed: true, connected: status.shell.installed} : null, 'Your shell is not zsh, bash or fish.'],
+            ['github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
+                hasToken ? {installed: true, connected: true} : (status.gh?.available ? {installed: true, connected: false} : null),
+                'Install the GitHub CLI and run gh auth login, or add a token on the GitHub page.'],
+        ];
+        const todo = items.filter(([, , , info]) => info?.installed && !info.connected).length;
+        const head = new Adw.PreferencesGroup({
+            title: 'Setup',
+            description: 'Noti sets itself up the first time it runs, wherever it needs no decision from you. Here is what is done, and what you can still do with one click.',
+        });
+        const all = new Adw.ActionRow({title: 'Set up everything', subtitle: todo > 0 ? `${todo} thing${todo === 1 ? '' : 's'} left that Noti can do.` : 'Nothing left to do.'});
+        const allButton = new Gtk.Button({label: 'Set up everything', valign: Gtk.Align.CENTER, css_classes: ['suggested-action'], sensitive: todo > 0});
+        allButton.connect('clicked', () => {
+            this._cli('setup', 'run');
+            this._config = mergeConfig(readConfig());
+            this._fillSetup();
+        });
+        all.add_suffix(allButton);
+        head.add(all);
+        const group = new Adw.PreferencesGroup();
+        for (const [key, title, subtitle, info, reason] of items) {
+            const row = new Adw.ActionRow({title, subtitle: info ? subtitle : reason});
+            if (info) {
+                const undoable = key !== 'github';
+                const button = new Gtk.Button({
+                    label: info.connected ? 'Undo' : 'Set up', valign: Gtk.Align.CENTER,
+                    css_classes: info.connected ? [] : ['suggested-action'], visible: !info.connected || undoable,
+                });
+                if (info.connected)
+                    row.add_prefix(new Gtk.Image({icon_name: 'emblem-ok-symbolic', css_classes: ['success']}));
+                button.connect('clicked', () => {
+                    const on = !info.connected;
+                    if (key === 'claude' || key === 'codex')
+                        this._cli(on ? 'connect' : 'disconnect', key);
+                    else if (key === 'shell')
+                        this._cli('setup', on ? 'shell' : 'no-shell');
+                    else
+                        this._cli('setup', 'github');
+                    this._config = mergeConfig(readConfig());
+                    this._fillSetup();
+                });
+                row.add_suffix(button);
+            }
+            group.add(row);
+        }
+        this._setupGroups = [head, group];
+        page.add(head);
+        page.add(group);
+    }
+
     _alertsPage() {
         const page = this._page('alerts', 'Alerts', 'preferences-system-notifications-symbolic');
         const time = (group, title, key) => {
@@ -373,6 +461,30 @@ export default class NotiPreferences extends ExtensionPreferences {
         return page;
     }
 
+    _systemPage() {
+        const page = this._page('system', 'System', 'computer-symbolic');
+        const group = new Adw.PreferencesGroup({
+            title: 'System',
+            description: 'The System row appears only when something needs a look. Nothing to set up: it is on already.',
+        });
+        this._configSwitch(group, 'system', 'enabled', 'Show System', null);
+        this._configSwitch(group, 'system', 'battery', 'Low battery', 'When the battery is low and not charging.');
+        this._spin(group, 'system', 'batteryPercent', 'Battery warning at', 'Percent left.', 5, 50);
+        this._configSwitch(group, 'system', 'disk', 'Low disk space', 'When the disk holding your home folder is nearly full.');
+        this._spin(group, 'system', 'diskPercent', 'Disk warning at', 'Percent free.', 2, 50);
+        this._configSwitch(group, 'system', 'vpn', 'VPN dropped', 'When a VPN that was connected disconnects. It fades after 15 minutes.');
+        page.add(group);
+        return page;
+    }
+
+    _spin(group, section, key, title, subtitle, min, max) {
+        const row = new Adw.SpinRow({
+            title, subtitle, adjustment: new Gtk.Adjustment({lower: min, upper: max, step_increment: 1, value: this._config[section][key]}),
+        });
+        row.connect('notify::value', debounced(() => saveConfig(section, {[key]: Math.round(row.get_value())})));
+        group.add(row);
+    }
+
     _githubPage() {
         const page = this._page('github', 'GitHub', 'software-update-available-symbolic');
         this._guide(page, 'Set up', [
@@ -395,6 +507,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         const option = (key, title, subtitle) => this._switch(show, title, subtitle, () => (this._config.github[key] ?? defaults[key]) !== false,
             v => saveConfig('github', {[key]: v}));
         option('mine', 'My pull requests', 'Your open pull requests, with whether their checks pass.');
+        option('actions', 'Failed Actions runs', 'Failed GitHub Actions runs from the repositories you pushed to lately, until a newer run passes.');
         option('drafts', 'Include drafts', 'Off shows only pull requests that are ready for review.');
         option('reviewRequests', 'Review requests', 'Open pull requests where someone asked you to review.');
         page.add(show);

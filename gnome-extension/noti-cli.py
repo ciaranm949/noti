@@ -8,6 +8,7 @@
   noti connect claude|codex
   noti disconnect claude|codex
   noti shell-hook bash|zsh|fish   (prints a script that reports long commands)
+  noti setup [status|run|shell|no-shell]   (sets Noti up: hooks, terminal hook, GitHub token)
   noti hook claude|codex          (used by the hooks; reads the event on stdin)
 
 Statuses: working, waiting, done, failed, idle. A done or failed job shows
@@ -137,6 +138,132 @@ def enable_codex_hooks():
     config.write_text(text)
 
 
+BLOCK_START = '# >>> noti shell hook >>>'
+BLOCK_END = '# <<< noti shell hook <<<'
+
+
+def shell_plan():
+    """The shell's startup file: (shell, path, whole), or None for other shells."""
+    home = pathlib.Path.home()
+    name = os.path.basename(os.environ.get('SHELL', ''))
+    if name == 'zsh':
+        return 'zsh', pathlib.Path(os.environ.get('ZDOTDIR') or home) / '.zshrc', False
+    if name == 'bash':
+        return 'bash', home / ('.bash_profile' if sys.platform == 'darwin' else '.bashrc'), False
+    if name == 'fish':
+        return 'fish', home / '.config' / 'fish' / 'conf.d' / 'noti.fish', True
+    return None
+
+
+def shell_block(shell):
+    if shell == 'fish':
+        line = 'if command -q noti\n    noti shell-hook fish | source\nend'
+    else:
+        line = f'command -v noti >/dev/null 2>&1 && eval "$(noti shell-hook {shell})"'
+    return f'{BLOCK_START}\n{line}\n{BLOCK_END}\n'
+
+
+def shell_installed():
+    plan = shell_plan()
+    if not plan or not plan[1].exists():
+        return False
+    text = plan[1].read_text()
+    return BLOCK_START in text and BLOCK_END in text
+
+
+def set_shell(install):
+    plan = shell_plan()
+    if not plan:
+        sys.exit('noti: only zsh, bash and fish are supported')
+    shell, path, _whole = plan
+    text = path.read_text() if path.exists() else ''
+    has = BLOCK_START in text and BLOCK_END in text
+    if install and not has:
+        gap = '' if text == '' or text.endswith('\n\n') else ('\n' if text.endswith('\n') else '\n\n')
+        text = text + gap + shell_block(shell)
+    elif not install and has:
+        start, end = text.index(BLOCK_START), text.index(BLOCK_END) + len(BLOCK_END)
+        if text[end:end + 1] == '\n':
+            end += 1
+        text = re.sub(r'\n\n$', '\n', text[:start]) + text[end:]
+    else:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    backup = path.with_name(path.name + '.noti-backup')
+    if path.exists() and not backup.exists():
+        shutil.copy2(path, backup)
+    path.write_text(text)
+
+
+def hooks_connected(app):
+    path = hook_file(app)
+    try:
+        return HOOK_MARK in path.read_text()
+    except OSError:
+        return False
+
+
+def setup_status():
+    plan = shell_plan()
+    return {
+        'claude': {'installed': hook_file('claude').parent.is_dir(), 'connected': hooks_connected('claude')},
+        'codex': {'installed': hook_file('codex').parent.is_dir(), 'connected': hooks_connected('codex')},
+        'shell': {'shell': plan[0] if plan else None, 'file': str(plan[1]) if plan else None, 'installed': shell_installed()},
+        'gh': {'available': shutil.which('gh') is not None},
+    }
+
+
+def gh_token():
+    """The token the GitHub CLI is signed in with, or an empty string."""
+    gh = shutil.which('gh')
+    if not gh:
+        return ''
+    try:
+        out = subprocess.run([gh, 'auth', 'token'], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    return out.stdout.strip() if out.returncode == 0 else ''
+
+
+def config_path():
+    return pathlib.Path(os.environ.get('XDG_CONFIG_HOME') or pathlib.Path.home() / '.config') / 'noti' / 'config.json'
+
+
+def set_github_token():
+    """Uses the GitHub CLI's token when none is set. Returns True when one was added."""
+    path = config_path()
+    try:
+        config = json.loads(path.read_text()) if path.exists() else {}
+    except ValueError:
+        return False
+    if (config.get('github') or {}).get('token'):
+        return False
+    token = gh_token()
+    if not token:
+        return False
+    config.setdefault('github', {})['token'] = token
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(config, indent=2) + '\n')
+    os.chmod(path, 0o600)
+    return True
+
+
+def setup_run():
+    """Does every setup step that can be done without asking. Prints what it did."""
+    done = []
+    status = setup_status()
+    for app in ('claude', 'codex'):
+        if status[app]['installed'] and not status[app]['connected']:
+            set_hooks(app, True)
+            done.append(f'connected {app}')
+    if status['shell']['shell'] and not status['shell']['installed']:
+        set_shell(True)
+        done.append('added the terminal hook')
+    if set_github_token():
+        done.append('took the GitHub token from the GitHub CLI')
+    print(json.dumps(done))
+
+
 def main():
     parser = argparse.ArgumentParser(prog='noti', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -155,6 +282,7 @@ def main():
     sub.add_parser('clear').add_argument('id')
     sub.add_parser('list')
     sub.add_parser('shell-hook').add_argument('shell', choices=['bash', 'zsh', 'fish'])
+    sub.add_parser('setup').add_argument('what', nargs='?', default='status', choices=['status', 'run', 'shell', 'no-shell', 'github'])
     for name in ('connect', 'disconnect', 'hook'):
         sub.add_parser(name).add_argument('app', choices=['claude', 'codex'])
     args = parser.parse_args()
@@ -192,6 +320,16 @@ def main():
         return 0
     if args.command == 'shell-hook':
         print((pathlib.Path(__file__).resolve().parent / 'shell' / f'noti.{args.shell}').read_text(), end='')
+        return 0
+    if args.command == 'setup':
+        if args.what == 'status':
+            print(json.dumps(setup_status()))
+        elif args.what == 'run':
+            setup_run()
+        elif args.what == 'github':
+            print(json.dumps(set_github_token()))
+        else:
+            set_shell(args.what == 'shell')
         return 0
     if args.command in ('connect', 'disconnect'):
         set_hooks(args.app, args.command == 'connect')

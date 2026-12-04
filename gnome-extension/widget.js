@@ -36,6 +36,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/ics.js
 // @include core/meetings.js
 // @include core/qol.js
+// @include core/localrows.js
 // @include core/common.js
 
 // Updates are event driven. This slow poll only recovers from missed events.
@@ -56,6 +57,7 @@ const INTEGRATIONS = [
     ['calendar', 'Calendar'],
     ['ticktick', 'TickTick'],
     ['apps', 'App badges'],
+    ['system', 'System'],
     ...PROVIDER_LIST.map(p => [p.key, p.name]),
 ];
 // Keyboard shortcuts: [settings key, label in the tray menu].
@@ -263,6 +265,10 @@ export default class NotiWidget {
         this._prs = null;
         this._jenkins = null;
         this._providerData = {};
+        // System, read from this computer.
+        this._localData = {};
+        this._vpnSeen = {};
+        this._vpnDown = {};
         this._tasks = null;
         this._icsEvents = new Map();
         this._webMeetings = [];
@@ -341,6 +347,7 @@ export default class NotiWidget {
         Main.layoutManager.connectObject('monitors-changed', () => this._reposition(), this);
         this._applyMode();
         this._refresh();
+        this._autoSetup();
     }
 
     disable() {
@@ -562,6 +569,8 @@ export default class NotiWidget {
             return this._tasks ? {...this._tasks, working: 0} : null;
         if (PROVIDERS[key])
             return this._providerData[key] ?? null;
+        if (key === 'system')
+            return this._localData.system ?? null;
         if (key === 'apps') {
             const apps = this._badgeApps();
             return apps.length > 0 ? {apps, working: 0, attention: apps.reduce((sum, a) => sum + a.count, 0)} : null;
@@ -676,6 +685,13 @@ export default class NotiWidget {
                 items: meetings.map(m => item(`${m.title}|${m.start}`, m.title,
                     m.start <= now ? 'now' : this._clock(m.start), m.start - now <= MEETING_SOON_MINUTES * 60000 ? 'waiting' : 'idle',
                     () => this._joinMeeting(m), 'meeting')),
+            }];
+        }
+        case 'system': {
+            const summary = this._summary(key);
+            return summary && [{
+                title: null,
+                items: summary.items.map(i => item(i.id, i.title, i.note, i.status, () => null)),
             }];
         }
         default: {
@@ -1849,6 +1865,7 @@ export default class NotiWidget {
         for (const provider of PROVIDER_LIST)
             this._every(provider.poll, () => this._pollProvider(provider.key));
         this._every(TICKTICK_POLL_SECONDS, () => this._pollTickTick());
+        this._every(60, () => this._pollSystem());
         this._every(ICS_POLL_SECONDS, () => this._pollCalendars());
         this._every(600, () => {
             const now = Date.now();
@@ -1897,6 +1914,7 @@ export default class NotiWidget {
             this._configMonitor.connect('changed', () => this._later('config', 500, () => {
                 this._config = this._loadConfig();
                 this._pollGitHub();
+                this._pollSystem();
                 this._pollJenkins();
                 this._pollTickTick();
                 this._pollCalendars();
@@ -2038,6 +2056,23 @@ export default class NotiWidget {
         this._refresh();
     }
 
+    // The one time setup after an install: connects Claude Code and Codex
+    // when installed, adds the terminal hook to the shell's startup file and
+    // takes the GitHub token from the GitHub CLI. Undo is on the Setup page.
+    async _autoSetup() {
+        if (this._settings.get_string('auto-setup'))
+            return;
+        this._settings.set_string('auto-setup', this._metadata['version-name']);
+        try {
+            const done = JSON.parse(await run(this._cliArgv('setup', 'run'), this._cancellable, 30));
+            this._checkHooks();
+            if (done.length > 0)
+                this._notify('Noti set itself up', `${done.join(', ')}. Undo any of it in Settings, Setup.`);
+        } catch (e) {
+            console.error(`noti: setup: ${e.message}`);
+        }
+    }
+
     // Looking at a finished session clears its done badge. Its terminal or
     // app window is raised when one has the project in its title.
     _seeSession(session) {
@@ -2144,8 +2179,26 @@ export default class NotiWidget {
             }).catch(e => {
                 throw new Error(/answered 401/.test(e.message) ? 'GitHub rejected the token' : e.message);
             });
-            this._prs = parsePullRequests(JSON.parse(out), this._config.github);
+            const prs = parsePullRequests(JSON.parse(out), this._config.github);
+            this._prs = withFailedRuns(prs, await this._failedRuns(token, prs.login));
         });
+    }
+
+    // Failed GitHub Actions runs from your recently pushed repositories. A
+    // failure here never hides the pull requests, so it only logs.
+    async _failedRuns(token, login) {
+        if (this._config.github.actions === false || !login)
+            return [];
+        const headers = {Authorization: `Bearer ${token}`, 'User-Agent': 'Noti', Accept: 'application/vnd.github+json'};
+        try {
+            const repos = parseActionRepos(JSON.parse(await this._fetch(actionsReposUrl(), {headers})));
+            const runs = await Promise.all(repos.map(async repo =>
+                ({repo, json: JSON.parse(await this._fetch(actionsRunsUrl(repo, login, Date.now()), {headers}))})));
+            return parseFailedRuns(runs);
+        } catch (e) {
+            console.error(`noti: GitHub Actions: ${e.message}`);
+            return [];
+        }
     }
 
     _pollJenkins() {
@@ -2162,6 +2215,71 @@ export default class NotiWidget {
             const responses = await Promise.all(urls.map(async url => JSON.parse(await this._fetch(url, {headers}))));
             this._jenkins = parseJenkins(responses);
         });
+    }
+
+    // Low battery, low disk space and a VPN that dropped, read from /sys and
+    // the file system. A VPN counts as dropped once seen and then gone, and
+    // fades after 15 minutes so an intended disconnect does not linger.
+    _pollSystem() {
+        const config = this._config?.system;
+        if (!config || config.enabled === false) {
+            this._localData.system = null;
+            return;
+        }
+        const read = path => {
+            try {
+                return new TextDecoder().decode(GLib.file_get_contents(path)[1]);
+            } catch (_e) {
+                return '';
+            }
+        };
+        let battery = null;
+        const base = '/sys/class/power_supply';
+        for (const name of this._listDir(base).filter(n => n.startsWith('BAT'))) {
+            battery = batteryFromSysfs(read(`${base}/${name}/capacity`), read(`${base}/${name}/status`));
+            if (battery)
+                break;
+        }
+        const disks = [];
+        try {
+            const info = Gio.File.new_for_path(GLib.get_home_dir()).query_filesystem_info('filesystem::free,filesystem::size', null);
+            const free = info.get_attribute_uint64('filesystem::free');
+            const size = info.get_attribute_uint64('filesystem::size');
+            if (size > 0)
+                disks.push({name: '/', freePercent: free / size * 100, freeGb: free / 1e9});
+        } catch (_e) {
+            // No disk information.
+        }
+        const up = this._listDir('/sys/class/net').filter(n => read(`/sys/class/net/${n}/operstate`).trim() !== 'down');
+        const vpn = vpnFromInterfaces(up);
+        const now = Date.now();
+        for (const name of vpn) {
+            this._vpnSeen[name] = true;
+            delete this._vpnDown[name];
+        }
+        for (const name of droppedVpns(Object.keys(this._vpnSeen), vpn)) {
+            this._vpnDown[name] ??= now;
+            if (now - this._vpnDown[name] > 15 * 60 * 1000) {
+                delete this._vpnSeen[name];
+                delete this._vpnDown[name];
+            }
+        }
+        const result = systemItems({battery, disks, vpn, vpnDropped: Object.keys(this._vpnDown)}, config);
+        // The row only appears when something needs a look.
+        this._localData.system = result.attention > 0 ? result : null;
+        this._refresh();
+    }
+
+    _listDir(path) {
+        try {
+            const names = [];
+            const enumerator = Gio.File.new_for_path(path).enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+            for (let info = enumerator.next_file(null); info; info = enumerator.next_file(null))
+                names.push(info.get_name());
+            return names;
+        } catch (_e) {
+            return [];
+        }
     }
 
     // One token based service, described in core/providers/.
@@ -2366,6 +2484,9 @@ export default class NotiWidget {
             if (!this._hookApps?.[key])
                 return ['not installed', null];
             return ['connect', () => this._connectHooks(key)];
+        case 'system':
+            return this._config.system.enabled === false ? ['off', () => this._openSettings('system')]
+                : [this._localData.system ? `${this._localData.system.attention} to look at` : 'all fine', null];
         case 'github':
             if (this._config.github.enabled === false)
                 return ['off', () => this._openSettings('github')];

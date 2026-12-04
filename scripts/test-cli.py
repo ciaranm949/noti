@@ -45,4 +45,23 @@ with tempfile.TemporaryDirectory() as home:
     assert settings == claude, settings
     codex = json.loads((home / '.codex' / 'hooks.json').read_text())
     assert len(codex['hooks']['PreToolUse']) == 1 and 'UserPromptSubmit' not in codex['hooks']
+
+# The terminal hook goes into the shell's startup file and comes out again.
+with tempfile.TemporaryDirectory() as home:
+    home = pathlib.Path(home)
+    rc = home / '.zshrc'
+    rc.write_text('export A=1\n')
+    env = {**os.environ, 'HOME': str(home), 'SHELL': '/bin/zsh', 'ZDOTDIR': ''}
+
+    def setup(*args):
+        return subprocess.run([sys.executable, str(cli), 'setup', *args], env=env, check=True, capture_output=True, text=True).stdout
+
+    assert json.loads(setup('status'))['shell']['installed'] is False
+    setup('shell')
+    setup('shell')
+    text = rc.read_text()
+    assert text.count('noti shell hook >>>') == 1 and 'export A=1\n' in text, text
+    assert json.loads(setup('status'))['shell']['installed'] is True
+    setup('no-shell')
+    assert rc.read_text() == 'export A=1\n', repr(rc.read_text())
 print('noti CLI connect and disconnect: ok')

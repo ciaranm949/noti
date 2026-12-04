@@ -206,6 +206,51 @@ const SECTIONS = {
             ];
         },
     },
+    setup: {
+        name: 'Setup',
+        status: () => {
+            const todo = data.setup.filter(i => i.state === 'todo').length;
+            return [todo ? `${todo} to do` : 'all set', todo === 0];
+        },
+        build: () => {
+            const refresh = async () => {
+                // Some steps finish a moment later, such as a browser or a hook check.
+                data = await window.noti.invoke('settings:get');
+                drawNav();
+                show('setup');
+            };
+            const todo = data.setup.filter(i => i.state === 'todo').length;
+            const rows = data.setup.map(item => {
+                let control;
+                if (item.state === 'unavailable') {
+                    control = el('span', {class: 'result'}, item.reason);
+                } else if (item.state === 'done') {
+                    const undo = ['claude', 'codex', 'shell'].includes(item.key);
+                    control = el('div', {class: 'row-actions', style: 'padding:0'}, el('span', {class: 'result ok'}, 'Done'),
+                        undo ? el('button', {class: 'action', textContent: 'Undo', onclick: async () => {
+                            data = await act('setup', {key: item.key, on: false});
+                            setTimeout(refresh, 600);
+                        }}) : null);
+                } else {
+                    control = el('button', {class: 'action primary', textContent: 'Set up', onclick: async () => {
+                        data = await act('setup', {key: item.key, on: true});
+                        setTimeout(refresh, 600);
+                    }});
+                }
+                return field(item.name, item.hint, control);
+            });
+            return [
+                el('h1', {}, 'Setup'),
+                el('p', {class: 'lead'}, 'Noti sets itself up the first time it runs, wherever it needs no decision from you. Here is what is done, and what you can still do with one click.'),
+                el('div', {class: 'card'}, field('Set everything up', todo > 0 ? `${todo} thing${todo === 1 ? '' : 's'} left that Noti can do.` : 'Nothing left to do.',
+                    el('button', {class: 'action primary', textContent: 'Set up everything', disabled: todo === 0, onclick: async () => {
+                        data = await act('setup', {key: 'all'});
+                        setTimeout(refresh, 800);
+                    }}))),
+                el('div', {class: 'card'}, ...rows),
+            ];
+        },
+    },
     alerts: {
         name: 'Alerts',
         build: () => {
@@ -228,6 +273,28 @@ const SECTIONS = {
                     field('Daily summary', 'One notification a day with what came in.', toggle(data.settings.digest.on, v => part('digest', {on: v}))),
                     field('Hour', 'Sent once, after this hour.', select(Array.from({length: 24}, (_, h) => [h, `${String(h).padStart(2, '0')}:00`]), data.settings.digest.hour, v => part('digest', {hour: Number(v)})))),
                 el('p', {class: 'lead'}, 'What each row may alert about is on the Rows page.'),
+            ];
+        },
+    },
+    system: {
+        name: 'System and Reminders',
+        status: () => [data.platform === 'darwin' ? 'Reminders on' : '', false],
+        build: () => {
+            const number = (section, key, label, hint, min, max) => field(label, hint, el('input', {type: 'number', min, max, value: data.config[section][key], style: 'width:70px',
+                onchange: e => setConfig(section, {[key]: Math.min(max, Math.max(min, Number(e.target.value) || min))})}));
+            return [
+                el('h1', {}, 'System and Reminders'),
+                el('p', {class: 'lead'}, 'The System row appears only when something needs a look. Nothing to set up: it is on already.'),
+                el('div', {class: 'card'},
+                    configToggle('system', 'enabled', 'Show System', null),
+                    configToggle('system', 'battery', 'Low battery', 'When the battery is low and not charging.'),
+                    number('system', 'batteryPercent', 'Battery warning at', 'Percent left.', 5, 50),
+                    configToggle('system', 'disk', 'Low disk space', 'When the disk holding your home folder is nearly full.'),
+                    number('system', 'diskPercent', 'Disk warning at', 'Percent free.', 2, 50),
+                    configToggle('system', 'vpn', 'VPN dropped', 'When a VPN that was connected disconnects. It fades after 15 minutes.')),
+                data.platform === 'darwin' ? el('div', {class: 'card'},
+                    configToggle('reminders', 'enabled', 'Apple Reminders', 'Reminders due today or overdue. macOS asks once to let Noti control Reminders; choose Allow.')) :
+                    el('p', {class: 'lead'}, 'Apple Reminders is for Mac. On Windows and Linux use TickTick, Todoist or Asana.'),
             ];
         },
     },
@@ -272,6 +339,7 @@ const SECTIONS = {
                 testButton('github')),
             el('div', {class: 'card'},
                 configToggle('github', 'mine', 'My pull requests', 'Your open pull requests, with whether their checks pass.'),
+                configToggle('github', 'actions', 'Failed Actions runs', 'Failed GitHub Actions runs from the repositories you pushed to lately, until a newer run passes.'),
                 configToggle('github', 'drafts', 'Include drafts', 'Off shows only pull requests that are ready for review.'),
                 configToggle('github', 'reviewRequests', 'Review requests', 'Open pull requests where someone asked you to review.')),
         ],
@@ -414,8 +482,8 @@ function statusTag(key) {
 }
 
 const GROUPS = [
-    ['Widget', ['appearance', 'rows', 'alerts', 'backup']],
-    ['Integrations', ['chrome', 'github', 'jenkins', 'calendar', 'ticktick', 'agents', 'apps']],
+    ['Widget', ['setup', 'appearance', 'rows', 'alerts', 'backup']],
+    ['Integrations', ['chrome', 'system', 'github', 'jenkins', 'calendar', 'ticktick', 'agents', 'apps']],
     ['Services', []],
 ];
 

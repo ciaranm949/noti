@@ -13,10 +13,11 @@ import {
 import {setHooks} from './cli.js';
 import {desktopReader} from './lib/desktop/index.js';
 import {Herdr} from './lib/herdr.js';
+import {currentShell, ghToken, setShell, shellInstalled} from './lib/setup.js';
 import {Model, PORT} from './lib/model.js';
 import {Server} from './lib/server.js';
 import {DEFAULT_SETTINGS, SHORTCUTS, Settings} from './lib/settings.js';
-import {run, writePrivate} from './lib/util.js';
+import {run, which, writePrivate} from './lib/util.js';
 import {DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
 import {PROVIDER_LIST} from './shared/core/providers.js';
 import {ALERT_RULES, LAYOUTS, SNOOZES, isSnoozed, orderRows} from './shared/core/qol.js';
@@ -39,6 +40,8 @@ const INTEGRATIONS = [
     ['calendar', 'Calendar'],
     ['ticktick', 'TickTick'],
     ['apps', 'App badges'],
+    ['system', 'System'],
+    ['reminders', 'Reminders'],
     ...PROVIDER_LIST.map(p => [p.key, p.name]),
     ['desktop', 'Teams and Outlook apps'],
 ];
@@ -131,6 +134,10 @@ class NotiApp {
             this.desktop.start();
             this.herdr.start();
             this.registerShortcuts();
+            if (!this.settings.get('autoSetup')) {
+                this.settings.set('autoSetup', app.getVersion());
+                this.autoSetup().catch(e => console.error(`noti: setup: ${e.message}`));
+            }
             this.syncChromeFolder();
             this.refreshCliLauncher();
             if (!this.settings.get('loginItemSet')) {
@@ -761,6 +768,7 @@ class NotiApp {
             alertRules: Object.entries(ALERT_RULES),
             displays: displays.map((d, i) => ({id: d.id, label: `Display ${i + 1} (${d.bounds.width}×${d.bounds.height})${d.id === primary ? ', main' : ''}`})),
             status,
+            setup: this.setupItems(),
             providers: PROVIDER_LIST.map(({key, name, icon, unit, guide, fields, tokenUrl}) => ({key, name, icon, unit, guide, fields, tokenUrl})),
             hooks: {
                 claude: {installed: this.model.hookApps.claude, connected: this.model.hooks.claude},
@@ -845,6 +853,14 @@ class NotiApp {
                 return {message: e.message};
             }
         }
+        case 'setup': {
+            const key = arg?.key;
+            if (key === 'all')
+                await this.autoSetup({announce: true});
+            else
+                await this.setupStep(key, arg?.on !== false);
+            return this.settingsData();
+        }
         case 'connect':
             if (arg === 'claude' || arg === 'codex')
                 this.connectHooks(arg);
@@ -899,6 +915,101 @@ class NotiApp {
         }
         this.model.changed();
         this.updateMenuSoon();
+    }
+
+    // Setup Noti can do for the user, shown on the Setup page: [{key, name,
+    // hint, state}] where state is done, todo or unavailable (with a reason).
+    setupItems() {
+        const plan = currentShell();
+        const hooks = key => ({installed: this.model.hookApps[key], connected: this.model.hooks[key]});
+        const item = (key, name, hint, state, reason = '') => ({key, name, hint, state, reason});
+        const claude = hooks('claude');
+        const codex = hooks('codex');
+        return [
+            item('claude', 'Claude Code', 'Sessions report to Noti, so you see which need you.',
+                !claude.installed ? 'unavailable' : (claude.connected ? 'done' : 'todo'), 'Claude Code is not installed.'),
+            item('codex', 'Codex', 'Sessions report to Noti. Codex asks you to approve the hook once.',
+                !codex.installed ? 'unavailable' : (codex.connected ? 'done' : 'todo'), 'Codex is not installed.'),
+            item('shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs, then turn done or failed.',
+                !plan ? 'unavailable' : (shellInstalled(plan) ? 'done' : 'todo'), isWindows ? 'Not available on Windows yet.' : 'Your shell is not zsh, bash or fish.'),
+            item('command', 'The noti command', 'Lets terminals and scripts report to Noti.', this.cliInstalled() || shellInstalled(plan) ? 'done' : 'todo'),
+            item('github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
+                this.model.config.github.token ? 'done' : (which('gh') ? 'todo' : 'unavailable'),
+                'Install the GitHub CLI and run gh auth login, or add a token on the GitHub page.'),
+            item('chrome', 'Chrome extension', 'Teams, Outlook, mail and chat tabs.', this.model.webLive() ? 'done' : 'todo'),
+            item('login', 'Start at login', 'Noti starts with your computer.', app.getLoginItemSettings(loginOptions()).openAtLogin ? 'done' : 'todo'),
+        ];
+    }
+
+    // One step, on or off. Returns a short description of what happened.
+    async setupStep(key, on) {
+        switch (key) {
+        case 'claude':
+        case 'codex':
+            if (on)
+                this.connectHooks(key);
+            else {
+                setHooks(key, false);
+                this.model.checkHooks();
+                this.model.changed();
+            }
+            return `${key} ${on ? 'connected' : 'disconnected'}`;
+        case 'shell':
+            // The launcher folder goes on the path inside the block, so no
+            // password is needed for /usr/local/bin.
+            if (on)
+                this.writeCliLauncher();
+            setShell(on, currentShell(), on && !this.cliInstalled() ? path.dirname(this.cliLauncher()) : '');
+            return on ? 'added the terminal hook' : 'removed the terminal hook';
+        case 'command':
+            if (on)
+                await this.installCli();
+            return 'installed the noti command';
+        case 'github': {
+            const token = on ? await ghToken() : '';
+            if (!token)
+                return '';
+            this.saveConfig('github', {token});
+            return 'took the GitHub token from the GitHub CLI';
+        }
+        case 'chrome':
+            this.setUpChrome();
+            return '';
+        case 'login':
+            this.setOpenAtLogin(on);
+            return '';
+        default:
+            return '';
+        }
+    }
+
+    // Does every step that needs no decision from the user: connects
+    // Claude Code and Codex when installed, adds the terminal hook, and uses
+    // the GitHub CLI's sign in. Runs once on a new install, and when asked.
+    // Steps that need a password or a browser are left to the Setup page.
+    async autoSetup({announce = false} = {}) {
+        const done = [];
+        // Hooks, the terminal hook (its own folder goes on the path, so no
+        // password is needed) and the GitHub CLI's sign in. On Windows the
+        // command goes on the user's path instead.
+        const quiet = isWindows ? ['claude', 'codex', 'command', 'github'] : ['claude', 'codex', 'github', 'shell'];
+        for (const key of quiet) {
+            const item = this.setupItems().find(i => i.key === key);
+            if (item?.state !== 'todo')
+                continue;
+            try {
+                const text = await this.setupStep(key, true);
+                if (key === 'claude' || key === 'codex')
+                    done.push(`connected ${item.name}`);
+                else if (text)
+                    done.push(text);
+            } catch (e) {
+                console.error(`noti: setup ${key}: ${e.message}`);
+            }
+        }
+        if (done.length > 0 && !announce)
+            this.notify('Noti set itself up', `${done.join(', ')}. Undo any of it in Settings, Setup.`);
+        return done;
     }
 
     // The Chrome extension, kept in the data folder so an update can refresh

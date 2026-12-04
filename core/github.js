@@ -17,6 +17,8 @@ export const GITHUB_DEFAULTS = {
     drafts: true,
     // Pull requests other people asked you to review.
     reviewRequests: true,
+    // Failed GitHub Actions runs from your recent pushes.
+    actions: true,
 };
 
 export function githubOptions(config) {
@@ -27,6 +29,7 @@ export function githubOptions(config) {
 export function githubQuery(config) {
     const options = githubOptions(config);
     const mine = `viewer {
+    login
     pullRequests(states: OPEN, first: 30, orderBy: {field: UPDATED_AT, direction: DESC}) {
       nodes {
         number title url isDraft reviewDecision
@@ -79,7 +82,61 @@ export function parsePullRequests(data, config) {
     items.sort((a, b) => order[a.status] - order[b.status]);
     return {
         items,
+        login: data?.data?.viewer?.login ?? '',
         working: items.filter(i => i.status === 'working').length,
+        attention: items.filter(i => i.status === 'failed' || i.status === 'waiting').length,
+    };
+}
+
+// Failed GitHub Actions runs. First the repositories you pushed to lately,
+// then each one's recent runs by you, keeping the newest run of each
+// workflow on each branch: if that one failed, it is still broken.
+export const ACTIONS_REPO_COUNT = 6;
+
+export function actionsReposUrl() {
+    return `${GITHUB_API}/user/repos?sort=pushed&per_page=${ACTIONS_REPO_COUNT}&affiliation=owner,collaborator,organization_member`;
+}
+
+export function parseActionRepos(list) {
+    return (Array.isArray(list) ? list : []).filter(r => r?.full_name && !r.archived).slice(0, ACTIONS_REPO_COUNT).map(r => r.full_name);
+}
+
+export function actionsRunsUrl(repo, login, now) {
+    const since = new Date(now - 2 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+    return `${GITHUB_API}/repos/${repo}/actions/runs?actor=${encodeURIComponent(login)}&per_page=30&created=%3E%3D${since}`;
+}
+
+// runs: [{repo, json}] as GitHub answered.
+export function parseFailedRuns(runs) {
+    const items = [];
+    for (const {repo, json} of runs) {
+        const newest = new Map();
+        for (const run of json?.workflow_runs ?? []) {
+            const key = `${run.workflow_id}|${run.head_branch}`;
+            if (!newest.has(key) || Date.parse(run.created_at) > Date.parse(newest.get(key).created_at))
+                newest.set(key, run);
+        }
+        for (const run of newest.values()) {
+            if (run.conclusion !== 'failure' && run.conclusion !== 'timed_out')
+                continue;
+            items.push({
+                id: `run ${run.html_url}`, title: `${run.name ?? 'Workflow'} failed`, repo, number: run.run_number, url: run.html_url,
+                status: 'failed', note: String(run.head_branch ?? 'CI').slice(0, 24),
+            });
+        }
+    }
+    return items;
+}
+
+// Adds failed runs to a pull request summary, failures first.
+export function withFailedRuns(prs, runItems) {
+    if (!prs || runItems.length === 0)
+        return prs;
+    const items = [...runItems, ...prs.items];
+    const order = {failed: 0, waiting: 1, working: 2, done: 3, idle: 4};
+    items.sort((a, b) => order[a.status] - order[b.status]);
+    return {
+        ...prs, items,
         attention: items.filter(i => i.status === 'failed' || i.status === 'waiting').length,
     };
 }

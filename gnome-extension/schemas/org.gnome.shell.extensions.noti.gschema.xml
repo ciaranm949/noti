@@ -124,6 +124,10 @@
       <default>["&lt;Super&gt;&lt;Shift&gt;d"]</default>
       <summary>Turn do not disturb on or off</summary>
     </key>
+    <key name="auto-setup" type="s">
+      <default>''</default>
+      <summary>The version that did the one time automatic setup</summary>
+    </key>
     <key name="theme" type="s">
       <default>'dark'</default>
       <summary>Colour theme id</summary>

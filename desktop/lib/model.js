@@ -10,7 +10,9 @@ import {
     CHIP_ROWS, MAX_LIST_ITEMS, SOURCES, STATUS_WORDS, WEB_KEYS, byStatus, mergeConfig, newerThan,
     parseWebEntry, parseWebMeetings, rowIsEmpty, statusIcon,
 } from '../shared/core/common.js';
-import {GITHUB_API, githubQuery, parsePullRequests} from '../shared/core/github.js';
+import {
+    GITHUB_API, actionsReposUrl, actionsRunsUrl, githubQuery, parseActionRepos, parseFailedRuns, parsePullRequests, withFailedRuns,
+} from '../shared/core/github.js';
 import {hasHooks} from '../shared/core/hooks.js';
 import {eventsBetween} from '../shared/core/ics.js';
 import {jenkinsUrls, parseJenkins} from '../shared/core/jenkins.js';
@@ -22,6 +24,8 @@ import {SESSION_APPS, applyHookEvent, forgetOldSessions, markSessionSeen, summar
 import {
     digestDue, digestText, dndActive, isSnoozed, mayAlert, mostUrgent, orderRows, pruneSnoozed, quietActive, snoozeEnd, waitingRows,
 } from '../shared/core/qol.js';
+import {readReminders, readSystem} from './localread.js';
+import {REMINDERS_SCRIPT, droppedVpns, parseReminders, systemItems} from '../shared/core/localrows.js';
 import {paletteFor} from '../shared/core/themes.js';
 import {TICKTICK_API, TICKTICK_AUTHORIZE, TICKTICK_TOKEN, dueTasks} from '../shared/core/ticktick.js';
 import {clock, endOfToday, fetchText, readJson, run, which, writePrivate} from './util.js';
@@ -64,6 +68,10 @@ export class Model extends EventEmitter {
         this.prs = null;
         this.jenkins = null;
         this.providerData = {};
+        // System and Reminders, read from this computer.
+        this.localData = {};
+        this.vpnSeen = {};
+        this.vpnDown = {};
         this.tasks = null;
         this.icsEvents = new Map();
         this.webMeetings = [];
@@ -101,6 +109,9 @@ export class Model extends EventEmitter {
             for (const provider of PROVIDER_LIST)
                 this.every(provider.poll, () => this.pollProvider(provider.key));
             this.every(POLLS.ticktick, () => this.pollTickTick());
+            this.every(60, () => this.pollSystem());
+            if (process.platform === 'darwin')
+                this.every(120, () => this.pollReminders());
             this.every(POLLS.calendar, () => this.pollCalendars());
             this.every(UPDATE_CHECK_SECONDS, () => this.checkForUpdates());
         }
@@ -170,6 +181,9 @@ export class Model extends EventEmitter {
         this.pollJenkins();
         this.pollTickTick();
         this.pollCalendars();
+        this.pollSystem();
+        if (process.platform === 'darwin')
+            this.pollReminders();
         for (const provider of PROVIDER_LIST)
             this.pollProvider(provider.key);
         this.changed();
@@ -411,8 +425,26 @@ export class Model extends EventEmitter {
             }).catch(e => {
                 throw new Error(/answered 401/.test(e.message) ? 'GitHub rejected the token' : e.message);
             });
-            this.prs = parsePullRequests(JSON.parse(out), this.config.github);
+            const prs = parsePullRequests(JSON.parse(out), this.config.github);
+            this.prs = withFailedRuns(prs, await this.failedRuns(token, prs.login));
         });
+    }
+
+    // Failed GitHub Actions runs from your recently pushed repositories. A
+    // failure here never hides the pull requests, so it only logs.
+    async failedRuns(token, login) {
+        if (this.config.github.actions === false || !login)
+            return [];
+        const headers = {Authorization: `Bearer ${token}`, 'User-Agent': 'Noti', Accept: 'application/vnd.github+json'};
+        try {
+            const repos = parseActionRepos(JSON.parse(await fetchText(actionsReposUrl(), {headers})));
+            const runs = await Promise.all(repos.map(async repo =>
+                ({repo, json: JSON.parse(await fetchText(actionsRunsUrl(repo, login, Date.now()), {headers}))})));
+            return parseFailedRuns(runs);
+        } catch (e) {
+            console.error(`noti: GitHub Actions: ${e.message}`);
+            return [];
+        }
     }
 
     pollJenkins() {
@@ -452,6 +484,52 @@ export class Model extends EventEmitter {
                 this.providerData[key] = parseProvider(provider, responses, config);
             } catch (e) {
                 throw new Error(providerError(provider, e));
+            }
+        });
+    }
+
+    // Low battery, low disk space and a VPN that dropped.
+    pollSystem() {
+        return this.poll('system', async () => {
+            const config = this.config.system;
+            if (config.enabled === false) {
+                this.localData.system = null;
+                return;
+            }
+            const info = await readSystem();
+            // A VPN counts as dropped once it has been seen and then goes, and
+            // is remembered for 15 minutes so an intended disconnect fades.
+            const now = Date.now();
+            for (const name of info.vpn) {
+                this.vpnSeen[name] = true;
+                delete this.vpnDown[name];
+            }
+            for (const name of droppedVpns(Object.keys(this.vpnSeen), info.vpn)) {
+                this.vpnDown[name] ??= now;
+                if (now - this.vpnDown[name] > 15 * 60 * 1000) {
+                    delete this.vpnSeen[name];
+                    delete this.vpnDown[name];
+                }
+            }
+            info.vpnDropped = Object.keys(this.vpnDown);
+            const result = systemItems(info, config);
+            // The row only appears when something needs a look.
+            this.localData.system = result.attention > 0 ? result : null;
+        });
+    }
+
+    // Apple Reminders due today or overdue. The first run asks macOS for permission.
+    pollReminders() {
+        return this.poll('reminders', async () => {
+            if (this.config.reminders.enabled === false) {
+                this.localData.reminders = null;
+                return;
+            }
+            const now = Date.now();
+            try {
+                this.localData.reminders = parseReminders(await readReminders(REMINDERS_SCRIPT), now, endOfToday());
+            } catch (e) {
+                throw new Error(/not allowed|-1743|authoriz/i.test(e.message) ? 'allow Noti to control Reminders in System Settings, Privacy & Security, Automation' : e.message.slice(0, 120));
             }
         });
     }
@@ -588,6 +666,8 @@ export class Model extends EventEmitter {
             return this.tasks ? {...this.tasks, working: 0} : null;
         if (PROVIDERS[key])
             return this.providerData[key] ?? null;
+        if (key === 'system' || key === 'reminders')
+            return this.localData[key] ?? null;
         if (key === 'apps') {
             const apps = this.badgeApps();
             return apps.length > 0 ? {apps, working: 0, attention: apps.reduce((sum, a) => sum + a.count, 0)} : null;
@@ -622,7 +702,7 @@ export class Model extends EventEmitter {
         const n = summary.attention;
         let kind = summary.working > 0 ? 'running' : 'idle';
         if (n > 0)
-            kind = key === 'apps' || (key === 'tasks' && summary.overdue === 0) ? 'active' : 'urgent';
+            kind = key === 'apps' || ((key === 'tasks' || key === 'reminders') && summary.overdue === 0) ? 'active' : 'urgent';
         return {available: true, count: n, kind, running: summary.working};
     }
 
@@ -702,6 +782,15 @@ export class Model extends EventEmitter {
                 title: summary.items.length > 0 ? null : 'Tasks · nothing due today',
                 items: summary.items.map(i => item(i.id, i.title, i.status === 'failed' ? 'overdue' : clock(i.due),
                     i.status, () => this.host.openUri(i.url))),
+            }];
+        }
+        case 'system':
+        case 'reminders': {
+            const summary = this.summary(key);
+            return summary && [{
+                title: null,
+                items: summary.items.map(i => item(i.id, i.title, key === 'reminders' ? (i.status === 'failed' ? 'overdue' : clock(i.due)) : i.note,
+                    i.status, () => (i.url ? this.host.openUri(i.url) : null))),
             }];
         }
         case 'apps': {
@@ -1081,6 +1170,14 @@ export class Model extends EventEmitter {
             const n = this.badgeApps().length;
             return [n ? `${n} with badges` : 'none yet', null];
         }
+        case 'system':
+            return this.config.system.enabled === false ? ['off', () => this.host.openSettings('system')] : [this.localData.system ? `${this.localData.system.attention} to look at` : 'all fine', null];
+        case 'reminders':
+            if (process.platform !== 'darwin')
+                return ['Mac only', null];
+            if (this.config.reminders.enabled === false)
+                return ['off', () => this.host.openSettings('system')];
+            return error.reminders ? [error.reminders, null] : [this.localData.reminders ? `${this.localData.reminders.items.length} due` : 'none due', null];
         case 'desktop':
             return this.desktop.status();
         default: {

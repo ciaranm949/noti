@@ -47,6 +47,8 @@ export const DEFAULT_SETTINGS = {
     lockedBorderColor: '',
     // Click through mode fades the widget while the pointer is over it.
     fadeOnHover: false,
+    // The version that did the one time automatic setup.
+    autoSetup: '',
     browserExtSeen: false,
     notifiedVersion: '',
     shortcuts: {

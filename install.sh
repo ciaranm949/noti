@@ -63,6 +63,36 @@ PY
 )"
 }
 
+# Waits up to five seconds for the extension to reach the given state.
+wait_for_state() {
+    local want="$1" i
+    for i in $(seq 1 50); do
+        if gnome-extensions info "$uuid" 2>/dev/null | grep -q "State: $want\$"; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    return 1
+}
+
+# Turns the extension off and on so the loader imports the new widget.js.
+# GNOME 46 no longer supports ReloadExtension over D-Bus, and enabling again
+# before the disable has finished is ignored, so wait in between.
+reload_widget() {
+    gnome-extensions disable "$uuid"
+    wait_for_state INACTIVE || true
+    gnome-extensions enable "$uuid"
+    wait_for_state ACTIVE || return 1
+    # The loader names its copy of widget.js after the file's hash.
+    local hash
+    hash="$(sha256sum "$target/widget.js" | cut -c1-16)"
+    for _ in $(seq 1 30); do
+        [ -f "$(dirname "$marker")/widget-$hash.js" ] && return 0
+        sleep 0.1
+    done
+    return 1
+}
+
 if $uninstall; then
     say "Removing $uuid"
     gnome-extensions disable "$uuid" 2>/dev/null || true
@@ -107,8 +137,10 @@ say "Installing GNOME Shell extension"
 gnome-extensions install --force "$root/dist/$uuid.shell-extension.zip"
 if $can_reload; then
     say "Reloading the running widget"
-    gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell \
-        --method org.gnome.Shell.Extensions.ReloadExtension "$uuid" > /dev/null
+    if ! reload_widget; then
+        warn "Could not confirm the new version loaded. Log out and back in to be sure."
+        can_reload=false
+    fi
 else
     gnome-extensions enable "$uuid" 2>/dev/null || enable_in_settings
 fi

@@ -64,7 +64,8 @@ if (!primary)
 
 // Positioning and staying on top only work for X11 windows, which XWayland
 // provides on a Wayland session. A test can still ask for native Wayland.
-if (isLinux && !app.commandLine.hasSwitch('ozone-platform'))
+// Without XWayland (no DISPLAY) the app runs on native Wayland, where it cannot place itself.
+if (isLinux && process.env.DISPLAY && !app.commandLine.hasSwitch('ozone-platform'))
     app.commandLine.appendSwitch('ozone-platform', 'x11');
 
 if (isWindows)

@@ -9,6 +9,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -m 700 "$work/run"
 node "$here/scripts/prepare.js"
+# The inner script expands its own variables inside the new session.
+# shellcheck disable=SC2016
 HOME="$work" XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/config" dbus-run-session -- sh -c '
     gnome-shell --headless --wayland --virtual-monitor 1280x800 > "$0/shell.log" 2>&1 &
     shell=$!

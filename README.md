@@ -55,7 +55,8 @@ Teams and Outlook can be the desktop apps or the web apps in Chrome. On Linux, N
 - Strikes through Teams or Outlook when no tab for it is open.
 - Herdr list with each agent's herdr workspace and status, grouped by machine when you have saved herdr remote machines. Click one to focus it in herdr.
 - Click through mode: clicks pass to the window underneath. The widget stays solid with a border, and can optionally fade out while the pointer is over it.
-- Big or Small layout, 16 colour themes, and badge text that always contrasts with its badge.
+- Four layouts (Standard, Compact, Strip and Dot), 16 colour themes, and badge text that always contrasts with its badge.
+- Do not disturb, quiet hours, snooze, per row alert rules, your own row order, auto hide with an edge glow, a quick list and a daily summary.
 - Drag to move. Dropping near a corner snaps it there.
 - Installs its Chrome extension for you, and keeps it updated.
 - Updates itself from GitHub releases, and new versions start running without logging out.
@@ -156,6 +157,8 @@ GNOME Shell on Wayland loads each extension's `extension.js` once per login and 
 | Open Outlook | Click its row |
 | Answer a call | Click the Teams row while it rings to switch to the call in Chrome |
 | Show Herdr | `Super+Shift+A`, or click the Herdr row, then click an agent to focus it |
+| See everything waiting | `Super+Shift+Q` (`Control+Alt+Q` on Windows and Mac), then Enter to jump to the first, or Escape to close |
+| Do not disturb | `Super+Shift+D` (`Control+Alt+D` on Windows and Mac), or the tray menu |
 | Move | Drag the widget; drop near a corner to snap |
 
 In click through mode the widget ignores the mouse and keeps a solid look with a border, so use the shortcut or the tray menu to leave it. The Teams and Herdr shortcuts still open their lists in click through mode, and show the widget if it is hidden. Press the same shortcut again to close the list. **Show for incoming calls** in the tray menu controls whether a hidden widget appears while a call rings.
@@ -181,6 +184,19 @@ Noti reloads the file when you save it. It is readable only by you, as it can ho
 ### Export and import
 
 **Settings, Export and import** saves how the widget looks and which integrations are set up to a file, and loads it again, for example on a new computer. Tokens, client secrets and calendar links are never exported, and an import keeps the credentials already on that computer.
+
+### Layouts, alerts and auto hide
+
+- **Layout** replaces Size. Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle, coloured by the most urgent thing and showing the total; click it to open the rows, and click the bar at the top to fold it back. An old Small setting becomes Compact.
+- **Auto hide** slides the widget to the nearest side edge, leaving a thin sliver, and brings it back when the pointer touches it. When something new arrives while it is tucked away, that edge glows softly, in red for urgent things.
+- **Do not disturb** stops flashes, the edge glow and notifications, from the tray menu, the shortcut or a schedule such as 12:00 to 13:00. Rows still update. A call still shows on the Teams row.
+- **Quiet hours** (for example 18:00 to 08:00) show new things on the widget but hold notifications back. On Windows and Mac they arrive silently. GNOME cannot silence a single notification, so they are not shown.
+- **Snooze** a row from the tray menu for an hour or until 08:00 tomorrow. It disappears and stops alerting until then.
+- **Alerts** for each row on the Rows page: everything new, only urgent things (a call, a blocked agent, a failed build, an overdue task) or nothing.
+- **Row order:** drag rows on the Rows page on Windows and Mac, or use the arrows on GNOME.
+- **Daily summary:** one notification a day, after the hour you choose, counting what came in.
+
+Do not disturb does not follow TickTick focus sessions yet, because TickTick's open API does not expose the running timer.
 
 ### Appearance and rows
 

@@ -47,3 +47,5 @@ td.check, th.check { text-align: center; width: 110px; }
 .switch input:checked + span { background: var(--accent); }
 .switch input:checked + span::after { transform: translateX(16px); }
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+td.grip { color: #888; cursor: grab; width: 18px; user-select: none; }
+tr[draggable="true"] { cursor: grab; }

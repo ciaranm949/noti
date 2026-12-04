@@ -4,11 +4,15 @@ import {EventEmitter} from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import {layoutFromSize} from '../shared/core/qol.js';
+
 export const SHORTCUTS = [
     ['toggle-hidden', 'Show or hide widget'],
     ['toggle-ghost', 'Click through'],
     ['toggle-teams', 'Teams list'],
     ['toggle-agents', 'Herdr list'],
+    ['quick', 'Quick list: what is waiting'],
+    ['toggle-dnd', 'Do not disturb'],
 ];
 
 export const DEFAULT_SETTINGS = {
@@ -19,7 +23,18 @@ export const DEFAULT_SETTINGS = {
     margin: 8,
     x: -1,
     y: -1,
-    size: 'big',
+    layout: 'standard',
+    // Do not disturb: on by hand or by schedule. Quiet hours keep the widget
+    // updating but silence notifications.
+    dnd: {on: false, schedule: false, from: '12:00', to: '13:00'},
+    quiet: {on: false, from: '18:00', to: '08:00'},
+    // Row key to the time a snooze ends. Row key to all, urgent or off.
+    snoozed: {},
+    alertRules: {},
+    rowOrder: [],
+    // Slide to the screen edge until the pointer touches it.
+    autoHide: false,
+    digest: {on: false, hour: 17, last: ''},
     theme: 'dark',
     hiddenRows: [],
     // Rows that disappear while they have nothing to show.
@@ -39,6 +54,8 @@ export const DEFAULT_SETTINGS = {
         'toggle-ghost': 'Control+Alt+N',
         'toggle-teams': 'Control+Alt+T',
         'toggle-agents': 'Control+Alt+A',
+        quick: 'Control+Alt+Q',
+        'toggle-dnd': 'Control+Alt+D',
     },
 };
 
@@ -52,7 +69,15 @@ export class Settings extends EventEmitter {
         } catch (_e) {
             // First run, or a broken file: start from the defaults.
         }
-        this.values = {...DEFAULT_SETTINGS, ...saved, shortcuts: {...DEFAULT_SETTINGS.shortcuts, ...saved.shortcuts}};
+        // The old Size setting became the layout.
+        if (saved.layout === undefined && saved.size !== undefined)
+            saved.layout = layoutFromSize(saved.size);
+        delete saved.size;
+        this.values = {
+            ...DEFAULT_SETTINGS, ...saved, shortcuts: {...DEFAULT_SETTINGS.shortcuts, ...saved.shortcuts},
+            dnd: {...DEFAULT_SETTINGS.dnd, ...saved.dnd}, quiet: {...DEFAULT_SETTINGS.quiet, ...saved.quiet},
+            digest: {...DEFAULT_SETTINGS.digest, ...saved.digest},
+        };
     }
 
     get(key) {

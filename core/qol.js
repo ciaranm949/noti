@@ -1,0 +1,138 @@
+// Layouts, do not disturb, snooze, quiet hours, alert rules and row order.
+// Pure functions, shared by the GNOME widget and the desktop app. Times are
+// passed in, so they are easy to test.
+
+export const LAYOUTS = {standard: 'Standard', compact: 'Compact', strip: 'Strip', dot: 'Dot'};
+export const SNOOZES = {hour: 'For an hour', tomorrow: 'Until tomorrow'};
+// What a row may alert about: everything new, only urgent things (a call, a
+// blocked agent, a failed build, an overdue task), or nothing.
+export const ALERT_RULES = {all: 'Everything new', urgent: 'Only urgent things', off: 'Nothing'};
+export const EDGES = {left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom'};
+
+// The old Size setting became the layout.
+export function layoutFromSize(size) {
+    return size === 'small' ? 'compact' : 'standard';
+}
+
+// "HH:MM" as minutes after midnight, or null when it is not a time.
+export function minutesOf(text) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(text ?? '').trim());
+    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59)
+        return null;
+    return Number(m[1]) * 60 + Number(m[2]);
+}
+
+// True when the time of day is within start to end. A window that ends
+// before it starts runs overnight, such as 22:00 to 07:00. Equal times
+// mean never.
+export function inWindow(date, start, end) {
+    const from = minutesOf(start);
+    const to = minutesOf(end);
+    if (from === null || to === null || from === to)
+        return false;
+    const now = date.getHours() * 60 + date.getMinutes();
+    return from < to ? now >= from && now < to : now >= from || now < to;
+}
+
+// Do not disturb: switched on by hand, or inside its schedule, or while a
+// focus session runs when that option is on. dnd = {on, schedule, from, to, followFocus}.
+export function dndActive(dnd, date, focusing = false) {
+    if (!dnd)
+        return false;
+    return Boolean(dnd.on) || (dnd.schedule === true && inWindow(date, dnd.from, dnd.to)) || (dnd.followFocus === true && focusing);
+}
+
+// Quiet hours silence sounds and notification pop ups but still show new
+// things on the widget. quiet = {on, from, to}.
+export function quietActive(quiet, date) {
+    return Boolean(quiet?.on) && inWindow(date, quiet.from, quiet.to);
+}
+
+// When a snooze ends, as milliseconds.
+export function snoozeEnd(kind, now) {
+    if (kind === 'hour')
+        return now + 3600 * 1000;
+    const d = new Date(now);
+    d.setDate(d.getDate() + 1);
+    d.setHours(8, 0, 0, 0);
+    return d.getTime();
+}
+
+export function isSnoozed(snoozed, key, now) {
+    return (snoozed?.[key] ?? 0) > now;
+}
+
+// The snooze list without the ones that ended.
+export function pruneSnoozed(snoozed, now) {
+    return Object.fromEntries(Object.entries(snoozed ?? {}).filter(([, until]) => until > now));
+}
+
+// Whether a new thing in a row may alert. urgent says the new thing is
+// urgent. A row's rule defaults to everything.
+export function mayAlert(rules, key, urgent) {
+    const rule = rules?.[key] ?? 'all';
+    return rule === 'all' || (rule === 'urgent' && urgent === true);
+}
+
+// Rows in the saved order. Rows not in the order keep their usual place
+// after the ones that are.
+export function orderRows(keys, order) {
+    const saved = (order ?? []).filter(k => keys.includes(k));
+    return [...saved, ...keys.filter(k => !saved.includes(k))];
+}
+
+// Moves a row one place up or down in the order.
+export function moveRow(keys, order, key, delta) {
+    const all = orderRows(keys, order);
+    const i = all.indexOf(key);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= all.length)
+        return all;
+    [all[i], all[j]] = [all[j], all[i]];
+    return all;
+}
+
+// Puts a row where another row is, for drag and drop.
+export function dropRow(keys, order, key, onto) {
+    const all = orderRows(keys, order).filter(k => k !== key);
+    const at = all.indexOf(onto);
+    if (at < 0)
+        return orderRows(keys, order);
+    // Dropping a row downwards lands after the target, upwards before it.
+    const before = orderRows(keys, order);
+    all.splice(before.indexOf(key) < before.indexOf(onto) ? at + 1 : at, 0, key);
+    return all;
+}
+
+// The most urgent look among rows, for the dot layout: 'ringing',
+// 'urgent', 'active' or 'idle'.
+export function mostUrgent(rows) {
+    for (const kind of ['ringing', 'urgent', 'active']) {
+        if (rows.some(r => r.kind === kind))
+            return kind;
+    }
+    return 'idle';
+}
+
+// Rows with something waiting, for quick actions: biggest urgency first.
+const KIND_RANK = {ringing: 0, urgent: 1, active: 2, running: 3};
+export function waitingRows(rows) {
+    return rows.filter(r => r.kind in KIND_RANK && !r.closed)
+        .sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind]);
+}
+
+// The daily summary text, from what happened today: {key: count}.
+export function digestText(names, tally) {
+    const parts = Object.entries(tally).filter(([, n]) => n > 0).map(([key, n]) => `${n} ${names[key] ?? key}`);
+    return parts.length === 0 ? 'Nothing new today.' : `Today: ${parts.join(', ')}.`;
+}
+
+// True the first time this runs after the digest hour on a new day. last is
+// the date string of the last digest.
+export function digestDue(date, hour, last) {
+    const day = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+    return date.getHours() >= hour && last !== day ? day : null;
+}
+
+// The edge glow's colour name for a row kind, used by both widgets.
+export const GLOW = {ringing: 'ok', urgent: 'urgent', active: 'accent'};

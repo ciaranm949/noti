@@ -42,3 +42,19 @@ test('an export imports back to the same values', () => {
     assert.equal(back.settings.theme, 'dracula');
     assert.equal(back.config.jenkins.url, 'https://j');
 });
+
+test('an old size becomes a layout, and the new settings round trip', () => {
+    const old = readBundle(JSON.stringify({kind: 'noti-settings', version: 1, settings: {size: 'small'}, config: {}}));
+    assert.deepEqual(old.settings, {layout: 'compact'});
+    const bundle = makeBundle({layout: 'dot', autoHide: true, dnd: {on: false, schedule: true, from: '12:00', to: '13:00'},
+        quiet: {on: true, from: '18:00', to: '08:00'}, alertRules: {jobs: 'urgent'}, rowOrder: ['jobs'], digest: {on: true, hour: 17, last: 'x'},
+        snoozed: {jobs: 5}}, mergeConfig({}), '2.8.0');
+    assert.equal(bundle.settings.snoozed, undefined);
+    const back = readBundle(JSON.stringify(bundle));
+    assert.equal(back.skipped, 0);
+    assert.equal(back.settings.layout, 'dot');
+    assert.deepEqual(back.settings.alertRules, {jobs: 'urgent'});
+    const bad = readBundle(JSON.stringify({kind: 'noti-settings', version: 1, settings: {layout: 'huge', dnd: {on: 1}, alertRules: {a: 'nope'}}, config: {}}));
+    assert.deepEqual(bad.settings, {});
+    assert.equal(bad.skipped, 3);
+});

@@ -11,6 +11,7 @@ import {app, desktopCapturer, screen} from 'electron';
 import WebSocket from 'ws';
 
 import {setHooks} from '../cli.js';
+import {Settings} from './settings.js';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -145,9 +146,11 @@ export async function selfTest(noti, dir) {
     model.clickRow('agents');
     await shot('widget-agents');
     model.clickRow('agents');
-    settings.set('size', 'small');
-    await shot('widget-small');
-    settings.set('size', 'big');
+    for (const layout of ['compact', 'strip', 'dot']) {
+        settings.set('layout', layout);
+        await shot(`widget-${layout}`);
+    }
+    settings.set('layout', 'standard');
     settings.set('theme', 'light');
     await shot('widget-light');
     settings.set('theme', 'dark');
@@ -414,6 +417,84 @@ export async function selfTest(noti, dir) {
             await reader.poll();
             report('reader', true, `state=${JSON.stringify(reader.state)} error=${reader.error}`);
         }
+    });
+
+    await attempt('layouts', async () => {
+        const seen = {};
+        for (const layout of ['standard', 'compact', 'strip', 'dot']) {
+            settings.set('layout', layout);
+            seen[layout] = model.view().layout;
+        }
+        const dot = model.view();
+        model.clickRow('dot');
+        const open = model.view();
+        model.clickRow('dot');
+        settings.set('layout', 'standard');
+        const migrated = new Settings(fs.mkdtempSync(path.join(os.tmpdir(), 'noti-mig-')));
+        const ok = seen.dot === 'dot' && dot.dot.total > 0 && open.layout === 'standard' && open.expanded && migrated.get('layout') === 'standard';
+        report('layouts', ok, `layouts=${JSON.stringify(seen)} dot total=${dot.dot.total} kind=${dot.dot.kind} expands=${open.expanded}`);
+    });
+
+    await attempt('alerts', async () => {
+        const bigger = key => {
+            model.counts[key] = 0;
+            model.prevCounts[key] = 0;
+        };
+        model.pulseArmed = true;
+        // Do not disturb holds the flash back.
+        settings.set('dnd', {...settings.get('dnd'), on: true});
+        model.alerting = false;
+        bigger('jobs');
+        model.refresh();
+        const heldBack = model.alerting === false;
+        settings.set('dnd', {...settings.get('dnd'), on: false});
+        // A row set to urgent only ignores ordinary news.
+        settings.set('alertRules', {prs: 'off'});
+        model.prevCounts.prs = 0;
+        model.alerting = false;
+        model.refresh();
+        const ruled = model.alerting === false;
+        settings.set('alertRules', {});
+        // Snooze hides the row, and bringing it back shows it.
+        model.snooze('prs', 'hour');
+        model.refresh();
+        const snoozed = !model.rows.prs.visible;
+        model.unsnooze('prs');
+        model.refresh();
+        const back = model.rows.prs.visible;
+        // Order.
+        settings.set('rowOrder', ['jobs', 'claude']);
+        model.refresh();
+        const order = model.view().rows.map(r => r.key).slice(0, 2).join(',');
+        settings.set('rowOrder', []);
+        // Quick list.
+        model.toggleQuick();
+        const quick = model.view().list?.title;
+        model.toggleQuick();
+        report('alerts', heldBack && ruled && snoozed && back && order === 'jobs,claude' && Boolean(quick),
+            `dnd held back=${heldBack} rule=${ruled} snooze=${snoozed}/${back} order=${order} quick=${quick}`);
+    });
+
+    await attempt('autohide', async () => {
+        if (process.platform === 'linux' && !process.env.NOTI_TEST_AUTOHIDE) {
+            report('autohide', true, 'skipped on Linux, where window moves are not exact');
+            return;
+        }
+        const area = screen.getPrimaryDisplay().workArea;
+        settings.set('autoHide', true);
+        await sleep(2500);
+        const away = noti.isAway();
+        const edge = win.getBounds().x >= area.x + area.width - 12;
+        model.glow = 0;
+        noti.seenGlow = 0;
+        model.pulse('prs');
+        model.emit('view');
+        await sleep(1200);
+        const glow = Boolean(noti.glowWin && !noti.glowWin.isDestroyed() && noti.glowWin.isVisible());
+        settings.set('autoHide', false);
+        await sleep(600);
+        const back = win.getBounds().x + win.getBounds().width <= area.x + area.width;
+        report('autohide', away && edge && glow && back, `away=${away} edge=${edge} glow=${glow} back=${back}`);
     });
 
     await attempt('tray', async () => {

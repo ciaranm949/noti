@@ -18,7 +18,14 @@ html, body {
   border: 2px solid transparent;
   transition: opacity 120ms ease-out;
 }
-#widget.small { padding: 4px 11px; }
+#widget.compact, #widget.strip { padding: 4px 11px; }
+#widget.strip { padding: 3px 9px; border-radius: 14px; }
+#widget.dot { padding: 0; border-radius: 50%; }
+.dot { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: bold; box-sizing: border-box; }
+.dot.dnd { opacity: 0.55; }
+.strip .mini { gap: 10px; height: 20px; }
+.strip-count { font-size: 12px; font-weight: bold; margin-left: -1px; }
+.collapse { height: 3px; border-radius: 2px; margin: 0 40px 3px; opacity: 0.6; }
 .full { width: 176px; display: flex; flex-direction: column; gap: 2px; }
 .row { display: flex; align-items: center; gap: 8px; height: 22px; }
 .icon {
@@ -55,7 +62,7 @@ img.icon { background: none; -webkit-mask: none; }
 .mini-item { display: flex; align-items: center; gap: 5px; }
 .mini .count { min-width: 0; font-size: 11px; padding: 0 6px; }
 .dropdown { width: 176px; display: flex; flex-direction: column; gap: 1px; padding-bottom: 2px; }
-#widget.small .dropdown { padding-top: 4px; }
+#widget.compact .dropdown, #widget.strip .dropdown { padding-top: 4px; }
 .item { display: flex; align-items: center; height: 20px; gap: 7px; padding-left: 2px; }
 .item .title { flex: 1; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .note { font-size: 9px; font-weight: bold; white-space: nowrap; }

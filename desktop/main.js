@@ -19,6 +19,7 @@ import {DEFAULT_SETTINGS, SHORTCUTS, Settings} from './lib/settings.js';
 import {run, writePrivate} from './lib/util.js';
 import {DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
 import {PROVIDER_LIST} from './shared/core/providers.js';
+import {ALERT_RULES, LAYOUTS, SNOOZES, isSnoozed, orderRows} from './shared/core/qol.js';
 import {SESSION_APPS} from './shared/core/sessions.js';
 import {THEMES} from './shared/core/themes.js';
 import {makeBundle, readBundle} from './shared/core/transfer.js';
@@ -59,6 +60,11 @@ if (!primary)
 if (isWindows)
     app.setAppUserModelId('io.github.ciaranm949.noti');
 
+const SLIVER = 4;
+const AUTO_HIDE_DELAY_MS = 1200;
+const GLOW_WIDTH = 90;
+const GLOW_MS = 2600;
+
 class NotiApp {
     constructor() {
         this.dir = app.getPath('userData');
@@ -73,6 +79,8 @@ class NotiApp {
         this.server = new Server(this.model, this.port);
         this.model.server = this.server;
         this.size = {width: 200, height: 40};
+        this.slide = 0;
+        this.slideGoal = 0;
         this.shortcutErrors = {};
         this.notifications = new Set();
     }
@@ -101,7 +109,16 @@ class NotiApp {
         }
         this.createWindow();
         this.createTray();
-        this.model.on('view', () => this.sendView());
+        this.model.on('view', () => {
+            this.sendView();
+            if (this.quickOn && this.model.openList !== 'quick')
+                this.quickKeys(false);
+            if (this.model.glow !== this.seenGlow) {
+                this.seenGlow = this.model.glow;
+                if (this.model.glow)
+                    this.flashEdge();
+            }
+        });
         this.model.on('menu', () => this.updateMenuSoon());
         this.settings.on('changed', key => {
             if (key === 'shortcuts')
@@ -191,39 +208,137 @@ class NotiApp {
         return this.display().workArea;
     }
 
-    reposition() {
-        if (!this.win || this.win.isDestroyed())
-            return;
+    // Where the widget sits when shown: its saved spot or its corner.
+    shownBounds() {
         const area = this.workArea();
         const {width, height} = this.size;
         const x = this.settings.get('x');
         const y = this.settings.get('y');
-        if (x >= 0 && y >= 0) {
-            this.moveTo(x, y);
-        } else {
-            const margin = this.settings.get('margin');
-            const corner = this.settings.get('corner');
-            const right = corner === 1 || corner === 3;
-            const bottom = corner === 2 || corner === 3;
-            this.win.setBounds({
-                x: Math.round(right ? area.x + area.width - width - margin : area.x + margin),
-                y: Math.round(bottom ? area.y + area.height - height - margin : area.y + margin),
-                width, height,
-            });
-        }
-        this.placed = true;
+        if (x >= 0 && y >= 0)
+            return this.clampBounds(x, y);
+        const margin = this.settings.get('margin');
+        const corner = this.settings.get('corner');
+        const right = corner === 1 || corner === 3;
+        const bottom = corner === 2 || corner === 3;
+        return {
+            x: Math.round(right ? area.x + area.width - width - margin : area.x + margin),
+            y: Math.round(bottom ? area.y + area.height - height - margin : area.y + margin),
+            width, height,
+        };
     }
 
     // Moves within the display nearest the window's centre, so a drag can
     // cross from one display to another.
-    moveTo(x, y) {
+    clampBounds(x, y) {
         const {width, height} = this.size;
         const area = screen.getDisplayNearestPoint({x: Math.round(x + width / 2), y: Math.round(y + height / 2)}).workArea;
-        this.win.setBounds({
+        return {
             x: Math.round(Math.min(Math.max(x, area.x), area.x + area.width - width)),
             y: Math.round(Math.min(Math.max(y, area.y), area.y + area.height - height)),
             width, height,
-        });
+        };
+    }
+
+    // The bounds with the auto hide slide applied: slide 0 is shown and 1 is
+    // away, leaving only a thin sliver at the nearest side edge.
+    slidBounds(b) {
+        if (!this.settings.get('autoHide') || !this.slide)
+            return b;
+        const area = screen.getDisplayNearestPoint({x: b.x + Math.round(b.width / 2), y: b.y}).workArea;
+        const right = b.x + b.width / 2 > area.x + area.width / 2;
+        const away = right ? area.x + area.width - SLIVER : area.x - b.width + SLIVER;
+        return {...b, x: Math.round(b.x + (away - b.x) * this.slide)};
+    }
+
+    reposition() {
+        if (!this.win || this.win.isDestroyed())
+            return;
+        this.win.setBounds(this.slidBounds(this.shownBounds()));
+        this.placed = true;
+    }
+
+    moveTo(x, y) {
+        this.win.setBounds(this.clampBounds(x, y));
+    }
+
+    // Auto hide. The window slides to the edge when the pointer is away and
+    // back when it touches the sliver. The pointer is polled because a
+    // sliver that small may be click through.
+    startAutoHide() {
+        if (this.autoTimer)
+            return;
+        this.leftAt = Date.now();
+        this.autoTimer = setInterval(() => {
+            const point = screen.getCursorScreenPoint();
+            const b = this.win.getBounds();
+            const near = point.x >= b.x - 2 && point.x <= b.x + b.width + 2 && point.y >= b.y - 2 && point.y <= b.y + b.height + 2;
+            if (near || this.press?.dragging || this.model.openList || this.model.ringing || this.model.alerting)
+                this.leftAt = Date.now();
+            this.slideTo(!near && Date.now() - this.leftAt > AUTO_HIDE_DELAY_MS ? 1 : 0);
+        }, 100);
+    }
+
+    stopAutoHide() {
+        clearInterval(this.autoTimer);
+        this.autoTimer = null;
+        this.slideTo(0);
+    }
+
+    slideTo(target) {
+        if (this.slideGoal === target)
+            return;
+        this.slideGoal = target;
+        clearInterval(this.slideTimer);
+        const from = this.slide ?? 0;
+        const started = Date.now();
+        const length = 180;
+        this.slideTimer = setInterval(() => {
+            const t = Math.min(1, (Date.now() - started) / length);
+            const eased = 1 - (1 - t) ** 3;
+            this.slide = from + (target - from) * eased;
+            this.reposition();
+            if (t >= 1) {
+                clearInterval(this.slideTimer);
+                this.slideTimer = null;
+            }
+        }, 16);
+    }
+
+    // The widget is tucked away at the edge.
+    isAway() {
+        return this.settings.get('autoHide') && (this.slide ?? 0) > 0.9;
+    }
+
+    // A soft glow along the screen edge where the widget is tucked away,
+    // for something new. It is its own click through window.
+    flashEdge() {
+        if (!this.isAway() || this.model.dndNow())
+            return;
+        const b = this.win.getBounds();
+        const area = screen.getDisplayNearestPoint({x: b.x + Math.round(b.width / 2), y: b.y}).workArea;
+        const right = b.x + b.width / 2 > area.x + area.width / 2;
+        const t = this.model.view().theme;
+        const kind = this.model.view().dot.kind;
+        const color = {ringing: t.ok, urgent: t.urgent}[kind] ?? t.accent;
+        const height = Math.min(area.height, b.height + 260);
+        const bounds = {
+            x: right ? area.x + area.width - GLOW_WIDTH : area.x, width: GLOW_WIDTH, height,
+            y: Math.round(Math.min(Math.max(b.y + b.height / 2 - height / 2, area.y), area.y + area.height - height)),
+        };
+        if (!this.glowWin || this.glowWin.isDestroyed()) {
+            this.glowWin = new BrowserWindow({
+                ...bounds, show: false, frame: false, transparent: true, resizable: false, movable: false, focusable: false,
+                skipTaskbar: true, hasShadow: false, alwaysOnTop: true, backgroundColor: '#00000000', title: 'Noti glow',
+                webPreferences: {contextIsolation: true, sandbox: true, nodeIntegration: false},
+            });
+            this.glowWin.setIgnoreMouseEvents(true);
+            this.glowWin.setAlwaysOnTop(true, isMac ? 'floating' : 'screen-saver');
+        }
+        this.glowWin.setBounds(bounds);
+        this.glowWin.loadFile(path.join(here, 'renderer', 'glow.html'), {query: {edge: right ? 'right' : 'left', color}})
+            .then(() => this.glowWin.showInactive());
+        clearTimeout(this.glowTimer);
+        this.glowTimer = setTimeout(() => this.glowWin?.isDestroyed() || this.glowWin.hide(), GLOW_MS);
     }
 
     applyMode() {
@@ -237,6 +352,10 @@ class NotiApp {
             this.win.showInactive();
         else if (!visible && this.win.isVisible())
             this.win.hide();
+        if (visible && this.settings.get('autoHide'))
+            this.startAutoHide();
+        else
+            this.stopAutoHide();
         if (ghost && visible && this.settings.get('fadeOnHover'))
             this.startHoverWatch();
         else
@@ -331,6 +450,45 @@ class NotiApp {
         this.reposition();
     }
 
+    toggleDnd() {
+        const dnd = this.settings.get('dnd');
+        this.settings.set('dnd', {...dnd, on: !dnd.on});
+    }
+
+    // The quick list: everything waiting, shown at once. Enter jumps to the
+    // first and Escape closes it; both keys are only taken while it is open.
+    quickList() {
+        if (this.settings.get('hidden'))
+            this.settings.set('hidden', false);
+        this.model.toggleQuick();
+        this.quickKeys(this.model.openList === 'quick');
+    }
+
+    quickKeys(on) {
+        this.quickOn = on;
+        const keys = {
+            Return: () => {
+                const key = this.model.quickFirst();
+                this.quickKeys(false);
+                if (key)
+                    this.model.jumpTo(key);
+                else
+                    this.model.toggleQuick();
+            },
+            Escape: () => {
+                this.quickKeys(false);
+                this.model.openList = null;
+                this.model.refresh();
+            },
+        };
+        for (const [key, action] of Object.entries(keys)) {
+            if (on)
+                globalShortcut.register(key, action);
+            else
+                globalShortcut.unregister(key);
+        }
+    }
+
     // A shortcut does what clicking the row does, showing the widget first.
     rowShortcut(key) {
         if (this.settings.get('hidden'))
@@ -347,6 +505,8 @@ class NotiApp {
             'toggle-ghost': () => this.toggle('ghost'),
             'toggle-teams': () => this.rowShortcut('teams'),
             'toggle-agents': () => this.rowShortcut('agents'),
+            quick: () => this.quickList(),
+            'toggle-dnd': () => this.toggleDnd(),
         };
         this.shortcutErrors = {};
         for (const [name] of SHORTCUTS) {
@@ -415,7 +575,16 @@ class NotiApp {
             {label: 'Show widget', type: 'checkbox', checked: !s.get('hidden'), click: () => s.toggle('hidden')},
             {label: 'Click through', type: 'checkbox', checked: s.get('ghost'), click: () => this.toggle('ghost')},
             {label: 'Show for incoming calls', type: 'checkbox', checked: s.get('showForCalls'), click: () => s.toggle('showForCalls')},
-            {label: 'Size', submenu: [radio('Big', 'size', 'big'), radio('Small', 'size', 'small')]},
+            {label: 'Layout', submenu: Object.entries(LAYOUTS).map(([id, label]) => radio(label, 'layout', id))},
+            {label: 'Auto hide at the screen edge', type: 'checkbox', checked: s.get('autoHide'), click: () => s.toggle('autoHide')},
+            {label: 'Do not disturb', type: 'checkbox', checked: s.get('dnd').on, click: () => this.toggleDnd()},
+            {label: 'Quiet hours', type: 'checkbox', checked: s.get('quiet').on, click: () => s.set('quiet', {...s.get('quiet'), on: !s.get('quiet').on})},
+            {
+                label: 'Snooze a row', submenu: Object.entries(SOURCES).filter(([key]) => this.model.rows[key]?.visible || isSnoozed(s.get('snoozed'), key, Date.now()))
+                    .map(([key, source]) => (isSnoozed(s.get('snoozed'), key, Date.now())
+                        ? {label: `${source.name}: snoozed, bring back`, click: () => this.model.unsnooze(key)}
+                        : {label: source.name, submenu: Object.entries(SNOOZES).map(([kind, label]) => ({label, click: () => this.model.snooze(key, kind)}))})),
+            },
             {label: 'Theme', submenu: Object.entries(THEMES).map(([id, {name}]) => radio(name, 'theme', id))},
             {
                 label: 'Rows', submenu: Object.entries(SOURCES).map(([key, source]) => ({
@@ -531,9 +700,10 @@ class NotiApp {
     // Integrations and setup
 
     notify(title, body, action = null) {
-        if (!Notification.isSupported())
+        // Do not disturb holds everything back; quiet hours show it silently.
+        if (!Notification.isSupported() || this.model.dndNow())
             return;
-        const notification = new Notification({title, body: body ?? '', silent: false,
+        const notification = new Notification({title, body: body ?? '', silent: this.model.quietNow(),
             actions: isMac && action ? [{type: 'button', text: action[0]}] : []});
         // Kept so it is not garbage collected before it is clicked.
         this.notifications.add(notification);
@@ -586,7 +756,9 @@ class NotiApp {
             settings: this.settings.values,
             config: this.model.config,
             themes: Object.entries(THEMES).map(([id, {name}]) => [id, name]),
-            rows: Object.entries(SOURCES).map(([key, source]) => [key, source.name]),
+            rows: orderRows(Object.keys(SOURCES), this.settings.get('rowOrder')).map(key => [key, SOURCES[key].name]),
+            layouts: Object.entries(LAYOUTS),
+            alertRules: Object.entries(ALERT_RULES),
             displays: displays.map((d, i) => ({id: d.id, label: `Display ${i + 1} (${d.bounds.width}×${d.bounds.height})${d.id === primary ? ', main' : ''}`})),
             status,
             providers: PROVIDER_LIST.map(({key, name, icon, unit, guide, fields, tokenUrl}) => ({key, name, icon, unit, guide, fields, tokenUrl})),

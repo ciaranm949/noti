@@ -35,6 +35,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/ticktick.js
 // @include core/ics.js
 // @include core/meetings.js
+// @include core/qol.js
 // @include core/common.js
 
 // Updates are event driven. This slow poll only recovers from missed events.
@@ -63,6 +64,8 @@ const SHORTCUTS = [
     ['toggle-ghost', 'Click through'],
     ['toggle-teams', 'Teams list'],
     ['toggle-agents', 'Herdr list'],
+    ['quick', 'Quick list: what is waiting'],
+    ['toggle-dnd', 'Do not disturb'],
 ];
 const MODIFIER_NAMES = [
     [Clutter.ModifierType.SUPER_MASK | Clutter.ModifierType.MOD4_MASK, 'Super', 'Super'],
@@ -89,7 +92,9 @@ const ICS_POLL_SECONDS = 900;
 const WEB_MEETINGS_STALE_SECONDS = 3 * 3600;
 const HOOK_MARK = '127.0.0.1:47821/hook/';
 // @include core/themes.js
-const SIZES = {big: 'Big', small: 'Small'};
+const AUTO_HIDE_DELAY_US = 1200 * 1000;
+const SLIVER = 4;
+const GLOW_WIDTH = 90;
 
 const UPDATE_CHECK_SECONDS = 6 * 3600;
 // Desktop notifications for Teams calls, used when the Chrome extension is
@@ -235,6 +240,9 @@ export default class NotiWidget {
         this._openList = null;
         this._sockets = new Set();
         this._pulseArmed = false;
+        this._expanded = false;
+        this._tally = {};
+        this._slideGoal = 0;
         this._trackedSources = new Set();
         this._hovered = false;
         this._busy = {herdr: false, remotes: false};
@@ -289,7 +297,13 @@ export default class NotiWidget {
             'changed::border-color', () => this._refresh(),
             'changed::locked-border-color', () => this._refresh(),
             'changed::fade-on-hover', () => this._applyMode(),
+            'changed::layout', () => this._refresh(),
+            'changed::auto-hide', () => this._applyMode(),
+            'changed::row-order', () => this._refresh(),
+            'changed::snoozed', () => this._refresh(),
+            'changed::dnd', () => this._syncMenu?.(),
             this);
+        this._migrateSize();
 
         // Shortcuts are off while a menu is open, so the tray menu can
         // record a new one without the old one firing.
@@ -298,6 +312,8 @@ export default class NotiWidget {
             'toggle-ghost': () => this._toggle('ghost'),
             'toggle-teams': () => this._rowShortcut('teams'),
             'toggle-agents': () => this._rowShortcut('agents'),
+            quick: () => this._quickList(),
+            'toggle-dnd': () => this._settings.set_boolean('dnd', !this._settings.get_boolean('dnd')),
         };
         for (const [name] of SHORTCUTS) {
             Main.wm.addKeybinding(name, this._settings, Meta.KeyBindingFlags.NONE,
@@ -311,6 +327,7 @@ export default class NotiWidget {
         });
         // Re-evaluates whether the Chrome extension has gone quiet.
         this._every(15, () => this._refresh());
+        this._every(60, () => this._dailyDigest());
         this._every(REMOTE_POLL_SECONDS, () => this._pollRemotes());
         this._every(UPDATE_CHECK_SECONDS, () => this._checkForUpdates());
         this._startIntegrations();
@@ -337,6 +354,11 @@ export default class NotiWidget {
         this._armTimer = 0;
         this._stopRinging();
         this._stopHoverWatch();
+        this._stopAutoHide();
+        if (this._quickOn)
+            this._quickKeys(false);
+        this._glow?.destroy();
+        this._glow = null;
         for (const id of Object.values(this._laters)) {
             if (id)
                 GLib.source_remove(id);
@@ -433,9 +455,15 @@ export default class NotiWidget {
         this._actor = new St.BoxLayout({style_class: 'noti-widget', vertical: true, reactive: true, track_hover: false});
 
         this._mini = new St.BoxLayout({style_class: 'noti-mini'});
+        this._dot = new St.Label({style_class: 'noti-dot', text: '', reactive: true, y_align: Clutter.ActorAlign.CENTER});
+        this._hit(this._dot, () => this._toggleExpanded());
+        this._collapse = new St.Widget({style_class: 'noti-collapse', reactive: true});
+        this._hit(this._collapse, () => this._toggleExpanded());
         this._full = new St.BoxLayout({style_class: 'noti-full', vertical: true});
         this._dropdown = new St.BoxLayout({style_class: 'noti-dropdown', vertical: true});
+        this._actor.add_child(this._dot);
         this._actor.add_child(this._mini);
+        this._actor.add_child(this._collapse);
         this._actor.add_child(this._full);
         this._actor.add_child(this._dropdown);
         this._dropdown.hide();
@@ -550,6 +578,15 @@ export default class NotiWidget {
     // The list shown under the rows for a row, as groups of items, or null
     // when the row has no list. Items: {id, text, note, status, icon, action}.
     _listFor(key) {
+        if (key === 'quick') {
+            const waiting = waitingRows(Object.keys(SOURCES).filter(k => this._state[k]?.visible).map(k => ({key: k, kind: this._state[k].kind})));
+            const item = (r) => ({
+                id: `quick-${r.key}`, text: SOURCES[r.key].name, note: `${this._counts[r.key] ?? 0}`,
+                status: r.kind === 'ringing' || r.kind === 'urgent' ? 'blocked' : 'waiting', icon: statusIcon(r.kind === 'urgent' ? 'blocked' : 'waiting'),
+                action: () => this._jumpTo(r.key),
+            });
+            return [{title: waiting.length > 0 ? 'Press Enter to jump to the first' : 'Nothing waiting', items: waiting.map(item)}];
+        }
         const item = (id, text, note, status, action, icon) =>
             ({id, text, note, status, icon: icon ?? statusIcon(status), action});
         switch (key) {
@@ -666,7 +703,7 @@ export default class NotiWidget {
         this._clearDropdown();
         // The list's heading names the app it belongs to, underlined to match its row.
         this._dropdown.add_child(new St.Label({
-            style_class: 'noti-heading', text: SOURCES[this._openList].name,
+            style_class: 'noti-heading', text: this._openList === 'quick' ? 'Waiting' : SOURCES[this._openList].name,
             style: `color: ${t.accent}; text-decoration: underline;`,
         }));
         let shown = 0;
@@ -781,26 +818,31 @@ export default class NotiWidget {
         return best ?? Main.layoutManager.primaryMonitor;
     }
 
+    // Where the widget sits when shown: its saved spot or its corner.
+    _shownPosition() {
+        const monitor = this._monitor();
+        const savedX = this._settings.get_int('x');
+        const savedY = this._settings.get_int('y');
+        const [w, h] = this._actor.get_size();
+        if (savedX >= 0 && savedY >= 0)
+            return this._clamped(savedX, savedY);
+        const margin = this._settings.get_int('margin');
+        const corner = this._settings.get_int('corner');
+        const right = corner === 1 || corner === 3;
+        const bottom = corner === 2 || corner === 3;
+        return [
+            Math.round(right ? monitor.x + monitor.width - w - margin : monitor.x + margin),
+            Math.round(bottom ? monitor.y + monitor.height - h - margin : monitor.y + margin)];
+    }
+
     _reposition() {
         if (!this._actor)
             return;
-        const monitor = this._monitor();
-        if (!monitor)
+        if (!this._monitor())
             return;
-        const savedX = this._settings.get_int('x');
-        const savedY = this._settings.get_int('y');
-        if (savedX >= 0 && savedY >= 0) {
-            this._moveTo(savedX, savedY);
-            return;
-        }
-        const margin = this._settings.get_int('margin');
-        const corner = this._settings.get_int('corner');
-        const [w, h] = this._actor.get_size();
-        const right = corner === 1 || corner === 3;
-        const bottom = corner === 2 || corner === 3;
-        this._actor.set_position(
-            Math.round(right ? monitor.x + monitor.width - w - margin : monitor.x + margin),
-            Math.round(bottom ? monitor.y + monitor.height - h - margin : monitor.y + margin));
+        const [x, y] = this._shownPosition();
+        const [w] = this._actor.get_size();
+        this._actor.set_position(this._slideGoal === 1 && this._settings.get_boolean('auto-hide') ? this._awayX(x, w).x : x, y);
     }
 
     _toggle(key) {
@@ -832,6 +874,10 @@ export default class NotiWidget {
             this._startHoverWatch();
         else
             this._stopHoverWatch();
+        if (this._settings.get_boolean('auto-hide') && this._actor.visible)
+            this._startAutoHide();
+        else
+            this._stopAutoHide();
         this._reposition();
         this._syncMenu?.();
     }
@@ -886,14 +932,17 @@ export default class NotiWidget {
         global.stage.connectObject(
             'motion-event', () => {
                 const [x, y] = global.get_pointer();
-                if (!dragging && Math.hypot(x - px, y - py) > DRAG_THRESHOLD)
+                if (!dragging && Math.hypot(x - px, y - py) > DRAG_THRESHOLD) {
                     dragging = true;
+                    this._dragging = true;
+                }
                 if (dragging)
                     this._moveTo(ax + x - px, ay + y - py);
                 return Clutter.EVENT_PROPAGATE;
             },
             'button-release-event', () => {
                 global.stage.disconnectObject(this);
+                this._dragging = false;
                 if (dragging)
                     this._finishDrag();
                 else
@@ -904,12 +953,16 @@ export default class NotiWidget {
         return Clutter.EVENT_STOP;
     }
 
-    _moveTo(x, y) {
+    _clamped(x, y) {
         const [w, h] = this._actor.get_size();
         const monitor = this._monitorNear(x + w / 2, y + h / 2);
-        this._actor.set_position(
+        return [
             Math.round(Math.min(Math.max(x, monitor.x), monitor.x + monitor.width - w)),
-            Math.round(Math.min(Math.max(y, monitor.y), monitor.y + monitor.height - h)));
+            Math.round(Math.min(Math.max(y, monitor.y), monitor.y + monitor.height - h))];
+    }
+
+    _moveTo(x, y) {
+        this._actor.set_position(...this._clamped(x, y));
     }
 
     // Snap to a corner when dropped near one, otherwise remember the spot.
@@ -1086,7 +1139,11 @@ export default class NotiWidget {
             return;
         const hiddenRows = this._settings.get_strv('hidden-rows');
         const hideEmpty = this._settings.get_strv('hide-empty-rows');
-        const small = this._settings.get_string('size') === 'small';
+        const layout = this._settings.get_string('layout');
+        const snoozed = pruneSnoozed(this._json('snoozed'), Date.now());
+        if (Object.keys(snoozed).length !== Object.keys(this._json('snoozed')).length)
+            this._settings.set_string('snoozed', JSON.stringify(snoozed));
+        this._applyOrder();
         let total = 0;
         const call = this._currentCall();
         const wasRinging = Boolean(this._ringing);
@@ -1094,7 +1151,7 @@ export default class NotiWidget {
         this._visibleRows = new Set();
         for (const key of Object.keys(SOURCES)) {
             const state = this._rowState(key, call);
-            const visible = state.available && !hiddenRows.includes(key) &&
+            const visible = state.available && !hiddenRows.includes(key) && !isSnoozed(snoozed, key, Date.now()) &&
                 !(hideEmpty.includes(key) && rowIsEmpty(state));
             const n = state.count;
             this._counts[key] = n;
@@ -1102,7 +1159,7 @@ export default class NotiWidget {
                 total += n;
             if (visible)
                 this._visibleRows.add(key);
-            this._state[key] = {kind: state.kind, open: this._openList === key};
+            this._state[key] = {kind: state.kind, open: this._openList === key, visible};
 
             const {row, name, count, chip} = this._rows[key];
             const mini = this._minis[key];
@@ -1124,8 +1181,10 @@ export default class NotiWidget {
                 mini.chip.label.text = `${running}`;
             }
 
-            if (this._pulseArmed && visible && n > (this._prevCounts[key] ?? 0))
-                this._pulse(key);
+            if (this._pulseArmed && visible && n > (this._prevCounts[key] ?? 0)) {
+                this._tally[key] = (this._tally[key] ?? 0) + n - (this._prevCounts[key] ?? 0);
+                this._pulse(key, state.kind === 'urgent' || state.kind === 'ringing');
+            }
             this._prevCounts[key] = n;
         }
 
@@ -1137,14 +1196,19 @@ export default class NotiWidget {
             this._applyMode();
         }
 
-        this._full.visible = !small;
-        this._mini.visible = small;
-        if (small)
-            this._actor.add_style_class_name('small');
-        else
-            this._actor.remove_style_class_name('small');
+        const dot = layout === 'dot' && !this._expanded;
+        this._dot.visible = dot;
+        this._collapse.visible = layout === 'dot' && this._expanded;
+        this._full.visible = layout === 'standard' || (layout === 'dot' && this._expanded);
+        this._mini.visible = layout === 'compact' || layout === 'strip';
+        for (const name of ['compact', 'strip', 'dot'])
+            this._actor.remove_style_class_name(name);
+        if (layout !== 'standard')
+            this._actor.add_style_class_name(layout === 'dot' && this._expanded ? 'standard' : layout);
+        this._layout = layout;
+        this._dot.text = total > 0 ? (total > 99 ? '99+' : `${total}`) : '';
 
-        if (this._openList && (!this._visibleRows.has(this._openList) || !this._listFor(this._openList) ||
+        if (this._openList && this._openList !== 'quick' && (!this._visibleRows.has(this._openList) || !this._listFor(this._openList) ||
             (this._openList === 'teams' && call)))
             this._openList = null;
         if (this._openList)
@@ -1203,18 +1267,26 @@ export default class NotiWidget {
             closed: {icon: t.faint, name: t.faint, badge: 'transparent', badgeText: t.faint, strike: true},
             ringing: {icon: this._ringPhase ? t.text : t.ok, name: t.text, badge: t.ok, badgeText: t.okText},
         };
+        const kinds = Object.values(this._state).filter(st => st.visible);
+        const urgency = mostUrgent(kinds);
+        const dotLook = {
+            ringing: [t.ok, t.okText], urgent: [t.urgent, t.urgentText], active: [t.accent, t.accentText],
+        }[urgency] ?? [t.ghost, t.ghostText];
+        this._dot.style = `background-color: ${dotLook[0]}; color: ${dotLook[1]};${this._dndNow() ? ' opacity: 140;' : ''}`;
+        this._collapse.style = `background-color: ${t.faint};`;
         for (const key of Object.keys(SOURCES)) {
             if (!this._state[key])
                 continue;
             const look = looks[this._state[key].kind];
             const badge = `color: ${look.badgeText}; background-color: ${look.badge};`;
+            const stripBadge = `color: ${look.badge === 'transparent' ? look.badgeText : look.badge}; background-color: transparent;`;
             const {icon, name, count, chip} = this._rows[key];
             icon.style = `color: ${look.icon};`;
             const decoration = look.strike ? 'line-through' : (this._state[key].open ? 'underline' : '');
             name.style = `color: ${look.name};${decoration ? ` text-decoration: ${decoration};` : ''}`;
             count.style = badge;
             this._minis[key].icon.style = `color: ${look.icon};`;
-            this._minis[key].count.style = badge;
+            this._minis[key].count.style = this._layout === 'strip' ? stripBadge : badge;
             this._minis[key].box.style = this._state[key].open ? `border-bottom: 2px solid ${t.accent};` : '';
             for (const c of [chip, this._minis[key].chip]) {
                 if (!c)
@@ -1226,7 +1298,12 @@ export default class NotiWidget {
         }
     }
 
-    _pulse(key) {
+    // A new thing in a row: the count bounces, the border lights up, and a
+    // tucked away widget glows at its screen edge. Do not disturb and the
+    // row's alert rule can hold all of that back.
+    _pulse(key, urgent = false) {
+        if (this._dndNow() || !mayAlert(this._json('alert-rules'), key, urgent))
+            return;
         for (const count of [this._rows[key].count, this._minis[key].count]) {
             count.remove_all_transitions();
             count.ease({
@@ -1237,6 +1314,7 @@ export default class NotiWidget {
             });
         }
         this._alerting = true;
+        this._flashEdge(urgent);
         if (this._alertTimer)
             GLib.source_remove(this._alertTimer);
         this._alertTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1800, () => {
@@ -1245,6 +1323,205 @@ export default class NotiWidget {
             this._paint();
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    // Layouts, snooze, order and quiet times
+
+    // The old Size setting became the layout. Read once.
+    _migrateSize() {
+        if (this._settings.get_string('size') === 'small' && this._settings.get_string('layout') === 'standard') {
+            this._settings.set_string('layout', layoutFromSize('small'));
+            this._settings.set_string('size', 'big');
+        }
+    }
+
+    _json(key) {
+        try {
+            const value = JSON.parse(this._settings.get_string(key));
+            return value !== null && typeof value === 'object' ? value : {};
+        } catch (_e) {
+            return {};
+        }
+    }
+
+    _dndNow() {
+        const s = this._settings;
+        return dndActive({
+            on: s.get_boolean('dnd'), schedule: s.get_boolean('dnd-schedule'), from: s.get_string('dnd-from'), to: s.get_string('dnd-to'),
+        }, new Date());
+    }
+
+    _quietNow() {
+        const s = this._settings;
+        return quietActive({on: s.get_boolean('quiet-hours'), from: s.get_string('quiet-from'), to: s.get_string('quiet-to')}, new Date());
+    }
+
+    _snooze(key, kind) {
+        this._settings.set_string('snoozed', JSON.stringify({...this._json('snoozed'), [key]: snoozeEnd(kind, Date.now())}));
+    }
+
+    _unsnooze(key) {
+        const {[key]: _gone, ...rest} = this._json('snoozed');
+        this._settings.set_string('snoozed', JSON.stringify(rest));
+    }
+
+    // Puts the rows in the saved order.
+    _applyOrder() {
+        const order = orderRows(Object.keys(SOURCES), this._settings.get_strv('row-order'));
+        const signature = order.join(',');
+        if (signature === this._orderSignature)
+            return;
+        this._orderSignature = signature;
+        order.forEach((key, i) => {
+            this._full.set_child_at_index(this._rows[key].row, i);
+            this._mini.set_child_at_index(this._minis[key].box, i);
+        });
+    }
+
+    // A dot expands to the rows when clicked, and folds back when clicked again.
+    _toggleExpanded() {
+        this._expanded = !this._expanded;
+        this._openList = null;
+        this._refresh();
+    }
+
+    // Once a day, after the chosen hour, a notification with what came in.
+    _dailyDigest() {
+        if (!this._settings.get_boolean('digest'))
+            return;
+        const day = digestDue(new Date(), this._settings.get_int('digest-hour'), this._settings.get_string('digest-last'));
+        if (!day)
+            return;
+        this._settings.set_string('digest-last', day);
+        const names = Object.fromEntries(Object.entries(SOURCES).map(([key, source]) => [key, source.name]));
+        this._notify('Noti daily summary', digestText(names, this._tally));
+        this._tally = {};
+    }
+
+    // The quick list: everything waiting. Enter jumps to the first and
+    // Escape closes it; both keys are only taken while it is open.
+    _quickList() {
+        if (this._settings.get_boolean('hidden'))
+            this._settings.set_boolean('hidden', false);
+        this._openList = this._openList === 'quick' ? null : 'quick';
+        this._refresh();
+        this._quickKeys(this._openList === 'quick');
+    }
+
+    _quickKeys(on) {
+        this._quickOn = on;
+        for (const [name, action] of [['quick-go', () => this._quickGo()], ['quick-close', () => this._quickClose()]]) {
+            if (on)
+                Main.wm.addKeybinding(name, this._settings, Meta.KeyBindingFlags.NONE, Shell.ActionMode.NORMAL, action);
+            else
+                Main.wm.removeKeybinding(name);
+        }
+    }
+
+    _quickFirst() {
+        const rows = Object.keys(SOURCES).filter(k => this._state[k]?.visible).map(k => ({key: k, kind: this._state[k].kind}));
+        return waitingRows(rows)[0]?.key ?? null;
+    }
+
+    _quickGo() {
+        const key = this._quickFirst();
+        this._quickClose();
+        if (key)
+            this._jumpTo(key);
+    }
+
+    _quickClose() {
+        this._quickKeys(false);
+        this._openList = null;
+        this._refresh();
+    }
+
+    // Goes to what a row is about: its first item, or the row's own action.
+    _jumpTo(key) {
+        const first = this._listFor(key)?.flatMap(g => g.items).find(i => i.id !== 'open');
+        if (first)
+            first.action?.();
+        else
+            this._onRowClick(key);
+    }
+
+    // Auto hide. The widget slides to the nearest side edge when the pointer
+    // is away, and back when it touches the sliver left showing.
+    _startAutoHide() {
+        if (this._autoTimer)
+            return;
+        this._leftAt = GLib.get_monotonic_time();
+        this._autoTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
+            const [x, y] = global.get_pointer();
+            const [ax, ay] = this._actor.get_transformed_position();
+            const [aw, ah] = this._actor.get_transformed_size();
+            const near = x >= ax - 2 && x <= ax + aw + 2 && y >= ay - 2 && y <= ay + ah + 2;
+            const now = GLib.get_monotonic_time();
+            if (near || this._dragging || this._openList || this._ringing || this._alerting)
+                this._leftAt = now;
+            this._slideTo(!near && now - this._leftAt > AUTO_HIDE_DELAY_US ? 1 : 0);
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _stopAutoHide() {
+        if (this._autoTimer) {
+            GLib.source_remove(this._autoTimer);
+            this._autoTimer = 0;
+        }
+        this._slideTo(0);
+    }
+
+    // x for the widget when it is tucked away, and which side that is.
+    _awayX(x, w) {
+        const monitor = this._monitorNear(x + w / 2, 0);
+        const right = x + w / 2 > monitor.x + monitor.width / 2;
+        return {x: right ? monitor.x + monitor.width - SLIVER : monitor.x - w + SLIVER, right, monitor};
+    }
+
+    _slideTo(goal) {
+        if (this._slideGoal === goal || !this._actor)
+            return;
+        this._slideGoal = goal;
+        const [x] = this._shownPosition();
+        const [w] = this._actor.get_size();
+        this._actor.remove_transition('x');
+        this._actor.ease({
+            x: goal ? this._awayX(x, w).x : x, duration: 180, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+        });
+    }
+
+    _isAway() {
+        return this._settings.get_boolean('auto-hide') && this._slideGoal === 1;
+    }
+
+    // A soft glow along the screen edge where the widget is tucked away: a
+    // thin bright bar with a wide blurred shadow, breathing twice.
+    _flashEdge(urgent) {
+        if (!this._isAway() || this._dndNow())
+            return;
+        const t = this._palette();
+        const [x, y] = this._actor.get_position();
+        const [w, h] = this._actor.get_size();
+        const {right, monitor} = this._awayX(x, w);
+        const color = this._ringing ? t.ok : (urgent ? t.urgent : t.accent);
+        const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)).join(',');
+        if (!this._glow) {
+            this._glow = new St.Widget({reactive: false});
+            Main.layoutManager.addTopChrome(this._glow, {affectsInputRegion: false, trackFullscreen: false});
+        }
+        const height = Math.min(monitor.height, h + 160);
+        this._glow.set_size(3, height);
+        this._glow.set_position(right ? monitor.x + monitor.width - 3 : monitor.x,
+            Math.round(Math.min(Math.max(y + h / 2 - height / 2, monitor.y), monitor.y + monitor.height - height)));
+        this._glow.style = `background-color: rgba(${rgb},0.95); border-radius: 2px; box-shadow: ${right ? '-' : ''}6px 0 46px 18px rgba(${rgb},0.75);`;
+        this._glow.remove_all_transitions();
+        this._glow.opacity = 0;
+        this._glow.show();
+        const step = (opacity, duration, next) => () => this._glow?.ease({
+            opacity, duration, mode: Clutter.AnimationMode.EASE_IN_OUT_QUAD, onComplete: next,
+        });
+        step(255, 320, step(110, 380, step(255, 380, step(0, 900, () => this._glow?.hide()))))();
     }
 
     // Tray icon
@@ -1287,10 +1564,16 @@ export default class NotiWidget {
         addSwitch(menu, 'Click through', 'ghost', state => this._settings.set_boolean('ghost', state));
         addSwitch(menu, 'Show for incoming calls', 'calls', state => this._settings.set_boolean('show-for-calls', state));
 
-        const size = new PopupMenu.PopupSubMenuMenuItem('Size');
-        for (const [id, label] of Object.entries(SIZES))
-            addRadio(size.menu, label, 'size', id);
-        menu.addMenuItem(size);
+        const layout = new PopupMenu.PopupSubMenuMenuItem('Layout');
+        for (const [id, label] of Object.entries(LAYOUTS))
+            addRadio(layout.menu, label, 'layout', id);
+        menu.addMenuItem(layout);
+        addSwitch(menu, 'Auto hide at the screen edge', 'autohide', state => this._settings.set_boolean('auto-hide', state));
+        addSwitch(menu, 'Do not disturb', 'dnd', state => this._settings.set_boolean('dnd', state));
+        addSwitch(menu, 'Quiet hours', 'quiet', state => this._settings.set_boolean('quiet-hours', state));
+        // Rows can change, so this submenu is filled when the menu opens.
+        this._snoozeMenu = new PopupMenu.PopupSubMenuMenuItem('Snooze a row');
+        menu.addMenuItem(this._snoozeMenu);
 
         const theme = new PopupMenu.PopupSubMenuMenuItem('Theme');
         for (const [id, {name}] of Object.entries(THEMES))
@@ -1403,6 +1686,9 @@ export default class NotiWidget {
             switches.show.setToggleState(!this._settings.get_boolean('hidden'));
             switches.ghost.setToggleState(this._settings.get_boolean('ghost'));
             switches.calls.setToggleState(this._settings.get_boolean('show-for-calls'));
+            switches.autohide.setToggleState(this._settings.get_boolean('auto-hide'));
+            switches.dnd.setToggleState(this._settings.get_boolean('dnd'));
+            switches.quiet.setToggleState(this._settings.get_boolean('quiet-hours'));
             const emptyRows = this._settings.get_strv('hide-empty-rows');
             for (const key of Object.keys(SOURCES)) {
                 switches[`row-${key}`].setToggleState(!hiddenRows.includes(key));
@@ -1455,6 +1741,7 @@ export default class NotiWidget {
         menu.connect('open-state-changed', (_m, open) => {
             if (open) {
                 this._buildDisplayMenu();
+                this._buildSnoozeMenu();
                 this._checkChromePolicy();
                 this._checkHooks();
                 this._syncMenu();
@@ -1463,6 +1750,33 @@ export default class NotiWidget {
             }
         });
         Main.panel.addToStatusArea(this.uuid, this._indicator);
+    }
+
+    _buildSnoozeMenu() {
+        const menu = this._snoozeMenu.menu;
+        menu.removeAll();
+        const snoozed = this._json('snoozed');
+        for (const [key, source] of Object.entries(SOURCES)) {
+            if (isSnoozed(snoozed, key, Date.now())) {
+                const back = new PopupMenu.PopupMenuItem(`${source.name}: snoozed, bring back`);
+                back.activate = () => {
+                    this._unsnooze(key);
+                    this._snoozeMenu.menu.close();
+                };
+                menu.addMenuItem(back);
+            } else if (this._state[key]?.visible) {
+                const row = new PopupMenu.PopupSubMenuMenuItem(source.name);
+                for (const [kind, label] of Object.entries(SNOOZES)) {
+                    const item = new PopupMenu.PopupMenuItem(label);
+                    item.activate = () => {
+                        this._snooze(key, kind);
+                        this._indicator.menu.close();
+                    };
+                    row.menu.addMenuItem(item);
+                }
+                menu.addMenuItem(row);
+            }
+        }
     }
 
     _buildDisplayMenu() {
@@ -2027,6 +2341,10 @@ export default class NotiWidget {
 
     // A desktop notification from Noti, optionally with one button.
     _notify(title, body, action = null) {
+        // GNOME has no way to silence one notification, so do not disturb and
+        // quiet hours both hold them back.
+        if (this._dndNow() || this._quietNow())
+            return;
         const source = MessageTray.getSystemSource();
         const notification = new MessageTray.Notification({source, title, body: body ?? '', isTransient: false});
         if (action)

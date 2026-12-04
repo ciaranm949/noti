@@ -46,7 +46,83 @@
     </key>
     <key name="size" type="s">
       <default>'big'</default>
-      <summary>Widget size: big or small</summary>
+      <summary>Old widget size, only read once to choose the layout</summary>
+    </key>
+    <key name="layout" type="s">
+      <default>'standard'</default>
+      <summary>Widget layout: standard, compact, strip or dot</summary>
+    </key>
+    <key name="auto-hide" type="b">
+      <default>false</default>
+      <summary>Slide the widget to the screen edge until the pointer touches it</summary>
+    </key>
+    <key name="dnd" type="b">
+      <default>false</default>
+      <summary>Do not disturb: no flashes, glow or notifications</summary>
+    </key>
+    <key name="dnd-schedule" type="b">
+      <default>false</default>
+      <summary>Do not disturb between the two times below</summary>
+    </key>
+    <key name="dnd-from" type="s">
+      <default>'12:00'</default>
+      <summary>Start of the do not disturb schedule, as HH:MM</summary>
+    </key>
+    <key name="dnd-to" type="s">
+      <default>'13:00'</default>
+      <summary>End of the do not disturb schedule, as HH:MM</summary>
+    </key>
+    <key name="quiet-hours" type="b">
+      <default>false</default>
+      <summary>Hold notifications back between the two times below</summary>
+    </key>
+    <key name="quiet-from" type="s">
+      <default>'18:00'</default>
+      <summary>Start of quiet hours, as HH:MM</summary>
+    </key>
+    <key name="quiet-to" type="s">
+      <default>'08:00'</default>
+      <summary>End of quiet hours, as HH:MM</summary>
+    </key>
+    <key name="snoozed" type="s">
+      <default>'{}'</default>
+      <summary>JSON: row key to the time in milliseconds its snooze ends</summary>
+    </key>
+    <key name="alert-rules" type="s">
+      <default>'{}'</default>
+      <summary>JSON: row key to all, urgent or off</summary>
+    </key>
+    <key name="row-order" type="as">
+      <default>[]</default>
+      <summary>Row keys in the order the widget shows them</summary>
+    </key>
+    <key name="digest" type="b">
+      <default>false</default>
+      <summary>Send one notification a day with what came in</summary>
+    </key>
+    <key name="digest-hour" type="i">
+      <default>17</default>
+      <summary>The summary is sent after this hour</summary>
+    </key>
+    <key name="digest-last" type="s">
+      <default>''</default>
+      <summary>The day the last summary was sent</summary>
+    </key>
+    <key name="quick" type="as">
+      <default>["&lt;Super&gt;&lt;Shift&gt;q"]</default>
+      <summary>Show everything that is waiting</summary>
+    </key>
+    <key name="quick-go" type="as">
+      <default>["Return"]</default>
+      <summary>Jump to the first item while the quick list is open</summary>
+    </key>
+    <key name="quick-close" type="as">
+      <default>["Escape"]</default>
+      <summary>Close the quick list</summary>
+    </key>
+    <key name="toggle-dnd" type="as">
+      <default>["&lt;Super&gt;&lt;Shift&gt;d"]</default>
+      <summary>Turn do not disturb on or off</summary>
     </key>
     <key name="theme" type="s">
       <default>'dark'</default>

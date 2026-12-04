@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as q from '../qol.js';
+
+const at = (h, m = 0) => new Date(2026, 0, 5, h, m);
+
+test('old size becomes layout', () => {
+    assert.equal(q.layoutFromSize('small'), 'compact');
+    assert.equal(q.layoutFromSize('big'), 'standard');
+    assert.equal(q.layoutFromSize(undefined), 'standard');
+});
+
+test('windows, including overnight', () => {
+    assert.equal(q.inWindow(at(12, 30), '12:00', '13:00'), true);
+    assert.equal(q.inWindow(at(13, 0), '12:00', '13:00'), false);
+    assert.equal(q.inWindow(at(23, 0), '22:00', '07:00'), true);
+    assert.equal(q.inWindow(at(6, 59), '22:00', '07:00'), true);
+    assert.equal(q.inWindow(at(7, 0), '22:00', '07:00'), false);
+    assert.equal(q.inWindow(at(12), '12:00', '12:00'), false);
+    assert.equal(q.inWindow(at(12), 'x', '13:00'), false);
+    assert.equal(q.minutesOf('24:00'), null);
+});
+
+test('do not disturb', () => {
+    assert.equal(q.dndActive({on: true}, at(3)), true);
+    assert.equal(q.dndActive({schedule: true, from: '12:00', to: '13:00'}, at(12, 5)), true);
+    assert.equal(q.dndActive({schedule: false, from: '12:00', to: '13:00'}, at(12, 5)), false);
+    assert.equal(q.dndActive({followFocus: true}, at(3), true), true);
+    assert.equal(q.dndActive({followFocus: false}, at(3), true), false);
+    assert.equal(q.dndActive(null, at(3)), false);
+});
+
+test('quiet hours', () => {
+    assert.equal(q.quietActive({on: true, from: '18:00', to: '08:00'}, at(19)), true);
+    assert.equal(q.quietActive({on: false, from: '18:00', to: '08:00'}, at(19)), false);
+});
+
+test('snooze', () => {
+    const now = at(10).getTime();
+    assert.equal(q.snoozeEnd('hour', now), now + 3600000);
+    const tomorrow = new Date(q.snoozeEnd('tomorrow', now));
+    assert.equal(tomorrow.getDate(), 6);
+    assert.equal(tomorrow.getHours(), 8);
+    assert.equal(q.isSnoozed({a: now + 1}, 'a', now), true);
+    assert.equal(q.isSnoozed({a: now}, 'a', now), false);
+    assert.deepEqual(q.pruneSnoozed({a: now - 1, b: now + 5}, now), {b: now + 5});
+});
+
+test('alert rules', () => {
+    assert.equal(q.mayAlert({}, 'x', false), true);
+    assert.equal(q.mayAlert({x: 'urgent'}, 'x', false), false);
+    assert.equal(q.mayAlert({x: 'urgent'}, 'x', true), true);
+    assert.equal(q.mayAlert({x: 'off'}, 'x', true), false);
+});
+
+test('row order', () => {
+    const keys = ['a', 'b', 'c', 'd'];
+    assert.deepEqual(q.orderRows(keys, ['c', 'zzz', 'a']), ['c', 'a', 'b', 'd']);
+    assert.deepEqual(q.moveRow(keys, [], 'c', -1), ['a', 'c', 'b', 'd']);
+    assert.deepEqual(q.moveRow(keys, [], 'a', -1), keys);
+    assert.deepEqual(q.dropRow(keys, [], 'a', 'c'), ['b', 'c', 'a', 'd']);
+    assert.deepEqual(q.dropRow(keys, [], 'd', 'b'), ['a', 'd', 'b', 'c']);
+});
+
+test('urgency and waiting', () => {
+    assert.equal(q.mostUrgent([{kind: 'idle'}, {kind: 'urgent'}, {kind: 'active'}]), 'urgent');
+    assert.equal(q.mostUrgent([{kind: 'idle'}]), 'idle');
+    const waiting = q.waitingRows([{key: 'a', kind: 'active'}, {key: 'b', kind: 'idle'}, {key: 'c', kind: 'urgent'}, {key: 'd', kind: 'urgent', closed: true}]);
+    assert.deepEqual(waiting.map(r => r.key), ['c', 'a']);
+});
+
+test('digest', () => {
+    assert.equal(q.digestText({teams: 'Teams'}, {teams: 3, x: 0}), 'Today: 3 Teams.');
+    assert.equal(q.digestText({}, {}), 'Nothing new today.');
+    assert.ok(q.digestDue(at(18), 17, ''));
+    assert.equal(q.digestDue(at(16), 17, ''), null);
+    assert.equal(q.digestDue(at(18), 17, '2026-1-5'), null);
+});

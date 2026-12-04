@@ -5,16 +5,22 @@
 // keeps whatever this computer already has.
 
 import {DEFAULT_CONFIG} from './common.js';
+import {ALERT_RULES, LAYOUTS, layoutFromSize, minutesOf} from './qol.js';
 import {OPACITY_MIN, THEMES, validHex} from './themes.js';
 
 export const BUNDLE_KIND = 'noti-settings';
 export const BUNDLE_VERSION = 1;
-export const SIZES = ['big', 'small'];
 
 // Setting names are the desktop app's. The GNOME widget maps them to its own.
 const SETTINGS = {
     theme: v => typeof v === 'string' && v in THEMES,
-    size: v => SIZES.includes(v),
+    layout: v => v in LAYOUTS,
+    dnd: v => typeof v?.on === 'boolean' && typeof v.schedule === 'boolean' && minutesOf(v.from) !== null && minutesOf(v.to) !== null,
+    quiet: v => typeof v?.on === 'boolean' && minutesOf(v.from) !== null && minutesOf(v.to) !== null,
+    alertRules: v => v !== null && typeof v === 'object' && Object.values(v).every(r => r in ALERT_RULES),
+    rowOrder: v => Array.isArray(v) && v.every(s => typeof s === 'string'),
+    autoHide: v => typeof v === 'boolean',
+    digest: v => typeof v?.on === 'boolean' && Number.isInteger(v.hour) && v.hour >= 0 && v.hour <= 23,
     showForCalls: v => typeof v === 'boolean',
     corner: v => Number.isInteger(v) && v >= 0 && v <= 3,
     margin: v => Number.isInteger(v) && v >= 0 && v <= 200,
@@ -67,6 +73,11 @@ export function readBundle(text) {
         throw new Error('That export was made by a newer Noti. Update Noti first.');
     let skipped = 0;
     const settings = {};
+    // Files from before layouts have a size.
+    if (data.settings && data.settings.layout === undefined && ['big', 'small'].includes(data.settings.size)) {
+        data.settings.layout = layoutFromSize(data.settings.size);
+        delete data.settings.size;
+    }
     for (const [name, value] of Object.entries(data.settings ?? {})) {
         if (SETTINGS[name]?.(value))
             settings[name] = value;

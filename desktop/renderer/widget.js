@@ -39,7 +39,8 @@ function count(row) {
 
 function render(view) {
     const t = view.theme;
-    widget.className = view.small ? 'small' : '';
+    const layout = view.layout;
+    widget.className = layout === 'standard' ? '' : layout;
     widget.style.backgroundColor = t.bg;
     widget.style.setProperty('--accent', t.accent);
     widget.style.borderColor = view.border;
@@ -48,7 +49,14 @@ function render(view) {
     widget.style.opacity = view.fade ? (view.hover ? 0 : GHOST_OPACITY) : 1;
     widget.replaceChildren();
 
-    if (view.small) {
+    if (layout === 'dot') {
+        const dot = el('div', 'dot', {backgroundColor: view.dot.color, color: view.dot.text});
+        dot.dataset.row = 'dot';
+        dot.textContent = view.dot.total > 0 ? (view.dot.total > 99 ? '99+' : `${view.dot.total}`) : '';
+        if (view.dnd)
+            dot.classList.add('dnd');
+        widget.append(dot);
+    } else if (layout === 'compact' || layout === 'strip') {
         const mini = el('div', 'mini');
         for (const row of view.rows) {
             const item = el('div', 'mini-item');
@@ -58,13 +66,25 @@ function render(view) {
                 item.classList.add('open');
             if (row.running > 0)
                 item.append(chip(view, row.running));
-            if (row.miniCount)
+            if (layout === 'strip') {
+                if (row.miniCount) {
+                    const n = el('span', 'strip-count', {color: row.look.badge === 'transparent' ? row.look.badgeText : row.look.badge});
+                    n.textContent = row.count;
+                    item.append(n);
+                }
+            } else if (row.miniCount) {
                 item.append(count(row));
+            }
             mini.append(item);
         }
         widget.append(mini);
     } else {
         const full = el('div', 'full');
+        if (view.expanded) {
+            const bar = el('div', 'collapse', {backgroundColor: t.faint});
+            bar.dataset.row = 'dot';
+            full.append(bar);
+        }
         for (const row of view.rows) {
             const line = el('div', 'row');
             line.dataset.row = row.key;

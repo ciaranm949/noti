@@ -4,7 +4,11 @@
   padding: 5px 9px;
   border: 2px solid transparent;
 }
-.noti-widget.small { padding: 4px 11px; }
+.noti-widget.compact, .noti-widget.strip { padding: 4px 11px; }
+.noti-widget.strip { padding: 3px 9px; border-radius: 14px; }
+.noti-widget.dot { padding: 0; border-radius: 22px; }
+.noti-dot { width: 40px; height: 40px; border-radius: 20px; font-size: 15px; font-weight: bold; text-align: center; }
+.noti-collapse { height: 3px; border-radius: 2px; margin: 0 40px 3px; }
 .noti-full { width: 176px; spacing: 2px; }
 .noti-row { spacing: 8px; height: 22px; }
 .noti-name { font-size: 13px; }
@@ -17,7 +21,7 @@
   text-align: center;
 }
 .noti-dropdown { width: 176px; spacing: 1px; padding-bottom: 2px; }
-.noti-widget.small .noti-dropdown { padding-top: 4px; }
+.noti-widget.compact .noti-dropdown, .noti-widget.strip .noti-dropdown { padding-top: 4px; }
 .noti-agent { height: 20px; spacing: 7px; padding-left: 2px; }
 .noti-agent-title { font-size: 11px; }
 .noti-agent-status { font-size: 9px; font-weight: bold; }
@@ -30,3 +34,5 @@
 .noti-accel { padding-left: 16px; }
 .noti-accel-hint { font-size: 0.85em; }
 .noti-heading { font-size: 11px; font-weight: bold; padding: 4px 0 2px 2px; }
+.noti-widget.strip .noti-mini { spacing: 10px; height: 20px; }
+.noti-widget.strip .noti-mini-count { padding: 0; font-size: 12px; }

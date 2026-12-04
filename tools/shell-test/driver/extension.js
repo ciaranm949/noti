@@ -59,7 +59,7 @@ export default class ShotsDriver extends Extension {
         const s = ext._settings;
         ext._pulseArmed = false;
         s.set_string('theme', 'dark');
-        s.set_string('size', 'big');
+        s.set_string('layout', 'standard');
         s.set_boolean('ghost', false);
         s.set_strv('hidden-rows', []);
         s.set_int('x', 560);
@@ -145,8 +145,10 @@ export default class ShotsDriver extends Extension {
         };
 
         report(`looks test: ${await this._looksTest(ext, web)}`);
+        report(`qol test: ${await this._qolTest(ext)}`);
         report(`prefs test: ${await this._prefsTest(ext, shot, 'appearance')}`);
         report(`prefs github test: ${await this._prefsTest(ext, shot, 'github')}`);
+        report(`prefs alerts test: ${await this._prefsTest(ext, shot, 'alerts')}`);
         report(`prefs backup test: ${await this._prefsTest(ext, shot, 'backup')}`);
 
         agents(false);
@@ -173,12 +175,16 @@ export default class ShotsDriver extends Extension {
         s.set_boolean('ghost', true);
         await shot('widget-click-through');
         s.set_boolean('ghost', false);
-        s.set_string('size', 'small');
+        s.set_string('layout', 'compact');
         await shot('widget-small');
         agents(true);
         await shot('widget-small-agents');
         agents(false);
-        s.set_string('size', 'big');
+        s.set_string('layout', 'strip');
+        await shot('widget-strip');
+        s.set_string('layout', 'dot');
+        await shot('widget-dot');
+        s.set_string('layout', 'standard');
 
         for (const theme of THEMES) {
             s.set_string('theme', theme);
@@ -200,11 +206,11 @@ export default class ShotsDriver extends Extension {
         ring('Jordan Lee');
         freezeRing();
         await shot('widget-call');
-        s.set_string('size', 'small');
+        s.set_string('layout', 'compact');
         await sleep(100);
         freezeRing();
         await shot('widget-call-small');
-        s.set_string('size', 'big');
+        s.set_string('layout', 'standard');
         ring(null);
 
         // A hidden widget appears for the call and hides again afterwards.
@@ -240,6 +246,84 @@ export default class ShotsDriver extends Extension {
         report(`chrome pack test: ${/^[a-p]{32}$/.test(ext._chromeId ?? '') ? 'PASS' : 'FAIL'} (id=${ext._chromeId})`);
 
         await this._reloadTest();
+    }
+
+    // Layouts, do not disturb, snooze, alert rules, row order and the quick
+    // list, checked on the running widget.
+    async _qolTest(ext) {
+        const s = ext._settings;
+        s.set_strv('hidden-rows', []);
+        s.set_strv('hide-empty-rows', []);
+        await sleep(150);
+        const layouts = {};
+        for (const layout of ['standard', 'compact', 'strip', 'dot']) {
+            s.set_string('layout', layout);
+            await sleep(120);
+            layouts[layout] = [ext._full.visible, ext._mini.visible, ext._dot.visible].join('');
+        }
+        const layoutsOk = layouts.standard === 'truefalsefalse' && layouts.compact === 'falsetruefalse' &&
+            layouts.strip === 'falsetruefalse' && layouts.dot === 'falsefalsetrue';
+        ext._toggleExpanded();
+        await sleep(120);
+        const expands = ext._full.visible && !ext._dot.visible;
+        ext._toggleExpanded();
+        s.set_string('layout', 'standard');
+        await sleep(120);
+
+        // Do not disturb holds back the alert, a rule of off does too.
+        ext._alerting = false;
+        s.set_boolean('dnd', true);
+        ext._pulse('jobs', true);
+        const held = ext._alerting === false;
+        s.set_boolean('dnd', false);
+        s.set_string('alert-rules', JSON.stringify({jobs: 'off'}));
+        ext._pulse('jobs', true);
+        const ruled = ext._alerting === false;
+        s.set_string('alert-rules', JSON.stringify({jobs: 'urgent'}));
+        ext._pulse('jobs', false);
+        const urgentOnly = ext._alerting === false;
+        ext._pulse('jobs', true);
+        const urgentOk = ext._alerting === true;
+        s.set_string('alert-rules', '{}');
+        ext._alerting = false;
+
+        // Snooze.
+        ext._snooze('jobs', 'hour');
+        await sleep(150);
+        const snoozed = !ext._rows.jobs.row.visible;
+        ext._unsnooze('jobs');
+        await sleep(150);
+        const back = ext._rows.jobs.row.visible;
+
+        // Order.
+        s.set_strv('row-order', ['jobs', 'claude']);
+        await sleep(150);
+        const kids = ext._full.get_children();
+        const order = kids.indexOf(ext._rows.jobs.row) < kids.indexOf(ext._rows.claude.row) && kids.indexOf(ext._rows.claude.row) < kids.indexOf(ext._rows.teams.row);
+        s.set_strv('row-order', []);
+
+        // Quick list.
+        ext._openList = 'quick';
+        ext._refresh();
+        const quick = ext._dropdown.visible && ext._listFor('quick')[0].items.length > 0;
+        ext._openList = null;
+        ext._refresh();
+
+        // Auto hide slides away and back, and a new item glows at the edge.
+        s.set_boolean('auto-hide', true);
+        await sleep(2600);
+        const away = ext._isAway();
+        const [x] = ext._actor.get_position();
+        const monitor = ext._monitor();
+        const edge = x >= monitor.x + monitor.width - 12;
+        ext._flashEdge(true);
+        const glow = Boolean(ext._glow?.visible);
+        s.set_boolean('auto-hide', false);
+        await sleep(600);
+        const [x2] = ext._actor.get_position();
+        const returned = x2 + ext._actor.width <= monitor.x + monitor.width;
+        const ok = layoutsOk && expands && held && ruled && urgentOnly && urgentOk && snoozed && back && order && quick && away && edge && glow && returned;
+        return `${ok ? 'PASS' : 'FAIL'} (layouts=${JSON.stringify(layouts)} expands=${expands} dnd=${held} rule=${ruled}/${urgentOnly}/${urgentOk} snooze=${snoozed}/${back} order=${order} quick=${quick} away=${away} edge=${edge} glow=${glow} returned=${returned})`;
     }
 
     // Appearance settings: a locked widget stays solid, opacity and border

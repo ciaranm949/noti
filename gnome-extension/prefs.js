@@ -26,6 +26,7 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 // @include core/providers.js
 // @include core/webapps.js
 // @include core/themes.js
+// @include core/qol.js
 // @include core/common.js
 // @include core/transfer.js
 
@@ -88,6 +89,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         const pages = {
             appearance: this._appearancePage(),
             rows: this._rowsPage(),
+            alerts: this._alertsPage(),
             chrome: this._chromePage(),
             github: this._githubPage(),
             jenkins: this._jenkinsPage(),
@@ -205,8 +207,11 @@ export default class NotiPreferences extends ExtensionPreferences {
         const themeIds = Object.keys(THEMES);
         this._combo(look, 'Theme', null, themeIds.map(id => THEMES[id].name), Math.max(0, themeIds.indexOf(this._settings.get_string('theme'))),
             i => this._settings.set_string('theme', themeIds[i]));
-        this._combo(look, 'Size', null, ['Big', 'Small'], this._settings.get_string('size') === 'small' ? 1 : 0,
-            i => this._settings.set_string('size', i === 1 ? 'small' : 'big'));
+        const layoutIds = Object.keys(LAYOUTS);
+        this._combo(look, 'Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle in the colour of the most urgent thing; click it to open the rows.',
+            layoutIds.map(id => LAYOUTS[id]), Math.max(0, layoutIds.indexOf(this._settings.get_string('layout'))),
+            i => this._settings.set_string('layout', layoutIds[i]));
+        this._setting(look, 'Auto hide at the screen edge', 'The widget slides to the side of the screen and comes back when the pointer touches it. When something new arrives, that edge glows softly.', 'auto-hide');
 
         const opacity = new Adw.ActionRow({title: 'Background opacity', subtitle: 'How see through the widget is.'});
         const current = this._settings.get_double('opacity');
@@ -259,20 +264,92 @@ export default class NotiPreferences extends ExtensionPreferences {
 
     _rowsPage() {
         const page = this._page('rows', 'Rows', 'view-list-symbolic');
-        const group = new Adw.PreferencesGroup({title: 'Rows', description: 'Choose which rows can appear. A row with nothing to show can also hide until it does.'});
-        for (const [key, source] of Object.entries(SOURCES)) {
+        this._rowsPageWidget = page;
+        this._fillRows();
+        return page;
+    }
+
+    // Built again after a move, so the order on screen matches.
+    _fillRows() {
+        const page = this._rowsPageWidget;
+        if (this._rowsGroup)
+            page.remove(this._rowsGroup);
+        const group = new Adw.PreferencesGroup({
+            title: 'Rows',
+            description: 'Use the arrows to reorder. Choose which rows can appear, which hide until they have something, and what each may alert you about. You can also snooze a row from the tray menu.',
+        });
+        const keys = Object.keys(SOURCES);
+        const order = orderRows(keys, this._settings.get_strv('row-order'));
+        const rules = Object.keys(ALERT_RULES);
+        order.forEach((key, i) => {
+            const source = SOURCES[key];
             const expander = new Adw.ExpanderRow({title: source.name});
+            for (const [icon, delta] of [['go-up-symbolic', -1], ['go-down-symbolic', 1]]) {
+                const button = new Gtk.Button({icon_name: icon, valign: Gtk.Align.CENTER, css_classes: ['flat'],
+                    sensitive: delta < 0 ? i > 0 : i < order.length - 1, tooltip_text: delta < 0 ? 'Move up' : 'Move down'});
+                button.connect('clicked', () => {
+                    this._settings.set_strv('row-order', moveRow(keys, this._settings.get_strv('row-order'), key, delta));
+                    this._fillRows();
+                });
+                expander.add_suffix(button);
+            }
             const show = new Adw.SwitchRow({title: 'Show this row'});
             show.set_active(!this._settings.get_strv('hidden-rows').includes(key));
             show.connect('notify::active', () => this._toggleIn('hidden-rows', key, !show.get_active()));
             const empty = new Adw.SwitchRow({title: 'Hide when empty', subtitle: 'No count and nothing running.'});
             empty.set_active(this._settings.get_strv('hide-empty-rows').includes(key));
             empty.connect('notify::active', () => this._toggleIn('hide-empty-rows', key, empty.get_active()));
+            const current = this._readJson('alert-rules')[key] ?? 'all';
+            const alerts = new Adw.ComboRow({title: 'Alerts', subtitle: 'What may flash, glow or notify.', model: Gtk.StringList.new(rules.map(r => ALERT_RULES[r]))});
+            alerts.set_selected(Math.max(0, rules.indexOf(current)));
+            alerts.connect('notify::selected', () => this._settings.set_string('alert-rules',
+                JSON.stringify({...this._readJson('alert-rules'), [key]: rules[alerts.get_selected()]})));
             expander.add_row(show);
             expander.add_row(empty);
+            expander.add_row(alerts);
             group.add(expander);
-        }
+        });
+        this._rowsGroup = group;
         page.add(group);
+    }
+
+    _readJson(key) {
+        try {
+            return JSON.parse(this._settings.get_string(key)) ?? {};
+        } catch (_e) {
+            return {};
+        }
+    }
+
+    _alertsPage() {
+        const page = this._page('alerts', 'Alerts', 'preferences-system-notifications-symbolic');
+        const time = (group, title, key) => {
+            const row = new Adw.EntryRow({title: `${title} (HH:MM)`});
+            row.set_text(this._settings.get_string(key));
+            const save = debounced(() => {
+                const text = row.get_text().trim();
+                if (minutesOf(text) !== null)
+                    this._settings.set_string(key, text);
+            });
+            row.connect('changed', save);
+            group.add(row);
+        };
+        const dnd = new Adw.PreferencesGroup({title: 'Do not disturb', description: 'No flashes, glow or notifications. Rows still update. Also in the tray menu, and Super+Shift+D.'});
+        this._setting(dnd, 'Do not disturb', null, 'dnd');
+        this._setting(dnd, 'On a schedule', 'For example during lunch or a focus block.', 'dnd-schedule');
+        time(dnd, 'From', 'dnd-from');
+        time(dnd, 'Until', 'dnd-to');
+        page.add(dnd);
+        const quiet = new Adw.PreferencesGroup({title: 'Quiet hours', description: 'GNOME cannot silence one notification, so they are held back, and the widget still shows new things. An end time before the start runs overnight.'});
+        this._setting(quiet, 'Quiet hours', null, 'quiet-hours');
+        time(quiet, 'From', 'quiet-from');
+        time(quiet, 'Until', 'quiet-to');
+        page.add(quiet);
+        const digest = new Adw.PreferencesGroup({title: 'Daily summary', description: 'One notification a day with what came in. What each row may alert about is on the Rows page.'});
+        this._setting(digest, 'Daily summary', null, 'digest');
+        const hours = Array.from({length: 24}, (_, h) => `${String(h).padStart(2, '0')}:00`);
+        this._combo(digest, 'Send after', null, hours, this._settings.get_int('digest-hour'), i => this._settings.set_int('digest-hour', i));
+        page.add(digest);
         return page;
     }
 
@@ -356,22 +433,52 @@ export default class NotiPreferences extends ExtensionPreferences {
         const s = this._settings;
         const opacity = s.get_double('opacity');
         return {
-            theme: s.get_string('theme'), size: s.get_string('size'), showForCalls: s.get_boolean('show-for-calls'),
+            theme: s.get_string('theme'), layout: s.get_string('layout'), showForCalls: s.get_boolean('show-for-calls'),
             corner: s.get_int('corner'), margin: s.get_int('margin'), hiddenRows: s.get_strv('hidden-rows'),
             hideEmpty: s.get_strv('hide-empty-rows'), opacity: opacity >= 0 ? opacity : null,
             borderColor: s.get_string('border-color'), lockedBorderColor: s.get_string('locked-border-color'),
-            fadeOnHover: s.get_boolean('fade-on-hover'),
+            fadeOnHover: s.get_boolean('fade-on-hover'), autoHide: s.get_boolean('auto-hide'),
+            dnd: {on: s.get_boolean('dnd'), schedule: s.get_boolean('dnd-schedule'), from: s.get_string('dnd-from'), to: s.get_string('dnd-to')},
+            quiet: {on: s.get_boolean('quiet-hours'), from: s.get_string('quiet-from'), to: s.get_string('quiet-to')},
+            alertRules: this._readJson('alert-rules'), rowOrder: s.get_strv('row-order'),
+            digest: {on: s.get_boolean('digest'), hour: s.get_int('digest-hour'), last: s.get_string('digest-last')},
         };
     }
 
     _writeLooks(values) {
         const s = this._settings;
         const keys = {
-            theme: 'theme', size: 'size', showForCalls: 'show-for-calls', corner: 'corner', margin: 'margin',
+            theme: 'theme', layout: 'layout', autoHide: 'auto-hide', showForCalls: 'show-for-calls', corner: 'corner', margin: 'margin',
             hiddenRows: 'hidden-rows', hideEmpty: 'hide-empty-rows', opacity: 'opacity', borderColor: 'border-color',
             lockedBorderColor: 'locked-border-color', fadeOnHover: 'fade-on-hover',
         };
         for (const [name, value] of Object.entries(values)) {
+            if (name === 'dnd') {
+                s.set_boolean('dnd', value.on);
+                s.set_boolean('dnd-schedule', value.schedule);
+                s.set_string('dnd-from', value.from);
+                s.set_string('dnd-to', value.to);
+                continue;
+            }
+            if (name === 'quiet') {
+                s.set_boolean('quiet-hours', value.on);
+                s.set_string('quiet-from', value.from);
+                s.set_string('quiet-to', value.to);
+                continue;
+            }
+            if (name === 'digest') {
+                s.set_boolean('digest', value.on);
+                s.set_int('digest-hour', value.hour);
+                continue;
+            }
+            if (name === 'alertRules') {
+                s.set_string('alert-rules', JSON.stringify(value));
+                continue;
+            }
+            if (name === 'rowOrder') {
+                s.set_strv('row-order', value);
+                continue;
+            }
             const key = keys[name];
             if (Array.isArray(value))
                 s.set_strv(key, value);

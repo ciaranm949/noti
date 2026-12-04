@@ -133,7 +133,9 @@ const SECTIONS = {
             el('p', {class: 'lead'}, 'How the widget looks and where it sits.'),
             el('div', {class: 'card'},
                 field('Theme', null, select(data.themes, data.settings.theme, v => setSetting('theme', v))),
-                field('Size', null, select([['big', 'Big'], ['small', 'Small']], data.settings.size, v => setSetting('size', v))),
+                field('Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle in the colour of the most urgent thing, and a click opens the rows.',
+                    select(data.layouts, data.settings.layout, v => setSetting('layout', v))),
+                settingToggle('Auto hide at the screen edge', 'The widget slides to the side of the screen and comes back when the pointer touches it. When something new arrives, that edge glows softly.', 'autoHide'),
                 field('Background opacity', 'How see through the widget is. Turn the switch on to use the theme\'s own.',
                     (() => {
                         const value = data.settings.opacity;
@@ -170,16 +172,62 @@ const SECTIONS = {
             // Read at click time, so a second change starts from the first.
             const list = key => data.settings[key];
             const flip = (key, row, add) => setSetting(key, add ? [...list(key), row] : list(key).filter(k => k !== row));
-            const body = data.rows.map(([key, name]) => el('tr', {},
-                el('td', {}, name),
-                el('td', {class: 'check'}, toggle(!list('hiddenRows').includes(key), on => flip('hiddenRows', key, !on))),
-                el('td', {class: 'check'}, toggle(list('hideEmpty').includes(key), on => flip('hideEmpty', key, on)))));
+            const rule = key => data.settings.alertRules[key] ?? 'all';
+            let dragged = null;
+            const body = data.rows.map(([key, name]) => {
+                const tr = el('tr', {draggable: true},
+                    el('td', {class: 'grip', title: 'Drag to reorder'}, '⋮⋮'),
+                    el('td', {}, name),
+                    el('td', {class: 'check'}, toggle(!list('hiddenRows').includes(key), on => flip('hiddenRows', key, !on))),
+                    el('td', {class: 'check'}, toggle(list('hideEmpty').includes(key), on => flip('hideEmpty', key, on))),
+                    el('td', {}, select(data.alertRules, rule(key), v => setSetting('alertRules', {...data.settings.alertRules, [key]: v}))));
+                tr.addEventListener('dragstart', () => {
+                    dragged = key;
+                });
+                tr.addEventListener('dragover', e => e.preventDefault());
+                tr.addEventListener('drop', e => {
+                    e.preventDefault();
+                    if (!dragged || dragged === key)
+                        return;
+                    const order = data.rows.map(r => r[0]).filter(k => k !== dragged);
+                    const from = data.rows.findIndex(r => r[0] === dragged);
+                    const to = data.rows.findIndex(r => r[0] === key);
+                    order.splice(from < to ? order.indexOf(key) + 1 : order.indexOf(key), 0, dragged);
+                    setSetting('rowOrder', order);
+                });
+                return tr;
+            });
             return [
                 el('h1', {}, 'Rows'),
-                el('p', {class: 'lead'}, 'Choose which rows can appear. A row that has nothing to show can also hide until it does.'),
+                el('p', {class: 'lead'}, 'Drag a row to reorder it. Choose which rows can appear, which hide until they have something, and what each may alert you about. You can also snooze a row from the tray menu.'),
                 el('div', {class: 'card'}, el('table', {},
-                    el('thead', {}, el('tr', {}, el('th', {}, 'Row'), el('th', {class: 'check'}, 'Show'), el('th', {class: 'check'}, 'Hide when empty'))),
+                    el('thead', {}, el('tr', {}, el('th', {}, ''), el('th', {}, 'Row'), el('th', {class: 'check'}, 'Show'), el('th', {class: 'check'}, 'Hide when empty'), el('th', {}, 'Alerts'))),
                     el('tbody', {}, body))),
+            ];
+        },
+    },
+    alerts: {
+        name: 'Alerts',
+        build: () => {
+            const part = (key, patch) => setSetting(key, {...data.settings[key], ...patch});
+            const time = (key, name, label) => el('input', {type: 'time', value: data.settings[key][name], onchange: e => e.target.value && part(key, {[name]: e.target.value})});
+            return [
+                el('h1', {}, 'Alerts'),
+                el('p', {class: 'lead'}, 'When Noti may flash, notify and make a sound. Rows still count while alerts are held back.'),
+                el('div', {class: 'card'},
+                    field('Do not disturb', 'No flashes, glow or notifications. Rows still update. Also in the tray menu, and Control+Alt+D.',
+                        toggle(data.settings.dnd.on, v => part('dnd', {on: v}))),
+                    field('Do not disturb on a schedule', 'For example during lunch or a focus block.', toggle(data.settings.dnd.schedule, v => part('dnd', {schedule: v}))),
+                    field('From', null, time('dnd', 'from')),
+                    field('Until', null, time('dnd', 'to'))),
+                el('div', {class: 'card'},
+                    field('Quiet hours', 'Notifications arrive silently, and the widget still shows new things. An end time before the start runs overnight.', toggle(data.settings.quiet.on, v => part('quiet', {on: v}))),
+                    field('From', null, time('quiet', 'from')),
+                    field('Until', null, time('quiet', 'to'))),
+                el('div', {class: 'card'},
+                    field('Daily summary', 'One notification a day with what came in.', toggle(data.settings.digest.on, v => part('digest', {on: v}))),
+                    field('Hour', 'Sent once, after this hour.', select(Array.from({length: 24}, (_, h) => [h, `${String(h).padStart(2, '0')}:00`]), data.settings.digest.hour, v => part('digest', {hour: Number(v)})))),
+                el('p', {class: 'lead'}, 'What each row may alert about is on the Rows page.'),
             ];
         },
     },
@@ -366,7 +414,7 @@ function statusTag(key) {
 }
 
 const GROUPS = [
-    ['Widget', ['appearance', 'rows', 'backup']],
+    ['Widget', ['appearance', 'rows', 'alerts', 'backup']],
     ['Integrations', ['chrome', 'github', 'jenkins', 'calendar', 'ticktick', 'agents', 'apps']],
     ['Services', []],
 ];

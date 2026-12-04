@@ -19,6 +19,9 @@ import {PROVIDER_LIST, PROVIDERS, parseProvider, providerConfigured, providerErr
 import {expireJobs, parseJob, seeJob, setJob, summarizeJobs} from '../shared/core/jobs.js';
 import {MEETING_REMIND_MINUTES, MEETING_SOON_MINUTES, meetingWhen, upcomingMeetings} from '../shared/core/meetings.js';
 import {SESSION_APPS, applyHookEvent, forgetOldSessions, markSessionSeen, summarizeApp} from '../shared/core/sessions.js';
+import {
+    digestDue, digestText, dndActive, isSnoozed, mayAlert, mostUrgent, orderRows, pruneSnoozed, quietActive, snoozeEnd, waitingRows,
+} from '../shared/core/qol.js';
 import {paletteFor} from '../shared/core/themes.js';
 import {TICKTICK_API, TICKTICK_AUTHORIZE, TICKTICK_TOKEN, dueTasks} from '../shared/core/ticktick.js';
 import {clock, endOfToday, fetchText, readJson, run, which, writePrivate} from './util.js';
@@ -78,7 +81,10 @@ export class Model extends EventEmitter {
         this.ringPhase = false;
         this.alerting = false;
         this.hover = false;
+        this.expanded = false;
         this.total = 0;
+        this.tally = {};
+        this.glow = 0;
         this.actions = new Map();
         this.config = this.loadConfig();
     }
@@ -99,6 +105,7 @@ export class Model extends EventEmitter {
             this.every(UPDATE_CHECK_SECONDS, () => this.checkForUpdates());
         }
         this.every(15, () => this.changed());
+        this.every(60, () => this.dailyDigest());
         this.every(600, () => {
             const now = Date.now();
             if (forgetOldSessions(this.sessions, now))
@@ -625,6 +632,14 @@ export class Model extends EventEmitter {
         const item = (id, text, note, status, action, icon) =>
             ({id, text, note, status, icon: icon ?? statusIcon(status), action});
         switch (key) {
+        case 'quick': {
+            const waiting = waitingRows(Object.keys(SOURCES).filter(k => this.rows[k]?.visible).map(k => ({key: k, ...this.rows[k]})));
+            return [{
+                title: waiting.length > 0 ? 'Press Enter to jump to the first' : 'Nothing waiting',
+                items: waiting.map(r => item(`quick-${r.key}`, r.name ?? SOURCES[r.key].name, r.badge ?? `${r.count}`,
+                    r.kind === 'ringing' || r.kind === 'urgent' ? 'blocked' : 'waiting', () => this.jumpTo(r.key), r.icon ?? SOURCES[r.key].icon)),
+            }];
+        }
         case 'teams': {
             if (!this.teamsListAvailable())
                 return null;
@@ -724,6 +739,9 @@ export class Model extends EventEmitter {
     refresh() {
         const hiddenRows = this.settings.get('hiddenRows');
         const hideEmpty = this.settings.get('hideEmpty');
+        const snoozed = pruneSnoozed(this.settings.get('snoozed'), Date.now());
+        if (Object.keys(snoozed).length !== Object.keys(this.settings.get('snoozed')).length)
+            this.settings.set('snoozed', snoozed);
         const call = this.currentCall();
         const wasRinging = Boolean(this.ringing);
         this.ringing = call;
@@ -731,7 +749,7 @@ export class Model extends EventEmitter {
         this.visibleRows = new Set();
         for (const key of Object.keys(SOURCES)) {
             const state = this.rowState(key, call);
-            const visible = state.available && !hiddenRows.includes(key) &&
+            const visible = state.available && !hiddenRows.includes(key) && !isSnoozed(snoozed, key, Date.now()) &&
                 !(hideEmpty.includes(key) && rowIsEmpty(state));
             this.rows[key] = {...state, visible};
             this.counts[key] = state.count;
@@ -739,8 +757,11 @@ export class Model extends EventEmitter {
                 total += state.count;
             if (visible)
                 this.visibleRows.add(key);
-            if (this.pulseArmed && visible && state.count > (this.prevCounts[key] ?? 0))
-                this.pulse(key);
+            if (this.pulseArmed && visible && state.count > (this.prevCounts[key] ?? 0)) {
+                this.tally[key] = (this.tally[key] ?? 0) + state.count - (this.prevCounts[key] ?? 0);
+                if (!this.dndNow() && mayAlert(this.settings.get('alertRules'), key, state.kind === 'urgent' || state.kind === 'ringing'))
+                    this.pulse(key);
+            }
             this.prevCounts[key] = state.count;
         }
         this.total = total;
@@ -758,15 +779,48 @@ export class Model extends EventEmitter {
             clearInterval(this.ringTimer);
             this.ringPhase = false;
         }
-        if (this.openList && (!this.visibleRows.has(this.openList) || !this.listFor(this.openList) ||
+        if (this.openList && this.openList !== 'quick' && (!this.visibleRows.has(this.openList) || !this.listFor(this.openList) ||
             (this.openList === 'teams' && call)))
             this.openList = null;
         this.emit('view');
         this.emit('menu');
     }
 
+    dndNow() {
+        return dndActive(this.settings.get('dnd'), new Date());
+    }
+
+    quietNow() {
+        return quietActive(this.settings.get('quiet'), new Date());
+    }
+
+    // Row snooze: the row disappears and stops alerting until the time ends.
+    snooze(key, kind) {
+        this.settings.set('snoozed', {...this.settings.get('snoozed'), [key]: snoozeEnd(kind, Date.now())});
+    }
+
+    unsnooze(key) {
+        const {[key]: _gone, ...rest} = this.settings.get('snoozed');
+        this.settings.set('snoozed', rest);
+    }
+
+    // Once a day, after the chosen hour, a notification with what came in.
+    dailyDigest() {
+        const digest = this.settings.get('digest');
+        if (!digest?.on)
+            return;
+        const day = digestDue(new Date(), digest.hour, digest.last);
+        if (!day)
+            return;
+        this.settings.set('digest', {...digest, last: day});
+        const names = Object.fromEntries(Object.entries(SOURCES).map(([key, source]) => [key, source.name]));
+        this.host.notify('Noti daily summary', digestText(names, this.tally));
+        this.tally = {};
+    }
+
     pulse(key) {
         this.pulses = {...this.pulses, [key]: Date.now()};
+        this.glow = Date.now();
         this.alerting = true;
         clearTimeout(this.alertTimer);
         this.alertTimer = setTimeout(() => {
@@ -793,7 +847,8 @@ export class Model extends EventEmitter {
             closed: {icon: t.faint, name: t.faint, badge: 'transparent', badgeText: t.faint, strike: true},
             ringing: {icon: this.ringPhase ? t.text : t.ok, name: t.text, badge: t.ok, badgeText: t.okText},
         };
-        const rows = Object.keys(SOURCES).filter(key => this.rows[key]?.visible).map(key => {
+        const rowKeys = orderRows(Object.keys(SOURCES), this.settings.get('rowOrder')).filter(key => this.rows[key]?.visible);
+        const rows = rowKeys.map(key => {
             const state = this.rows[key];
             const number = state.count > 99 ? '99+' : `${state.count}`;
             return {
@@ -805,6 +860,7 @@ export class Model extends EventEmitter {
                 running: CHIP_ROWS.has(key) ? state.running ?? 0 : 0,
                 open: this.openList === key,
                 look: looks[state.kind],
+                kind: state.kind,
                 pulse: this.pulses?.[key] ?? 0,
             };
         });
@@ -829,14 +885,25 @@ export class Model extends EventEmitter {
                 }
                 out.push({title: group.title, items});
             }
-            list = {key: this.openList, title: SOURCES[this.openList].name, groups: out, more: hidden};
+            list = {key: this.openList, title: this.openList === 'quick' ? 'Waiting' : SOURCES[this.openList].name, groups: out, more: hidden};
         }
         return {
             theme: t, ghost, border, hover: this.hover && this.settings.get('fadeOnHover'),
             fade: ghost && this.settings.get('fadeOnHover'),
-            small: this.settings.get('size') === 'small',
+            layout: this.settings.get('layout') === 'dot' && this.expanded ? 'standard' : this.settings.get('layout'),
+            expanded: this.settings.get('layout') === 'dot' && this.expanded,
+            dnd: this.dndNow(),
+            dot: this.dotLook(t, rows),
+            glow: this.glow,
             rows, list,
         };
+    }
+
+    // The dot layout's colour: the most urgent state among the rows.
+    dotLook(t, rows) {
+        const kind = mostUrgent(rows);
+        const look = {ringing: [t.ok, t.okText], urgent: [t.urgent, t.urgentText], active: [t.accent, t.accentText]}[kind] ?? [t.ghost, t.ghostText];
+        return {kind, total: this.total, color: look[0], text: look[1]};
     }
 
     // The settings that change how the widget looks, for paletteFor.
@@ -852,6 +919,12 @@ export class Model extends EventEmitter {
     // Clicks
 
     clickRow(key) {
+        if (key === 'dot') {
+            this.expanded = !this.expanded;
+            this.openList = null;
+            this.refresh();
+            return;
+        }
         if (key === 'teams' && this.ringing) {
             this.showCall();
             return;
@@ -863,6 +936,28 @@ export class Model extends EventEmitter {
         }
         if (key === 'teams' || key === 'outlook' || WEB_APPS[key])
             this.openApp(key);
+    }
+
+    // Goes to what a row is about: its first item, or the row's own action.
+    jumpTo(key) {
+        this.openList = null;
+        const first = this.listFor(key)?.flatMap(g => g.items).find(i => i.id !== 'open');
+        if (first)
+            first.action?.();
+        else
+            this.clickRow(key);
+        this.refresh();
+    }
+
+    // The quick list, with Enter bound to its first entry.
+    toggleQuick() {
+        this.openList = this.openList === 'quick' ? null : 'quick';
+        this.refresh();
+    }
+
+    quickFirst() {
+        const first = waitingRows(Object.keys(SOURCES).filter(k => this.rows[k]?.visible).map(k => ({key: k, ...this.rows[k]})))[0];
+        return first?.key ?? null;
     }
 
     clickItem(id) {

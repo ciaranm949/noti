@@ -1,25 +1,49 @@
 #!/bin/sh
-# Stands in for herdr with fixed sample data when rendering screenshots.
-case "$1 $2" in
-"agent list")
+# Stands in for herdr with fixed sample data when rendering screenshots:
+# agents on this computer plus one saved remote machine called "laptop".
+machine=""
+if [ "${1:-}" = "--machine" ]; then
+    machine="$2"
+    shift 2
+fi
+
+case "$machine:${1:-} ${2:-}" in
+":machine list")
+    echo '[{"id":"m1","label":"laptop","target":"user@laptop","session":"default","enabled":true,"selected":false}]'
+    ;;
+":agent list")
     cat <<'JSON'
 {"id":"cli:agent:list","result":{"agents":[
-{"agent":"claude","agent_status":"blocked","cwd":"/home/user/src/api","pane_id":"w1:p1","workspace_id":"w1","terminal_title_stripped":"Add rate limiting"},
-{"agent":"claude","agent_status":"done","cwd":"/home/user/src/web","pane_id":"w2:p1","workspace_id":"w2","terminal_title_stripped":"Fix login redirect"},
-{"agent":"claude","agent_status":"working","cwd":"/home/user/src/docs","pane_id":"w3:p1","workspace_id":"w3","terminal_title_stripped":"Update guides"},
-{"agent":"codex","agent_status":"working","cwd":"/home/user/src/infra","pane_id":"w4:p1","workspace_id":"w4","terminal_title_stripped":"Terraform plan"},
-{"agent":"claude","agent_status":"idle","cwd":"/home/user/src/mobile","pane_id":"w5:p1","workspace_id":"w5","terminal_title_stripped":"Release notes"}
+{"agent":"claude","agent_status":"blocked","cwd":"/home/user/src/api","pane_id":"w1:p1","workspace_id":"w1"},
+{"agent":"claude","agent_status":"working","cwd":"/home/user/src/docs","pane_id":"w3:p1","workspace_id":"w3"},
+{"agent":"codex","agent_status":"working","cwd":"/home/user/src/infra","pane_id":"w4:p1","workspace_id":"w4"},
+{"agent":"claude","agent_status":"idle","cwd":"/home/user/src/mobile","pane_id":"w5:p1","workspace_id":"w5"}
 ],"type":"agent_list"}}
 JSON
     ;;
-"workspace list")
+":workspace list")
     cat <<'JSON'
 {"id":"cli:workspace:list","result":{"type":"workspace_list","workspaces":[
 {"workspace_id":"w1","label":"API Server"},
-{"workspace_id":"w2","label":"Web App"},
 {"workspace_id":"w3","label":"Docs"},
 {"workspace_id":"w4","label":"Infrastructure"},
 {"workspace_id":"w5","label":"Mobile"}
+]}}
+JSON
+    ;;
+"laptop:agent list")
+    cat <<'JSON'
+{"id":"cli:agent:list","result":{"agents":[
+{"agent":"claude","agent_status":"done","cwd":"/Users/user/src/web","pane_id":"w1:p1","workspace_id":"w1"},
+{"agent":"codex","agent_status":"idle","cwd":"/Users/user/notes","pane_id":"w2:p1","workspace_id":"w2"}
+],"type":"agent_list"}}
+JSON
+    ;;
+"laptop:workspace list")
+    cat <<'JSON'
+{"id":"cli:workspace:list","result":{"type":"workspace_list","workspaces":[
+{"workspace_id":"w1","label":"Web App"},
+{"workspace_id":"w2","label":"Notes"}
 ]}}
 JSON
     ;;

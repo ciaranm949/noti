@@ -28,7 +28,10 @@ const SNAP_DISTANCE = 70;
 const WEB_PORT = 47821;
 const WEB_STALE_SECONDS = 75;
 const ARM_PULSE_SECONDS = 8;
-const MAX_AGENTS_SHOWN = 8;
+const MAX_AGENTS_SHOWN = 12;
+// herdr only pushes events for this computer, so saved remote machines are polled.
+const REMOTE_POLL_SECONDS = 10;
+const REMOTE_TIMEOUT_SECONDS = 8;
 const STATUS_ORDER = {blocked: 0, done: 1, working: 2, idle: 3, unknown: 4};
 const STATUS_WORDS = {blocked: 'waiting', done: 'done', working: 'running', idle: 'idle', unknown: 'unknown'};
 // Each theme gives a background, a text colour and three accents. Every other
@@ -115,13 +118,52 @@ const SOURCES = {
 };
 const WEB_KEYS = ['teams', 'outlook'];
 
-async function run(argv, cancellable) {
+// Runs a command and returns its output. With a timeout, the process is
+// killed if it runs longer, for example an SSH call to a machine that is off.
+async function run(argv, cancellable, timeoutSeconds = 0) {
     const proc = Gio.Subprocess.new(
         argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
-    const [stdout] = await proc.communicate_utf8_async(null, cancellable);
-    if (!proc.get_successful())
-        throw new Error(`${argv[0]} exited with ${proc.get_exit_status()}`);
-    return stdout ?? '';
+    let timer = 0;
+    if (timeoutSeconds > 0) {
+        timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, timeoutSeconds, () => {
+            timer = 0;
+            proc.force_exit();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+    try {
+        const [stdout] = await proc.communicate_utf8_async(null, cancellable);
+        if (!proc.get_successful()) {
+            const how = proc.get_if_exited() ? `exited with ${proc.get_exit_status()}` : 'was stopped';
+            throw new Error(`${argv[0]} ${how}`);
+        }
+        return stdout ?? '';
+    } finally {
+        if (timer)
+            GLib.source_remove(timer);
+    }
+}
+
+// Turns herdr agent and workspace lists into the widget's agent records.
+// machine is null for this computer, or a saved herdr machine label.
+function parseAgents(agentOut, workspaceOut, machine) {
+    const labels = new Map();
+    try {
+        for (const w of JSON.parse(workspaceOut).result.workspaces ?? [])
+            labels.set(w.workspace_id, w.label);
+    } catch (_e) {
+        // Fall back to folder names when workspace names are unavailable.
+    }
+    return (JSON.parse(agentOut).result.agents ?? []).map(a => ({
+        machine,
+        pane: a.pane_id,
+        status: a.agent_status,
+        workspace: labels.get(a.workspace_id) || GLib.path_get_basename(a.cwd ?? '') || a.pane_id,
+    }));
+}
+
+function byStatus(a, b) {
+    return (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9);
 }
 
 function herdrSocketPath() {
@@ -193,12 +235,15 @@ export default class AshNotifyWidget {
         this._chromeRunning = false;
         this._attention = [];
         this._agents = [];
+        this._localAgents = [];
+        this._machines = [];
+        this._remotes = new Map();
         this._working = 0;
         this._agentsOpen = false;
         this._pulseArmed = false;
         this._trackedSources = new Set();
         this._hovered = false;
-        this._busy = {herdr: false};
+        this._busy = {herdr: false, remotes: false};
         this._update = {state: 'idle', latest: null, error: null};
         this._chromeVersion = null;
         this._laters = {};
@@ -237,6 +282,7 @@ export default class AshNotifyWidget {
         });
         // Re-evaluates whether the Chrome extension has gone quiet.
         this._every(15, () => this._refresh());
+        this._every(REMOTE_POLL_SECONDS, () => this._pollRemotes());
         this._every(UPDATE_CHECK_SECONDS, () => this._checkForUpdates());
         this._armTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, ARM_PULSE_SECONDS, () => {
             this._armTimer = 0;
@@ -397,10 +443,18 @@ export default class AshNotifyWidget {
         return {working: t.ghost, blocked: t.urgent, done: t.ok}[status] ?? t.dim;
     }
 
-    // Lists every agent with its herdr workspace name and a status icon.
+    // Lists every agent with its herdr workspace name and a status icon,
+    // grouped by machine when remote herdr machines are saved.
     _rebuildDropdown() {
         const theme = this._settings.get_string('theme');
-        const signature = JSON.stringify([theme, this._agents.map(a => [a.pane, a.workspace, a.status])]);
+        const groups = [{machine: null, title: 'This computer', online: true, agents: this._localAgents}];
+        for (const label of this._machines) {
+            const remote = this._remotes.get(label);
+            groups.push({machine: label, title: label, online: remote?.online ?? true, agents: remote?.agents ?? []});
+        }
+        const showHeaders = groups.length > 1;
+        const signature = JSON.stringify([theme, showHeaders, groups.map(g =>
+            [g.machine, g.online, g.agents.map(a => [a.pane, a.workspace, a.status])])]);
         if (signature === this._dropdownSignature)
             return;
         this._dropdownSignature = signature;
@@ -409,33 +463,55 @@ export default class AshNotifyWidget {
             this._hits.delete(child);
             child.destroy();
         }
-        for (const agent of this._agents.slice(0, MAX_AGENTS_SHOWN)) {
-            const color = this._statusColor(t, agent.status);
-            const item = new St.BoxLayout({style_class: 'ash-agent'});
-            const icon = this._icon(`status-${agent.status === 'unknown' ? 'idle' : agent.status}`, '', 12);
-            icon.style = `color: ${color};`;
-            const title = new St.Label({
-                style_class: 'ash-agent-title', text: agent.workspace, x_expand: true,
-                y_align: Clutter.ActorAlign.CENTER, style: `color: ${t.text};`,
-            });
-            title.clutter_text.ellipsize = 3;
-            item.add_child(icon);
-            item.add_child(title);
-            item.add_child(new St.Label({
-                style_class: 'ash-agent-status', text: STATUS_WORDS[agent.status] ?? agent.status,
-                y_align: Clutter.ActorAlign.CENTER, style: `color: ${color};`,
-            }));
-            this._hit(item, () => this._focusAgent(agent.pane));
-            this._dropdown.add_child(item);
+
+        let shown = 0;
+        for (const group of groups) {
+            if (showHeaders) {
+                let note = '';
+                if (!group.online)
+                    note = ' · offline';
+                else if (group.agents.length === 0)
+                    note = ' · no agents';
+                this._dropdown.add_child(new St.Label({
+                    style_class: 'ash-agent-machine', text: `${group.title}${note}`.toUpperCase(),
+                    style: `color: ${t.faint};`,
+                }));
+            }
+            for (const agent of [...group.agents].sort(byStatus)) {
+                if (shown++ >= MAX_AGENTS_SHOWN)
+                    break;
+                this._dropdown.add_child(this._agentItem(t, agent));
+            }
         }
     }
 
-    async _focusAgent(pane) {
+    _agentItem(t, agent) {
+        const color = this._statusColor(t, agent.status);
+        const item = new St.BoxLayout({style_class: 'ash-agent'});
+        const icon = this._icon(`status-${agent.status === 'unknown' ? 'idle' : agent.status}`, '', 12);
+        icon.style = `color: ${color};`;
+        const title = new St.Label({
+            style_class: 'ash-agent-title', text: agent.workspace, x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER, style: `color: ${t.text};`,
+        });
+        title.clutter_text.ellipsize = 3;
+        item.add_child(icon);
+        item.add_child(title);
+        item.add_child(new St.Label({
+            style_class: 'ash-agent-status', text: STATUS_WORDS[agent.status] ?? agent.status,
+            y_align: Clutter.ActorAlign.CENTER, style: `color: ${color};`,
+        }));
+        this._hit(item, () => this._focusAgent(agent));
+        return item;
+    }
+
+    async _focusAgent(agent) {
         const herdr = herdrPath();
         if (!herdr)
             return;
+        const machine = agent.machine ? ['--machine', agent.machine] : [];
         try {
-            await run([herdr, 'agent', 'focus', pane], this._cancellable);
+            await run([herdr, ...machine, 'agent', 'focus', agent.pane], this._cancellable, REMOTE_TIMEOUT_SECONDS);
         } catch (e) {
             console.error(`ash-notify: herdr focus failed: ${e.message}`);
         }
@@ -1007,25 +1083,9 @@ export default class AshNotifyWidget {
                 run([herdr, 'agent', 'list'], this._cancellable),
                 run([herdr, 'workspace', 'list'], this._cancellable).catch(() => null),
             ]);
-            const agents = JSON.parse(agentOut).result.agents ?? [];
-            const labels = new Map();
-            try {
-                for (const w of JSON.parse(workspaceOut).result.workspaces ?? [])
-                    labels.set(w.workspace_id, w.label);
-            } catch (_e) {
-                // Fall back to folder names when workspace names are unavailable.
-            }
-            this._agents = agents
-                .map(a => ({
-                    pane: a.pane_id,
-                    status: a.agent_status,
-                    workspace: labels.get(a.workspace_id) || GLib.path_get_basename(a.cwd ?? '') || a.pane_id,
-                }))
-                .sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9));
-            // blocked means waiting for input, done means finished and unseen.
-            this._attention = this._agents.filter(a => a.status === 'blocked' || a.status === 'done');
-            this._working = this._agents.filter(a => a.status === 'working').length;
-            this._agentPanes = agents.map(a => a.pane_id).sort();
+            this._localAgents = parseAgents(agentOut, workspaceOut, null);
+            this._mergeAgents();
+            this._agentPanes = this._localAgents.map(a => a.pane).sort();
             this._lastHerdrError = null;
             if (JSON.stringify(this._agentPanes) !== this._subscribedSignature)
                 this._herdrConnect();
@@ -1034,9 +1094,8 @@ export default class AshNotifyWidget {
                 if (e.message !== this._lastHerdrError)
                     console.error(`ash-notify: herdr poll failed: ${e.message}`);
                 this._lastHerdrError = e.message;
-                this._agents = [];
-                this._attention = [];
-                this._working = 0;
+                this._localAgents = [];
+                this._mergeAgents();
                 if (!this._herdrConnection && !this._herdrRetryTimer)
                     this._herdrRetry();
             }
@@ -1044,6 +1103,57 @@ export default class AshNotifyWidget {
             this._busy.herdr = false;
             this._refresh();
         }
+    }
+
+    // Combines this computer's agents with those of every saved machine.
+    _mergeAgents() {
+        const all = [...this._localAgents];
+        for (const label of this._machines)
+            all.push(...(this._remotes.get(label)?.agents ?? []));
+        this._agents = all.sort(byStatus);
+        // blocked means waiting for input, done means finished and unseen.
+        this._attention = this._agents.filter(a => a.status === 'blocked' || a.status === 'done');
+        this._working = this._agents.filter(a => a.status === 'working').length;
+    }
+
+    // Saved machines come from "herdr machine add". Disabled ones are skipped,
+    // and one that does not answer in time is shown as offline.
+    async _pollRemotes() {
+        const herdr = herdrPath();
+        if (!herdr || this._busy.remotes)
+            return;
+        this._busy.remotes = true;
+        try {
+            try {
+                const machines = JSON.parse(await run([herdr, 'machine', 'list', '--json'], this._cancellable, REMOTE_TIMEOUT_SECONDS));
+                this._machines = machines.filter(m => m.enabled).map(m => m.label);
+            } catch (_e) {
+                // Keep the last known list, for example while herdr updates.
+            }
+            for (const label of [...this._remotes.keys()]) {
+                if (!this._machines.includes(label))
+                    this._remotes.delete(label);
+            }
+            await Promise.all(this._machines.map(async label => {
+                const remote = ['--machine', label];
+                try {
+                    const [agentOut, workspaceOut] = await Promise.all([
+                        run([herdr, ...remote, 'agent', 'list'], this._cancellable, REMOTE_TIMEOUT_SECONDS),
+                        run([herdr, ...remote, 'workspace', 'list'], this._cancellable, REMOTE_TIMEOUT_SECONDS).catch(() => null),
+                    ]);
+                    this._remotes.set(label, {online: true, agents: parseAgents(agentOut, workspaceOut, label)});
+                } catch (_e) {
+                    if (!this._cancellable.is_cancelled())
+                        this._remotes.set(label, {online: false, agents: []});
+                }
+            }));
+        } finally {
+            this._busy.remotes = false;
+        }
+        if (this._cancellable.is_cancelled())
+            return;
+        this._mergeAgents();
+        this._refresh();
     }
 
     // Herdr pushes events over its socket. Status changes can only be

@@ -44,7 +44,7 @@ export default class ShotsDriver extends Extension {
         Main.overview.hide();
 
         let ext = null;
-        for (let i = 0; i < 60 && !ext?._agents?.length; i++) {
+        for (let i = 0; i < 80 && !(ext?._localAgents?.length && ext?._remotes?.get('laptop')?.agents?.length); i++) {
             ext = Main.extensionManager.lookup(TARGET)?.stateObj?._impl ?? null;
             await sleep(250);
         }
@@ -83,7 +83,8 @@ export default class ShotsDriver extends Extension {
             await sleep(400);
         };
         await click(ext._rows.agents.row);
-        const opened = ext._agentsOpen && ext._dropdown.visible && ext._dropdown.get_n_children() > 0;
+        // Two machine headers plus six agents.
+        const opened = ext._agentsOpen && ext._dropdown.visible && ext._dropdown.get_n_children() === 8;
         await click(ext._rows.agents.row);
         const closed = !ext._agentsOpen && !ext._dropdown.visible;
         report(`click test: ${opened && closed ? 'PASS' : 'FAIL'} (opened=${opened}, closed again=${closed})`);

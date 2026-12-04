@@ -31,7 +31,7 @@ It sits in a corner of the screen above your windows. It can be dragged anywhere
 
 - Event driven: herdr agent changes arrive over herdr's event socket, and Teams and Outlook counts are pushed by a companion Chrome extension as the pages change.
 - Strikes through Teams or Outlook when no tab for it is open.
-- Agent list: click the Agents row to see every agent with its herdr workspace name and status (running, waiting, done, idle). Click one to focus it in herdr.
+- Agent list: click the Agents row to see every agent with its herdr workspace name and status (running, waiting, done, idle), grouped by machine when you have saved herdr remote machines. Click one to focus it in herdr.
 - Click through mode: clicks pass to the window underneath, and the widget fades out while the pointer is over it. A coloured border marks the mode.
 - Big or Small layout, 16 colour themes, and badge text that always contrasts with its badge.
 - Drag to move. Dropping near a corner snaps it there.
@@ -104,7 +104,7 @@ In click through mode the widget ignores the mouse, so use the shortcut or the t
 | Row | Source |
 |---|---|
 | Teams, Outlook | Ash Notify Bridge reads the unread badges in the Teams app bar and the Outlook inbox, and reports which tabs are open. It posts to the widget on `127.0.0.1:47821`. Nothing leaves your machine. |
-| Agents | `herdr agent list` and `herdr workspace list`, refreshed when herdr reports an event. Waiting and done agents count as needing attention. |
+| Agents | `herdr agent list` and `herdr workspace list`, refreshed when herdr reports an event. Machines saved with `herdr machine add` are checked every 10 seconds through `herdr --machine`, and one that does not answer within 8 seconds shows as offline. Disabled machines are skipped. Waiting and done agents count as needing attention. |
 
 Microsoft changes the Teams and Outlook pages often. If a count looks wrong, open DevTools on that tab and look for `[ash-notify]` lines in the console, which say how the count was read.
 

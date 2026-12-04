@@ -495,7 +495,8 @@ export default class AshNotifyWidget extends Extension {
         const [px, py] = global.get_pointer();
         const [ax, ay] = this._actor.get_position();
         let onClick = null;
-        for (let node = event.get_source(); node && !onClick; node = node.get_parent())
+        // Clutter 14 no longer fills in event.get_source(); ask the stage instead.
+        for (let node = global.stage.get_event_actor(event); node && !onClick; node = node.get_parent())
             onClick = this._hits.get(node) ?? null;
         let dragging = false;
 

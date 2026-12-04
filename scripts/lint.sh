@@ -4,11 +4,13 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+trap 'rm -rf "${tmp:?}"' EXIT
 
 echo "JavaScript syntax"
 cp "$root/extension/extension.js" "$tmp/extension.mjs"
 node --check "$tmp/extension.mjs"
+cp "$root/tools/screenshots/driver/extension.js" "$tmp/driver.mjs"
+node --check "$tmp/driver.mjs"
 for file in "$root"/chrome-extension/*.js; do
     node --check "$file"
 done
@@ -34,7 +36,7 @@ glib-compile-schemas --strict --dry-run "$tmp/schemas"
 
 if command -v shellcheck > /dev/null; then
     echo "Shell scripts"
-    shellcheck "$root/install.sh" "$root"/scripts/*.sh
+    shellcheck "$root/install.sh" "$root"/scripts/*.sh "$root"/tools/screenshots/*.sh "$root/tools/screenshots/fake-herdr"
 else
     echo "shellcheck not installed, skipping shell script checks"
 fi

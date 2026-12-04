@@ -15,7 +15,7 @@ root = pathlib.Path(sys.argv[1])
 target = pathlib.Path(sys.argv[2])
 out = []
 for line in target.read_text().splitlines():
-    match = re.fullmatch(r'\s*// @include (core/[\w-]+\.js)\s*', line)
+    match = re.fullmatch(r'\s*// @include (core/[\w/-]+\.js)\s*', line)
     if not match:
         out.append(line)
         continue

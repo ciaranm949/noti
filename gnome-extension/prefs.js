@@ -12,6 +12,17 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 
 // Logic shared with the widget, inlined by the build (scripts/inline-core.py).
 // @include core/github.js
+// @include core/providers/gitlab.js
+// @include core/providers/sentry.js
+// @include core/providers/linear.js
+// @include core/providers/jira.js
+// @include core/providers/todoist.js
+// @include core/providers/asana.js
+// @include core/providers/pagerduty.js
+// @include core/providers/vercel.js
+// @include core/providers/netlify.js
+// @include core/providers/notion.js
+// @include core/providers.js
 // @include core/themes.js
 // @include core/common.js
 
@@ -80,6 +91,8 @@ export default class NotiPreferences extends ExtensionPreferences {
             ticktick: this._ticktickPage(),
             apps: this._appsPage(),
         };
+        for (const provider of PROVIDER_LIST)
+            pages[provider.key] = this._providerPage(provider);
         for (const page of Object.values(pages))
             window.add(page);
 
@@ -327,6 +340,68 @@ export default class NotiPreferences extends ExtensionPreferences {
                 }
                 const login = JSON.parse(new TextDecoder().decode(bytes.get_data())).data?.viewer?.login;
                 row.set_subtitle(login ? `Connected as ${login}.` : 'GitHub did not recognise the token.');
+            } catch (e) {
+                row.set_subtitle(`Could not connect: ${e.message}`);
+            }
+        });
+    }
+
+    // Pango markup for a guide step written with `code` and [links](https://...).
+    _markup(text) {
+        return GLib.markup_escape_text(text, -1)
+            .replace(/`([^`]+)`/g, '<tt>$1</tt>')
+            .replace(/\[([^\]]+)\]\((https:[^)]+)\)/g, '<a href="$2">$1</a>');
+    }
+
+    // A page for a token based service, built from core/providers/.
+    _providerPage(provider) {
+        const key = provider.key;
+        const page = this._page(key, provider.name, 'network-server-symbolic');
+        this._guide(page, 'Set up', provider.guide.map(step => this._markup(step)));
+        const account = new Adw.PreferencesGroup({title: 'Account'});
+        this._configSwitch(account, key, 'enabled', `Show ${provider.name}`, null);
+        const options = new Adw.PreferencesGroup({title: 'What to show'});
+        const lines = [];
+        for (const field of provider.fields) {
+            if (field.type === 'toggle')
+                this._configSwitch(options, key, field.key, field.label, field.hint);
+            else if (field.type === 'lines')
+                lines.push(field);
+            else
+                this._entry(account, key, field.key, field.label, {secret: field.secret});
+        }
+        const test = new Adw.ActionRow({title: 'Test connection', subtitle: `Checks the saved settings with ${provider.name}.`});
+        const button = new Gtk.Button({label: 'Test', valign: Gtk.Align.CENTER});
+        button.connect('clicked', () => this._testProvider(provider, test));
+        test.add_suffix(button);
+        account.add(test);
+        page.add(account);
+        for (const field of lines)
+            this._lines(page, key, field.key, field.label, field.hint ?? '');
+        if (options.get_first_child() && provider.fields.some(f => f.type === 'toggle'))
+            page.add(options);
+        return page;
+    }
+
+    _testProvider(provider, row) {
+        const config = mergeConfig(readConfig())[provider.key];
+        const request = providerConfigured(provider, config) ? provider.requests(config)[0] : null;
+        if (!request) {
+            row.set_subtitle('Fill in the required fields first.');
+            return;
+        }
+        row.set_subtitle('Checking…');
+        const session = new Soup.Session({timeout: 15});
+        const msg = Soup.Message.new(request.method ?? 'GET', request.url);
+        for (const [name, value] of Object.entries({'User-Agent': 'Noti', ...(request.headers ?? {})}))
+            msg.get_request_headers().append(name, value);
+        if (request.body)
+            msg.set_request_body_from_bytes('application/json', new GLib.Bytes(new TextEncoder().encode(request.body)));
+        session.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, null, (_s, result) => {
+            try {
+                session.send_and_read_finish(result);
+                const status = msg.get_status();
+                row.set_subtitle(status >= 200 && status < 300 ? 'Connected.' : providerError(provider, new Error(`answered ${status}`)));
             } catch (e) {
                 row.set_subtitle(`Could not connect: ${e.message}`);
             }

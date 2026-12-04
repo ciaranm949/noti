@@ -18,6 +18,7 @@ import {Server} from './lib/server.js';
 import {DEFAULT_SETTINGS, SHORTCUTS, Settings} from './lib/settings.js';
 import {run, writePrivate} from './lib/util.js';
 import {DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
+import {PROVIDER_LIST} from './shared/core/providers.js';
 import {SESSION_APPS} from './shared/core/sessions.js';
 import {THEMES} from './shared/core/themes.js';
 
@@ -36,6 +37,7 @@ const INTEGRATIONS = [
     ['calendar', 'Calendar'],
     ['ticktick', 'TickTick'],
     ['apps', 'App badges'],
+    ...PROVIDER_LIST.map(p => [p.key, p.name]),
     ['desktop', 'Teams and Outlook apps'],
 ];
 // The Chrome Web Store listing, once it is published. Until then the
@@ -586,6 +588,7 @@ class NotiApp {
             rows: Object.entries(SOURCES).map(([key, source]) => [key, source.name]),
             displays: displays.map((d, i) => ({id: d.id, label: `Display ${i + 1} (${d.bounds.width}×${d.bounds.height})${d.id === primary ? ', main' : ''}`})),
             status,
+            providers: PROVIDER_LIST.map(({key, name, icon, unit, guide, fields, tokenUrl}) => ({key, name, icon, unit, guide, fields, tokenUrl})),
             hooks: {
                 claude: {installed: this.model.hookApps.claude, connected: this.model.hooks.claude},
                 codex: {installed: this.model.hookApps.codex, connected: this.model.hooks.codex},

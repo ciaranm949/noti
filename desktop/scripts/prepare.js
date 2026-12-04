@@ -11,10 +11,8 @@ const shared = path.join(desktop, 'shared');
 
 fs.rmSync(shared, {recursive: true, force: true});
 fs.mkdirSync(path.join(shared, 'core'), {recursive: true});
-for (const name of fs.readdirSync(path.join(root, 'core'))) {
-    if (name.endsWith('.js') || name === 'package.json')
-        fs.copyFileSync(path.join(root, 'core', name), path.join(shared, 'core', name));
-}
+// Everything in core/ except its tests, including the providers folder.
+fs.cpSync(path.join(root, 'core'), path.join(shared, 'core'), {recursive: true, filter: source => !source.includes(`${path.sep}test`)});
 fs.cpSync(path.join(root, 'gnome-extension', 'icons'), path.join(shared, 'icons'), {recursive: true});
 fs.cpSync(path.join(root, 'chrome-extension'), path.join(shared, 'chrome-extension'), {recursive: true});
 

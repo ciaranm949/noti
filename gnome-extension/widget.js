@@ -20,6 +20,17 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/jobs.js
 // @include core/github.js
 // @include core/jenkins.js
+// @include core/providers/gitlab.js
+// @include core/providers/sentry.js
+// @include core/providers/linear.js
+// @include core/providers/jira.js
+// @include core/providers/todoist.js
+// @include core/providers/asana.js
+// @include core/providers/pagerduty.js
+// @include core/providers/vercel.js
+// @include core/providers/netlify.js
+// @include core/providers/notion.js
+// @include core/providers.js
 // @include core/ticktick.js
 // @include core/ics.js
 // @include core/meetings.js
@@ -43,6 +54,7 @@ const INTEGRATIONS = [
     ['calendar', 'Calendar'],
     ['ticktick', 'TickTick'],
     ['apps', 'App badges'],
+    ...PROVIDER_LIST.map(p => [p.key, p.name]),
 ];
 // Keyboard shortcuts: [settings key, label in the tray menu].
 const SHORTCUTS = [
@@ -240,6 +252,7 @@ export default class NotiWidget {
         this._hooks = {claude: false, codex: false};
         this._prs = null;
         this._jenkins = null;
+        this._providerData = {};
         this._tasks = null;
         this._icsEvents = new Map();
         this._webMeetings = [];
@@ -512,6 +525,8 @@ export default class NotiWidget {
             return this._jenkins;
         if (key === 'tasks')
             return this._tasks ? {...this._tasks, working: 0} : null;
+        if (PROVIDERS[key])
+            return this._providerData[key] ?? null;
         if (key === 'apps') {
             const apps = this._badgeApps();
             return apps.length > 0 ? {apps, working: 0, attention: apps.reduce((sum, a) => sum + a.count, 0)} : null;
@@ -619,8 +634,16 @@ export default class NotiWidget {
                     () => this._joinMeeting(m), 'meeting')),
             }];
         }
-        default:
-            return null;
+        default: {
+            const provider = PROVIDERS[key];
+            const summary = provider && this._summary(key);
+            if (!summary)
+                return null;
+            return [{
+                title: summary.items.length > 0 ? null : `${provider.name} · ${provider.empty}`,
+                items: summary.items.map(i => item(i.id, i.title, i.note, i.status, () => this._openUri(i.url))),
+            }];
+        }
         }
     }
 
@@ -1501,6 +1524,8 @@ export default class NotiWidget {
         this._watchBadges();
         this._every(GITHUB_POLL_SECONDS, () => this._pollGitHub());
         this._every(JENKINS_POLL_SECONDS, () => this._pollJenkins());
+        for (const provider of PROVIDER_LIST)
+            this._every(provider.poll, () => this._pollProvider(provider.key));
         this._every(TICKTICK_POLL_SECONDS, () => this._pollTickTick());
         this._every(ICS_POLL_SECONDS, () => this._pollCalendars());
         this._every(600, () => {
@@ -1553,6 +1578,8 @@ export default class NotiWidget {
                 this._pollJenkins();
                 this._pollTickTick();
                 this._pollCalendars();
+                for (const provider of PROVIDER_LIST)
+                    this._pollProvider(provider.key);
                 this._refresh();
             }));
         } catch (e) {
@@ -1815,6 +1842,27 @@ export default class NotiWidget {
         });
     }
 
+    // One token based service, described in core/providers/.
+    _pollProvider(key) {
+        const provider = PROVIDERS[key];
+        return this._poll(key, async () => {
+            const config = this._config[key];
+            const requests = providerConfigured(provider, config) ? provider.requests(config) : [];
+            if (requests.length === 0) {
+                this._providerData[key] = null;
+                return;
+            }
+            try {
+                const responses = await Promise.all(requests.map(async r => JSON.parse(await this._fetch(r.url, {
+                    method: r.method ?? 'GET', headers: r.headers ?? {}, body: r.body ?? null,
+                }))));
+                this._providerData[key] = parseProvider(provider, responses, config);
+            } catch (e) {
+                throw new Error(providerError(provider, e));
+            }
+        });
+    }
+
     // TickTick: sign in once in the browser; the token is kept in Noti's data.
 
     _ticktickRedirect() {
@@ -2031,8 +2079,19 @@ export default class NotiWidget {
             const n = this._badgeApps().length;
             return [n ? `${n} with badges` : 'none yet', null];
         }
-        default:
-            return ['', null];
+        default: {
+            const provider = PROVIDERS[key];
+            if (!provider)
+                return ['', null];
+            const config = this._config[key];
+            if (config.enabled === false)
+                return ['off', () => this._openSettings(key)];
+            if (!providerConfigured(provider, config))
+                return ['set up', () => this._openSettings(key)];
+            if (error[key])
+                return [error[key], () => this._openSettings(key)];
+            return [this._providerData[key] ? `${this._providerData[key].items.length} ${provider.unit}` : 'checking…', null];
+        }
         }
     }
 

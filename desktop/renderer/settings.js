@@ -338,7 +338,39 @@ function statusTag(key) {
 const GROUPS = [
     ['Widget', ['appearance', 'rows']],
     ['Integrations', ['chrome', 'github', 'jenkins', 'calendar', 'ticktick', 'agents', 'apps']],
+    ['Services', []],
 ];
+
+// One page per token based service, built from its description in core/providers/.
+function addProviderSections() {
+    const keys = [];
+    for (const p of data.providers) {
+        keys.push(p.key);
+        SECTIONS[p.key] = {
+            name: p.name,
+            status: () => {
+                const [text] = statusTag(p.key);
+                return [text, /^\d/.test(text)];
+            },
+            build: () => [
+                el('h1', {}, p.name),
+                el('p', {class: 'lead'}, `Shows ${p.unit} that need you.`),
+                guide('Set up', p.guide),
+                el('div', {class: 'card'},
+                    configToggle(p.key, 'enabled', `Show ${p.name}`, null),
+                    ...p.fields.map(f => {
+                        if (f.type === 'toggle')
+                            return configToggle(p.key, f.key, f.label, f.hint);
+                        if (f.type === 'lines')
+                            return configList(p.key, f.key, f.label, f.hint, '');
+                        return configText(p.key, f.key, f.label, f.hint, {secret: f.secret, placeholder: f.placeholder});
+                    }),
+                    testButton(p.key)),
+            ],
+        };
+    }
+    GROUPS.find(g => g[0] === 'Services')[1] = keys;
+}
 
 function drawNav() {
     nav.replaceChildren();
@@ -366,5 +398,6 @@ window.noti.on('section', key => {
 
 window.noti.invoke('settings:get').then(value => {
     data = value;
+    addProviderSections();
     show(current === 'integrations' ? 'chrome' : current);
 });

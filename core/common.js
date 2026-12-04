@@ -2,6 +2,7 @@
 // Mac app.
 
 import {GITHUB_DEFAULTS} from './github.js';
+import {PROVIDER_LIST, providerDefaults} from './providers.js';
 
 export const STATUS_ORDER = {blocked: 0, done: 1, working: 2, idle: 3, unknown: 4};
 export const STATUS_WORDS = {
@@ -24,6 +25,8 @@ export const SOURCES = {
     jenkins: {name: 'Jenkins', icon: 'jenkins'},
     tasks: {name: 'Tasks', icon: 'tasks'},
     apps: {name: 'Apps', icon: 'apps'},
+    // Token based services, from core/providers/.
+    ...Object.fromEntries(PROVIDER_LIST.map(p => [p.key, {name: p.name, icon: p.icon, provider: true}])),
 };
 // Rows with a chip counting things in progress.
 export const CHIP_ROWS = new Set(['agents', 'claude', 'codex', 'jobs', 'prs', 'jenkins']);
@@ -38,6 +41,7 @@ export const DEFAULT_CONFIG = {
     calendar: {outlook: true, ics: []},
     ticktick: {clientId: '', clientSecret: ''},
     appBadges: {enabled: true, ignore: []},
+    ...Object.fromEntries(PROVIDER_LIST.map(p => [p.key, providerDefaults(p)])),
 };
 
 // Fills in missing sections of a settings file from the defaults.

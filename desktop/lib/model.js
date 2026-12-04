@@ -14,6 +14,7 @@ import {GITHUB_API, githubQuery, parsePullRequests} from '../shared/core/github.
 import {hasHooks} from '../shared/core/hooks.js';
 import {eventsBetween} from '../shared/core/ics.js';
 import {jenkinsUrls, parseJenkins} from '../shared/core/jenkins.js';
+import {PROVIDER_LIST, PROVIDERS, parseProvider, providerConfigured, providerError} from '../shared/core/providers.js';
 import {expireJobs, parseJob, seeJob, setJob, summarizeJobs} from '../shared/core/jobs.js';
 import {MEETING_REMIND_MINUTES, MEETING_SOON_MINUTES, meetingWhen, upcomingMeetings} from '../shared/core/meetings.js';
 import {SESSION_APPS, applyHookEvent, forgetOldSessions, markSessionSeen, summarizeApp} from '../shared/core/sessions.js';
@@ -58,6 +59,7 @@ export class Model extends EventEmitter {
         this.hookApps = {claude: false, codex: false};
         this.prs = null;
         this.jenkins = null;
+        this.providerData = {};
         this.tasks = null;
         this.icsEvents = new Map();
         this.webMeetings = [];
@@ -89,6 +91,8 @@ export class Model extends EventEmitter {
         if (!this.offline) {
             this.every(POLLS.github, () => this.pollGitHub());
             this.every(POLLS.jenkins, () => this.pollJenkins());
+            for (const provider of PROVIDER_LIST)
+                this.every(provider.poll, () => this.pollProvider(provider.key));
             this.every(POLLS.ticktick, () => this.pollTickTick());
             this.every(POLLS.calendar, () => this.pollCalendars());
             this.every(UPDATE_CHECK_SECONDS, () => this.checkForUpdates());
@@ -158,6 +162,8 @@ export class Model extends EventEmitter {
         this.pollJenkins();
         this.pollTickTick();
         this.pollCalendars();
+        for (const provider of PROVIDER_LIST)
+            this.pollProvider(provider.key);
         this.changed();
     }
 
@@ -167,7 +173,7 @@ export class Model extends EventEmitter {
         const polls = {github: 'pollGitHub', jenkins: 'pollJenkins', ticktick: 'pollTickTick', calendar: 'pollCalendars'};
         while (this.busy[name])
             await new Promise(resolve => setTimeout(resolve, 200));
-        await this[polls[name]]();
+        await (PROVIDERS[name] ? this.pollProvider(name) : this[polls[name]]());
         return this.errors[name] ?? null;
     }
 
@@ -415,6 +421,31 @@ export class Model extends EventEmitter {
         });
     }
 
+    // One token based service, described in core/providers/.
+    pollProvider(key) {
+        const provider = PROVIDERS[key];
+        return this.poll(key, async () => {
+            const config = this.config[key];
+            if (!providerConfigured(provider, config)) {
+                this.providerData[key] = null;
+                return;
+            }
+            const requests = provider.requests(config);
+            if (requests.length === 0) {
+                this.providerData[key] = null;
+                return;
+            }
+            try {
+                const responses = await Promise.all(requests.map(async r => JSON.parse(await fetchText(r.url, {
+                    method: r.method ?? 'GET', headers: r.headers ?? {}, body: r.body ?? null,
+                }))));
+                this.providerData[key] = parseProvider(provider, responses, config);
+            } catch (e) {
+                throw new Error(providerError(provider, e));
+            }
+        });
+    }
+
     ticktickRedirect() {
         return `http://127.0.0.1:${this.port}/ticktick/callback`;
     }
@@ -545,6 +576,8 @@ export class Model extends EventEmitter {
             return this.jenkins;
         if (key === 'tasks')
             return this.tasks ? {...this.tasks, working: 0} : null;
+        if (PROVIDERS[key])
+            return this.providerData[key] ?? null;
         if (key === 'apps') {
             const apps = this.badgeApps();
             return apps.length > 0 ? {apps, working: 0, attention: apps.reduce((sum, a) => sum + a.count, 0)} : null;
@@ -667,8 +700,16 @@ export class Model extends EventEmitter {
                     () => this.joinMeeting(m), 'meeting')),
             }];
         }
-        default:
-            return null;
+        default: {
+            const provider = PROVIDERS[key];
+            const summary = provider && this.summary(key);
+            if (!summary)
+                return null;
+            return [{
+                title: summary.items.length > 0 ? null : `${provider.name} · ${provider.empty}`,
+                items: summary.items.map(i => item(i.id, i.title, i.note, i.status, () => this.host.openUri(i.url))),
+            }];
+        }
         }
     }
 
@@ -939,8 +980,19 @@ export class Model extends EventEmitter {
         }
         case 'desktop':
             return this.desktop.status();
-        default:
-            return ['', null];
+        default: {
+            const provider = PROVIDERS[key];
+            if (!provider)
+                return ['', null];
+            const config = this.config[key];
+            if (config.enabled === false)
+                return ['off', () => this.host.openSettings(key)];
+            if (!providerConfigured(provider, config))
+                return ['set up', () => this.host.openSettings(key)];
+            if (error[key])
+                return [error[key], () => this.host.openSettings(key)];
+            return [this.providerData[key] ? `${this.providerData[key].items.length} ${provider.unit}` : 'checking…', null];
+        }
         }
     }
 }

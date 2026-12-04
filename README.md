@@ -8,6 +8,25 @@ A small floating widget for GNOME on Linux that shows, at a glance:
 
 It sits in a corner of the screen above your windows. It can be dragged anywhere, switched to click through mode so it never gets in the way, or hidden. Everything else lives in a tray icon in the top bar.
 
+<p>
+  <img src="docs/screenshots/widget-big.png" alt="Widget showing Teams, Outlook and Agents rows with unread counts">
+  <img src="docs/screenshots/widget-agents.png" alt="Agents row expanded to list each herdr workspace and its status">
+</p>
+
+## Screenshots
+
+| | |
+|---|---|
+| **Agent list.** Click the Agents row to see each herdr workspace and its status. The blue chip counts running agents, the red badge counts agents waiting for you or done. | <img src="docs/screenshots/widget-agents.png" alt="Agent list"> |
+| **Small mode.** A compact strip, with the same agent list. | <img src="docs/screenshots/widget-small-agents.png" alt="Small mode with agent list"> |
+| **No tab open.** Outlook is struck through because no Outlook tab is open in Chrome. | <img src="docs/screenshots/widget-tab-closed.png" alt="Outlook row struck through"> |
+| **Click through mode.** A blue border shows that clicks pass through to the window underneath. | <img src="docs/screenshots/widget-click-through.png" alt="Widget with blue click through border"> |
+| **Tray menu.** All options live here, so the widget stays uncluttered. | <img src="docs/screenshots/tray-menu.png" alt="Tray menu"> |
+
+### Themes
+
+![All 16 themes](docs/screenshots/themes.png)
+
 ## Features
 
 - Event driven: herdr agent changes arrive over herdr's event socket, and Teams and Outlook counts are pushed by a companion Chrome extension as the pages change.
@@ -94,6 +113,7 @@ extension/          GNOME Shell extension (metadata, code, styles, icons, settin
 chrome-extension/   Ash Notify Bridge Chrome extension
 scripts/build.sh    builds dist/*.zip
 scripts/lint.sh     syntax, JSON, schema and shell checks
+tools/screenshots/  headless GNOME Shell test that clicks the widget and renders the README screenshots
 install.sh          user installer
 ```
 
@@ -101,13 +121,16 @@ install.sh          user installer
 make lint     # static checks
 make build    # dist/ash-notify-widget@ash.shell-extension.zip and dist/ash-notify-bridge-chrome.zip
 make install  # build and install for the current user
+make shell-test  # run the widget in a headless GNOME Shell, test a real click, refresh docs/screenshots
 ```
+
+`make shell-test` uses a throwaway home folder, settings store and session bus with sample data, so it never touches your desktop or shows your real workspaces. CI runs it on every push.
 
 GNOME Shell on Wayland caches extension code, so log out and back in after each install to test a change.
 
 ## Releasing
 
 1. Bump `version-name` in `extension/metadata.json`, `version` in `chrome-extension/manifest.json` (they must match) and the integer `version` in `extension/metadata.json`.
-2. Commit, then tag and push: `git tag v1.0.1 && git push origin v1.0.1`.
+2. Commit, then tag and push, for example `git tag v1.0.1 && git push origin v1.0.1`.
 
 The Release workflow checks the tag matches the version, runs the checks, builds both zips and publishes a GitHub release with them.

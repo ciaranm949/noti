@@ -1,4 +1,4 @@
-.PHONY: build lint install uninstall clean
+.PHONY: build lint install uninstall clean shell-test
 
 build:
 	./scripts/build.sh
@@ -14,3 +14,6 @@ uninstall:
 
 clean:
 	rm -rf dist
+
+shell-test:
+	./tools/screenshots/run.sh

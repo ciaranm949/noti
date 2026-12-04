@@ -23,3 +23,18 @@ jobs:
         with:
           name: dist
           path: dist/*
+
+  shell-test:
+    # Runs the extension in a real headless GNOME Shell 46 and clicks it.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GNOME Shell
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gnome-shell gnome-shell-common dbus-daemon libglib2.0-bin zip unzip python3-pil fonts-dejavu-core
+      - name: Click test and screenshots
+        run: make shell-test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: docs/screenshots/*.png

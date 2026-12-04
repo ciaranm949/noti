@@ -1,0 +1,7 @@
+{
+  "uuid": "ash-notify-shots@dev",
+  "name": "Ash Notify screenshot driver",
+  "description": "Development only. Drives Ash Notify Widget in a headless shell to test clicks and render screenshots.",
+  "shell-version": ["46"],
+  "version": 1
+}

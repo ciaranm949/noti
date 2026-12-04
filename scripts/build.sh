@@ -7,9 +7,9 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 uuid="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["uuid"])' "$root/extension/metadata.json")"
 dist="$root/dist"
 stage="$(mktemp -d)"
-trap 'rm -rf "$stage"' EXIT
+trap 'rm -rf "${stage:?}"' EXIT
 
-rm -rf "$dist"
+rm -rf "${dist:?}"
 mkdir -p "$dist"
 
 cp -r "$root/extension/." "$stage/"

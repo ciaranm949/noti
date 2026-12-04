@@ -296,14 +296,23 @@ export async function selfTest(noti, dir) {
         const listed = await (await fetch(`${base}/jobs`, {headers: {'X-Noti': '1'}})).json();
         const hook = (await post('/hook/claude', {hook_event_name: 'UserPromptSubmit', session_id: 'st', cwd: '/tmp/selftest'})).status;
         const unknown = (await post('/hook/nope', {})).status;
+        // A page reaching Noti through a rebound DNS name sends that name as Host.
+        const rebound = await new Promise(resolve => {
+            const req = http.request({host: '127.0.0.1', port, path: '/jobs', method: 'GET', headers: {Host: `evil.example:${port}`, 'X-Noti': '1'}}, res => {
+                res.resume();
+                resolve(res.statusCode);
+            });
+            req.on('error', () => resolve(0));
+            req.end();
+        });
         const state = await (await post('/state', {teams: {open: true, count: 4, sections: [{name: 'Chat', count: 4}]}, outlook: {open: false}, version: 'x'})).json();
         await sleep(100);
         model.refresh();
         // The desktop app is open in the sample, so its count of 3 wins over Chrome's 4.
         const preferred = model.counts.teams === 3 && model.web.teams.count === 4;
-        const ok = noHeader === 403 && created === 200 && listed.some(j => j.id === 'selftest') && hook === 204 && unknown === 404 &&
+        const ok = noHeader === 403 && created === 200 && listed.some(j => j.id === 'selftest') && hook === 204 && unknown === 404 && rebound === 403 &&
             model.sessions.has('claude|st') && state.version === app.getVersion() && preferred;
-        report('endpoints', ok, `403=${noHeader} job=${created} listed=${listed.length} hook=${hook} unknown=${unknown} teams=${model.counts.teams} web=${model.web.teams.count}`);
+        report('endpoints', ok, `403=${noHeader} job=${created} listed=${listed.length} hook=${hook} unknown=${unknown} rebound=${rebound} teams=${model.counts.teams} web=${model.web.teams.count}`);
     });
 
     await attempt('socket', async () => {

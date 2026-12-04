@@ -1204,7 +1204,9 @@ class NotiApp {
                 fs.chmodSync(staged, 0o755);
                 fs.renameSync(staged, target);
                 fs.rmSync(folder, {recursive: true, force: true});
-                app.once('quit', () => spawn(target, [], {detached: true, stdio: 'ignore'}).unref());
+                // Wait for this process to exit first, or the new one finds the single instance lock held.
+                const script = `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done; exec "$0"`;
+                spawn('/bin/sh', ['-c', script, target], {detached: true, stdio: 'ignore'}).unref();
             } else {
                 const bundle = path.resolve(process.execPath, '..', '..', '..');
                 await run('/usr/bin/ditto', ['-x', '-k', file, folder], {timeout: 300});

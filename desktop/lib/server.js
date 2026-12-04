@@ -5,7 +5,10 @@
 //   GET|POST /jobs      jobs from the noti command
 //   GET  /ticktick/callback  the end of TickTick sign in
 // Every POST needs the X-Noti: 1 header. A web page cannot add it without
-// CORS approval, which Noti never gives, so pages cannot write to Noti.
+// CORS approval, which Noti never gives, so pages cannot write to Noti. The
+// Host header must also name this computer, or a page could reach Noti
+// through a DNS name it controls that points at 127.0.0.1 (DNS rebinding),
+// which the browser treats as the page's own origin.
 import http from 'node:http';
 
 import {WebSocketServer} from 'ws';
@@ -24,6 +27,10 @@ export class Server {
         this.sockets = new Set();
     }
 
+    hostOk(req) {
+        return [`127.0.0.1:${this.port}`, `localhost:${this.port}`].includes((req.headers.host ?? '').toLowerCase());
+    }
+
     start() {
         return new Promise((resolve, reject) => {
             this.http = http.createServer((req, res) => this.handle(req, res).catch(() => this.reply(res, 500)));
@@ -32,7 +39,7 @@ export class Server {
                 // Browsers always send a page's real origin, so only
                 // extensions get through.
                 const origin = req.headers.origin ?? '';
-                if (new URL(req.url, 'http://x').pathname !== '/events' || !origin.startsWith('chrome-extension://')) {
+                if (new URL(req.url, 'http://x').pathname !== '/events' || !origin.startsWith('chrome-extension://') || !this.hostOk(req)) {
                     socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
                     return;
                 }
@@ -112,6 +119,10 @@ export class Server {
     }
 
     async handle(req, res) {
+        if (!this.hostOk(req)) {
+            this.reply(res, 403);
+            return;
+        }
         const url = new URL(req.url, 'http://127.0.0.1');
         const parts = url.pathname.split('/').filter(Boolean);
         switch (parts[0]) {

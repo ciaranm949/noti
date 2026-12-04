@@ -557,10 +557,12 @@ export default class ShotsDriver extends Extension {
     async _endpointsTest(ext) {
         if (!ext._server)
             return 'SKIP (port in use, probably by the Noti on this desktop)';
-        const post = (path, body, header = true) => new Promise(resolve => {
+        const post = (path, body, header = true, host = null) => new Promise(resolve => {
             const msg = Soup.Message.new('POST', `http://127.0.0.1:47821${path}`);
             if (header)
                 msg.get_request_headers().append('X-Noti', '1');
+            if (host)
+                msg.get_request_headers().replace('Host', host);
             msg.set_request_body_from_bytes('application/json', new GLib.Bytes(new TextEncoder().encode(JSON.stringify(body))));
             new Soup.Session().send_and_read_async(msg, GLib.PRIORITY_DEFAULT, null, (session, res) => {
                 try {
@@ -577,12 +579,14 @@ export default class ShotsDriver extends Extension {
         const saved = ext._jobs.get('endpoint-test');
         const bad = await post('/jobs', {id: 'has space'});
         const refused = await post('/jobs', {id: 'sneaky'}, false);
+        // A page reaching Noti through a rebound DNS name sends that name as Host.
+        const rebound = await post('/jobs', {id: 'rebound'}, true, 'evil.example:47821');
         const ok = hook === 204 && session?.status === 'blocked' && job === 200 && saved?.status === 'failed' &&
-            bad === 400 && refused === 403 && !ext._jobs.has('sneaky');
+            bad === 400 && refused === 403 && rebound === 403 && !ext._jobs.has('sneaky') && !ext._jobs.has('rebound');
         ext._sessions.delete('claude|endpoint-test');
         ext._jobs.delete('endpoint-test');
         ext._refresh();
-        return `${ok ? 'PASS' : 'FAIL'} (hook=${hook} ${session?.status}, job=${job} ${saved?.status}, bad id=${bad}, no header=${refused})`;
+        return `${ok ? 'PASS' : 'FAIL'} (hook=${hook} ${session?.status}, job=${job} ${saved?.status}, bad id=${bad}, no header=${refused}, rebound host=${rebound})`;
     }
 
     // Connects as the Chrome extension would and checks a click on a Teams

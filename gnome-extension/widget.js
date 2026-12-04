@@ -1989,6 +1989,11 @@ export default class NotiWidget {
         return JSON.parse(new TextDecoder().decode(bytes ?? new Uint8Array()));
     }
 
+    _hostOk(msg) {
+        const host = (msg.get_request_headers().get_one('Host') ?? '').toLowerCase();
+        return host === `127.0.0.1:${WEB_PORT}` || host === `localhost:${WEB_PORT}`;
+    }
+
     _reply(msg, status, value) {
         msg.set_status(status, null);
         if (value !== undefined)
@@ -3131,11 +3136,14 @@ export default class NotiWidget {
     // The Chrome extension posts JSON like {"teams": {"open": true, "count": 2}}.
     _startServer() {
         this._server = new Soup.Server();
-        this._server.add_handler('/state', (_server, msg) => this._onState(msg));
-        this._server.add_handler('/chrome', (_server, msg, path) => this._serveChrome(msg, path));
-        this._server.add_handler('/hook', (_server, msg, path) => this._onHook(msg, path));
-        this._server.add_handler('/jobs', (_server, msg) => this._onJobs(msg));
-        this._server.add_handler('/ticktick', (_server, msg, path, query) => this._onTickTick(msg, path, query));
+        // Handlers only answer requests whose Host names this computer, so a page
+        // cannot reach Noti through a DNS name that points at 127.0.0.1.
+        const guard = handler => (_server, msg, ...rest) => (this._hostOk(msg) ? handler(msg, ...rest) : this._reply(msg, 403));
+        this._server.add_handler('/state', guard(msg => this._onState(msg)));
+        this._server.add_handler('/chrome', guard((msg, path) => this._serveChrome(msg, path)));
+        this._server.add_handler('/hook', guard((msg, path) => this._onHook(msg, path)));
+        this._server.add_handler('/jobs', guard(msg => this._onJobs(msg)));
+        this._server.add_handler('/ticktick', guard((msg, path, query) => this._onTickTick(msg, path, query)));
         this._server.add_websocket_handler('/events', null, null, (_server, msg, _path, connection) => this._onSocket(msg, connection));
         try {
             this._server.listen_local(WEB_PORT, Soup.ServerListenOptions.IPV4_ONLY);
@@ -3150,7 +3158,7 @@ export default class NotiWidget {
     // extensions get through.
     _onSocket(msg, connection) {
         const origin = msg.get_request_headers().get_one('Origin') ?? '';
-        if (!origin.startsWith('chrome-extension://')) {
+        if (!origin.startsWith('chrome-extension://') || !this._hostOk(msg)) {
             connection.close(Soup.WebsocketCloseCode.POLICY_VIOLATION, null);
             return;
         }

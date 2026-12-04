@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Ash Notify Bridge",
+  "version": "1.0.0",
+  "description": "Reports Teams and Outlook tab presence and unread counts to the local Ash Notify widget on 127.0.0.1.",
+  "permissions": ["tabs", "alarms", "storage"],
+  "host_permissions": [
+    "https://teams.microsoft.com/*",
+    "https://teams.cloud.microsoft/*",
+    "https://teams.live.com/*",
+    "https://outlook.office.com/*",
+    "https://outlook.office365.com/*",
+    "https://outlook.live.com/*",
+    "https://outlook.cloud.microsoft/*",
+    "http://127.0.0.1:47821/*"
+  ],
+  "background": {"service_worker": "background.js"},
+  "content_scripts": [{
+    "matches": [
+      "https://teams.microsoft.com/*",
+      "https://teams.cloud.microsoft/*",
+      "https://teams.live.com/*",
+      "https://outlook.office.com/*",
+      "https://outlook.office365.com/*",
+      "https://outlook.live.com/*",
+      "https://outlook.cloud.microsoft/*"
+    ],
+    "js": ["content.js"],
+    "run_at": "document_idle"
+  }]
+}

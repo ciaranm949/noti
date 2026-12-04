@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.ash-notify-widget"
+          path="/org/gnome/shell/extensions/ash-notify-widget/">
+    <key name="ghost" type="b">
+      <default>false</default>
+      <summary>Click through mode</summary>
+      <description>The widget ignores clicks and fades out while the pointer is over it.</description>
+    </key>
+    <key name="hidden" type="b">
+      <default>false</default>
+      <summary>Hide the widget</summary>
+    </key>
+    <key name="corner" type="i">
+      <default>3</default>
+      <summary>Screen corner</summary>
+      <description>0 top left, 1 top right, 2 bottom left, 3 bottom right.</description>
+    </key>
+    <key name="size" type="s">
+      <default>'big'</default>
+      <summary>Widget size: big or small</summary>
+    </key>
+    <key name="theme" type="s">
+      <default>'dark'</default>
+      <summary>Colour theme id</summary>
+    </key>
+    <key name="hidden-rows" type="as">
+      <default>[]</default>
+      <summary>Rows to hide: teams, outlook or agents</summary>
+    </key>
+    <key name="browser-ext-seen" type="b">
+      <default>false</default>
+      <summary>The Chrome extension has connected at least once</summary>
+    </key>
+    <key name="x" type="i">
+      <default>-1</default>
+      <summary>Saved horizontal position, or -1 to use the corner</summary>
+    </key>
+    <key name="y" type="i">
+      <default>-1</default>
+      <summary>Saved vertical position, or -1 to use the corner</summary>
+    </key>
+    <key name="margin" type="i">
+      <default>8</default>
+      <summary>Margin from the screen edge in pixels</summary>
+    </key>
+    <key name="toggle-ghost" type="as">
+      <default>["&lt;Super&gt;&lt;Shift&gt;n"]</default>
+      <summary>Toggle click through mode</summary>
+    </key>
+    <key name="toggle-hidden" type="as">
+      <default>["&lt;Super&gt;&lt;Shift&gt;h"]</default>
+      <summary>Show or hide the widget</summary>
+    </key>
+  </schema>
+</schemalist>

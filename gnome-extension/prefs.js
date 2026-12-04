@@ -4,6 +4,7 @@
 // or by gnome-extensions prefs.
 import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import Soup from 'gi://Soup?version=3.0';
@@ -26,6 +27,7 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 // @include core/webapps.js
 // @include core/themes.js
 // @include core/common.js
+// @include core/transfer.js
 
 const TOKEN_URL = GITHUB_TOKEN_URL;
 const WEB_PORT_PREFS = 47821;
@@ -78,6 +80,7 @@ function debounced(fn) {
 export default class NotiPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         this._settings = this.getSettings();
+        this._window = window;
         this._config = mergeConfig(readConfig());
         window.set_default_size(760, 700);
         window.set_search_enabled(true);
@@ -91,6 +94,7 @@ export default class NotiPreferences extends ExtensionPreferences {
             calendar: this._calendarPage(),
             ticktick: this._ticktickPage(),
             apps: this._appsPage(),
+            backup: this._backupPage(),
         };
         for (const provider of PROVIDER_LIST)
             pages[provider.key] = this._providerPage(provider);
@@ -343,6 +347,91 @@ export default class NotiPreferences extends ExtensionPreferences {
                 row.set_subtitle(login ? `Connected as ${login}.` : 'GitHub did not recognise the token.');
             } catch (e) {
                 row.set_subtitle(`Could not connect: ${e.message}`);
+            }
+        });
+    }
+
+    // Looks as the export file names them, read from and written to GSettings.
+    _readLooks() {
+        const s = this._settings;
+        const opacity = s.get_double('opacity');
+        return {
+            theme: s.get_string('theme'), size: s.get_string('size'), showForCalls: s.get_boolean('show-for-calls'),
+            corner: s.get_int('corner'), margin: s.get_int('margin'), hiddenRows: s.get_strv('hidden-rows'),
+            hideEmpty: s.get_strv('hide-empty-rows'), opacity: opacity >= 0 ? opacity : null,
+            borderColor: s.get_string('border-color'), lockedBorderColor: s.get_string('locked-border-color'),
+            fadeOnHover: s.get_boolean('fade-on-hover'),
+        };
+    }
+
+    _writeLooks(values) {
+        const s = this._settings;
+        const keys = {
+            theme: 'theme', size: 'size', showForCalls: 'show-for-calls', corner: 'corner', margin: 'margin',
+            hiddenRows: 'hidden-rows', hideEmpty: 'hide-empty-rows', opacity: 'opacity', borderColor: 'border-color',
+            lockedBorderColor: 'locked-border-color', fadeOnHover: 'fade-on-hover',
+        };
+        for (const [name, value] of Object.entries(values)) {
+            const key = keys[name];
+            if (Array.isArray(value))
+                s.set_strv(key, value);
+            else if (name === 'opacity')
+                s.set_double(key, value === null ? -1 : value);
+            else if (typeof value === 'boolean')
+                s.set_boolean(key, value);
+            else if (typeof value === 'number')
+                s.set_int(key, value);
+            else
+                s.set_string(key, value);
+        }
+    }
+
+    _backupPage() {
+        const page = this._page('backup', 'Export and import', 'document-save-symbolic');
+        this._guide(page, 'Credentials stay put', [
+            'Tokens, client secrets and calendar links are never exported.',
+            'Importing keeps the credentials this computer already has. Enter them again on a new computer.',
+        ]);
+        const group = new Adw.PreferencesGroup({title: 'Settings file', description: 'How the widget looks and which integrations are set up.'});
+        const exportRow = new Adw.ActionRow({title: 'Export…', subtitle: 'Save your settings to a file.', activatable: true});
+        const importRow = new Adw.ActionRow({title: 'Import…', subtitle: 'Load settings from a file.', activatable: true});
+        exportRow.connect('activated', () => this._exportSettings(exportRow));
+        importRow.connect('activated', () => this._importSettings(importRow));
+        group.add(exportRow);
+        group.add(importRow);
+        page.add(group);
+        return page;
+    }
+
+    _exportSettings(row) {
+        const dialog = new Gtk.FileDialog({title: 'Export Noti settings', initial_name: 'noti-settings.json'});
+        dialog.save(this._window, null, (_d, result) => {
+            try {
+                const file = dialog.save_finish(result);
+                const bundle = makeBundle(this._readLooks(), mergeConfig(readConfig()), this.metadata?.['version-name'] ?? '');
+                file.replace_contents(new TextEncoder().encode(`${JSON.stringify(bundle, null, 2)}\n`), null, false, Gio.FileCreateFlags.NONE, null);
+                row.set_subtitle('Exported. Credentials are not included.');
+            } catch (e) {
+                if (!e.matches?.(Gtk.DialogError, Gtk.DialogError.DISMISSED))
+                    row.set_subtitle(`Could not export: ${e.message}`);
+            }
+        });
+    }
+
+    _importSettings(row) {
+        const dialog = new Gtk.FileDialog({title: 'Import Noti settings'});
+        dialog.open(this._window, null, (_d, result) => {
+            try {
+                const file = dialog.open_finish(result);
+                const text = new TextDecoder().decode(file.load_contents(null)[1]);
+                const {settings, config, skipped} = readBundle(text);
+                this._writeLooks(settings);
+                for (const [section, values] of Object.entries(config))
+                    saveConfig(section, values);
+                row.set_subtitle(`Imported${skipped ? `, ${skipped} unknown or invalid values skipped` : ''}. Close and reopen this window to see them.`);
+            } catch (e) {
+                if (!e.matches?.(Gtk.DialogError, Gtk.DialogError.DISMISSED))
+                    row.set_subtitle(e.message);
             }
         });
     }

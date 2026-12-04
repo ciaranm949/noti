@@ -8,7 +8,7 @@ export const SHORTCUTS = [
     ['toggle-hidden', 'Show or hide widget'],
     ['toggle-ghost', 'Click through'],
     ['toggle-teams', 'Teams list'],
-    ['toggle-agents', 'Agent list'],
+    ['toggle-agents', 'Herdr list'],
 ];
 
 export const DEFAULT_SETTINGS = {

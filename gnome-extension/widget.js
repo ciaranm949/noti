@@ -62,7 +62,7 @@ const SHORTCUTS = [
     ['toggle-hidden', 'Show or hide widget'],
     ['toggle-ghost', 'Click through'],
     ['toggle-teams', 'Teams list'],
-    ['toggle-agents', 'Agent list'],
+    ['toggle-agents', 'Herdr list'],
 ];
 const MODIFIER_NAMES = [
     [Clutter.ModifierType.SUPER_MASK | Clutter.ModifierType.MOD4_MASK, 'Super', 'Super'],

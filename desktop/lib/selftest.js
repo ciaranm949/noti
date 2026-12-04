@@ -258,6 +258,29 @@ export async function selfTest(noti, dir) {
         }
     });
 
+    await attempt('export import', async () => {
+        const file = path.join(dir, 'export.json');
+        noti.settings.set('theme', 'nord');
+        noti.saveConfig('github', {token: 'ghp_selftest', drafts: false});
+        noti.exportSettings(file);
+        const text = fs.readFileSync(file, 'utf8');
+        noti.settings.set('theme', 'dark');
+        noti.saveConfig('github', {token: 'ghp_other', drafts: true});
+        const skipped = noti.importSettings(file);
+        const restored = noti.settings.get('theme') === 'nord' && model.config.github.drafts === false;
+        const kept = model.config.github.token === 'ghp_other';
+        let rejected = false;
+        fs.writeFileSync(file, '{"hello": 1}');
+        try {
+            noti.importSettings(file);
+        } catch (_e) {
+            rejected = true;
+        }
+        fs.rmSync(file, {force: true});
+        report('export import', !text.includes('ghp_selftest') && restored && kept && rejected && skipped === 0,
+            `no credentials=${!text.includes('ghp_selftest')} restored=${restored} kept token=${kept} rejects other files=${rejected} skipped=${skipped}`);
+    });
+
     await attempt('endpoints', async () => {
         const post = (route, body, headers = {'X-Noti': '1'}) => fetch(`${base}${route}`, {
             method: 'POST', headers: {'Content-Type': 'application/json', ...headers}, body: JSON.stringify(body),

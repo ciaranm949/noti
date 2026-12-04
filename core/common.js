@@ -18,7 +18,7 @@ export const SOURCES = {
     teams: {name: 'Teams', icon: 'teams', uri: 'https://teams.microsoft.com', match: /teams/i},
     outlook: {name: 'Outlook', icon: 'outlook', uri: 'https://outlook.office.com/mail', match: /outlook/i},
     meeting: {name: 'Meetings', icon: 'meeting'},
-    agents: {name: 'Agents', icon: 'agents'},
+    agents: {name: 'Herdr', icon: 'agents'},
     claude: {name: 'Claude', icon: 'claude'},
     codex: {name: 'Codex', icon: 'codex'},
     jobs: {name: 'Jobs', icon: 'jobs'},

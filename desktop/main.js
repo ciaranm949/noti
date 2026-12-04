@@ -21,6 +21,7 @@ import {DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
 import {PROVIDER_LIST} from './shared/core/providers.js';
 import {SESSION_APPS} from './shared/core/sessions.js';
 import {THEMES} from './shared/core/themes.js';
+import {makeBundle, readBundle} from './shared/core/transfer.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const isMac = process.platform === 'darwin';
@@ -628,8 +629,50 @@ class NotiApp {
         this.model.reloadConfig();
     }
 
+    // Writes the looks and integration settings, without credentials, to a file.
+    exportSettings(file) {
+        const bundle = makeBundle(this.settings.values, this.model.config, app.getVersion());
+        fs.writeFileSync(file, `${JSON.stringify(bundle, null, 2)}\n`);
+    }
+
+    // Applies an export. Throws a message fit to show when the file is not one.
+    importSettings(file) {
+        const {settings, config, skipped} = readBundle(fs.readFileSync(file, 'utf8'));
+        for (const [name, value] of Object.entries(settings))
+            this.settings.set(name, value);
+        for (const [section, values] of Object.entries(config))
+            this.saveConfig(section, values);
+        return skipped;
+    }
+
     async settingsAction(name, arg) {
         switch (name) {
+        case 'export-settings': {
+            const {canceled, filePath} = await dialog.showSaveDialog(this.settingsWindow, {
+                title: 'Export Noti settings', defaultPath: 'noti-settings.json', filters: [{name: 'Noti settings', extensions: ['json']}],
+            });
+            if (canceled || !filePath)
+                return {message: ''};
+            try {
+                this.exportSettings(filePath);
+                return {message: 'Exported. Credentials are not included.', ok: true};
+            } catch (e) {
+                return {message: `Could not export: ${e.message}`};
+            }
+        }
+        case 'import-settings': {
+            const {canceled, filePaths} = await dialog.showOpenDialog(this.settingsWindow, {
+                title: 'Import Noti settings', properties: ['openFile'], filters: [{name: 'Noti settings', extensions: ['json']}],
+            });
+            if (canceled || !filePaths[0])
+                return {message: ''};
+            try {
+                const skipped = this.importSettings(filePaths[0]);
+                return {message: `Imported${skipped ? `, ${skipped} unknown or invalid values skipped` : ''}. Your credentials are unchanged.`, ok: true, data: this.settingsData()};
+            } catch (e) {
+                return {message: e.message};
+            }
+        }
         case 'connect':
             if (arg === 'claude' || arg === 'codex')
                 this.connectHooks(arg);

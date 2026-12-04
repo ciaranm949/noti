@@ -84,7 +84,7 @@ export default class ShotsDriver extends Extension {
         await sleep(600);
         report(`rows test: ${await this._rowsTest(ext)}`);
 
-        // Click the Agents row through the real input path.
+        // Click the Herdr row through the real input path.
         const seat = Clutter.get_default_backend().get_default_seat();
         const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
         const now = () => GLib.get_monotonic_time();
@@ -147,6 +147,7 @@ export default class ShotsDriver extends Extension {
         report(`looks test: ${await this._looksTest(ext, web)}`);
         report(`prefs test: ${await this._prefsTest(ext, shot, 'appearance')}`);
         report(`prefs github test: ${await this._prefsTest(ext, shot, 'github')}`);
+        report(`prefs backup test: ${await this._prefsTest(ext, shot, 'backup')}`);
 
         agents(false);
         await shot('widget-big');

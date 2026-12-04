@@ -285,6 +285,36 @@ const SECTIONS = {
                 testButton('ticktick', 'Check tasks')),
         ],
     },
+    backup: {
+        name: 'Export and import',
+        build: () => {
+            const result = el('span', {class: 'result'});
+            const run = async name => {
+                result.className = 'result';
+                result.textContent = '';
+                const reply = await act(name);
+                if (reply.data) {
+                    data = reply.data;
+                    show('backup');
+                    return;
+                }
+                result.className = `result ${reply.ok ? 'ok' : 'bad'}`;
+                result.textContent = reply.message;
+            };
+            return [
+                el('h1', {}, 'Export and import'),
+                el('p', {class: 'lead'}, 'Move your setup to another computer, or keep a copy. The file holds how the widget looks and which integrations are set up.'),
+                el('div', {class: 'guide'}, el('h2', {}, 'Credentials stay put'), el('ol', {},
+                    el('li', {}, 'Tokens, client secrets and calendar links are never exported.'),
+                    el('li', {}, 'Importing keeps the credentials this computer already has. Enter them again on a new computer.'))),
+                el('div', {class: 'card'},
+                    el('div', {class: 'row-actions'},
+                        el('button', {class: 'action', textContent: 'Export…', onclick: () => run('export-settings')}),
+                        el('button', {class: 'action', textContent: 'Import…', onclick: () => run('import-settings')}),
+                        result)),
+            ];
+        },
+    },
     agents: {
         name: 'Claude and Codex',
         status: () => {
@@ -312,7 +342,7 @@ const SECTIONS = {
                             }, 600);
                         }}) : el('span'));
             })),
-            el('p', {class: 'lead'}, 'The herdr Agents row needs no setup: it appears when herdr is installed.'),
+            el('p', {class: 'lead'}, 'The Herdr row needs no setup: it appears when herdr is installed.'),
         ],
     },
     apps: {
@@ -336,7 +366,7 @@ function statusTag(key) {
 }
 
 const GROUPS = [
-    ['Widget', ['appearance', 'rows']],
+    ['Widget', ['appearance', 'rows', 'backup']],
     ['Integrations', ['chrome', 'github', 'jenkins', 'calendar', 'ticktick', 'agents', 'apps']],
     ['Services', []],
 ];

@@ -1,0 +1,94 @@
+// Export and import of Noti's settings, so a setup can move to another
+// computer or be restored. The file holds how the widget looks and which
+// integrations are set up, but never credentials: tokens, client secrets and
+// calendar links stay on the computer they were typed on, and an import
+// keeps whatever this computer already has.
+
+import {DEFAULT_CONFIG} from './common.js';
+import {OPACITY_MIN, THEMES, validHex} from './themes.js';
+
+export const BUNDLE_KIND = 'noti-settings';
+export const BUNDLE_VERSION = 1;
+export const SIZES = ['big', 'small'];
+
+// Setting names are the desktop app's. The GNOME widget maps them to its own.
+const SETTINGS = {
+    theme: v => typeof v === 'string' && v in THEMES,
+    size: v => SIZES.includes(v),
+    showForCalls: v => typeof v === 'boolean',
+    corner: v => Number.isInteger(v) && v >= 0 && v <= 3,
+    margin: v => Number.isInteger(v) && v >= 0 && v <= 200,
+    hiddenRows: v => Array.isArray(v) && v.every(s => typeof s === 'string'),
+    hideEmpty: v => Array.isArray(v) && v.every(s => typeof s === 'string'),
+    opacity: v => v === null || (typeof v === 'number' && v >= OPACITY_MIN && v <= 1),
+    borderColor: v => v === '' || validHex(v),
+    lockedBorderColor: v => v === '' || validHex(v),
+    fadeOnHover: v => typeof v === 'boolean',
+};
+export const SETTING_NAMES = Object.keys(SETTINGS);
+
+// Keys in the integration settings that hold credentials.
+const SECRET = new Set(['token', 'clientSecret', 'ics']);
+
+// The file contents for these settings and integration settings.
+export function makeBundle(settings, config, version) {
+    const out = {};
+    for (const name of SETTING_NAMES) {
+        if (name in settings && SETTINGS[name](settings[name]))
+            out[name] = settings[name];
+    }
+    const sections = {};
+    for (const [section, defaults] of Object.entries(DEFAULT_CONFIG)) {
+        if (typeof defaults !== 'object' || defaults === null || Array.isArray(defaults))
+            continue;
+        const values = {};
+        for (const key of Object.keys(defaults)) {
+            if (!SECRET.has(key) && config?.[section] && key in config[section])
+                values[key] = config[section][key];
+        }
+        sections[section] = values;
+    }
+    return {kind: BUNDLE_KIND, version: BUNDLE_VERSION, app: version, settings: out, config: sections};
+}
+
+// Checks an exported file and returns only what is safe to apply:
+// {settings, config, skipped}. Anything unknown, mistyped or secret is
+// dropped and counted. Throws when the text is not a Noti export.
+export function readBundle(text) {
+    let data;
+    try {
+        data = JSON.parse(text);
+    } catch (_e) {
+        throw new Error('That file is not a Noti settings export.');
+    }
+    if (data?.kind !== BUNDLE_KIND || typeof data.settings !== 'object' || typeof data.config !== 'object')
+        throw new Error('That file is not a Noti settings export.');
+    if (!Number.isInteger(data.version) || data.version > BUNDLE_VERSION)
+        throw new Error('That export was made by a newer Noti. Update Noti first.');
+    let skipped = 0;
+    const settings = {};
+    for (const [name, value] of Object.entries(data.settings ?? {})) {
+        if (SETTINGS[name]?.(value))
+            settings[name] = value;
+        else
+            skipped++;
+    }
+    const config = {};
+    for (const [section, values] of Object.entries(data.config ?? {})) {
+        const defaults = DEFAULT_CONFIG[section];
+        if (typeof defaults !== 'object' || defaults === null || Array.isArray(defaults) || typeof values !== 'object' || values === null) {
+            skipped++;
+            continue;
+        }
+        config[section] = {};
+        for (const [key, value] of Object.entries(values)) {
+            const want = defaults[key];
+            const same = Array.isArray(want) ? Array.isArray(value) && value.every(v => typeof v === 'string') : typeof value === typeof want;
+            if (key in defaults && !SECRET.has(key) && same)
+                config[section][key] = value;
+            else
+                skipped++;
+        }
+    }
+    return {settings, config, skipped};
+}

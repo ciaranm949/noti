@@ -148,6 +148,9 @@ class NotiApp {
             }
             this.syncChromeFolder();
             this.refreshCliLauncher();
+            // An update's old uninstaller on Windows can take the command away; put it back.
+            if (isWindows && this.settings.get('cliWanted') && !fs.existsSync(this.cliLauncher()))
+                this.installCli({quiet: true}).catch(() => {});
             if (isLinux && /gnome/i.test(process.env.XDG_CURRENT_DESKTOP ?? '') && !this.settings.get('gnomeNotice')) {
                 this.settings.set('gnomeNotice', true);
                 this.notify('Noti works best as a GNOME extension', 'On GNOME, this app cannot stay above other windows or hide at the edge. See the Noti page on GitHub for the GNOME Shell extension.');
@@ -1141,7 +1144,7 @@ class NotiApp {
         }
     }
 
-    async installCli() {
+    async installCli({quiet = false} = {}) {
         this.writeCliLauncher();
         const bin = path.dirname(this.cliLauncher());
         try {
@@ -1163,7 +1166,9 @@ class NotiApp {
                 const script = `mkdir -p /usr/local/bin && ln -sf '${this.cliLauncher().replace(/'/g, "'\\''")}' /usr/local/bin/noti`;
                 await run('/usr/bin/osascript', ['-e', `do shell script "${script.replace(/["\\]/g, '\\$&')}" with administrator privileges`], {timeout: 120});
             }
-            this.notify('noti command installed', isWindows ? 'Open a new terminal and run: noti --help' : 'Run noti --help in a terminal.');
+            this.settings.set('cliWanted', true);
+            if (!quiet)
+                this.notify('noti command installed', isWindows ? 'Open a new terminal and run: noti --help' : 'Run noti --help in a terminal.');
         } catch (e) {
             this.notify('Could not install the noti command', e.message);
         }

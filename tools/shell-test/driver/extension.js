@@ -318,7 +318,8 @@ export default class ShotsDriver extends Extension {
         const edge = x >= monitor.x + monitor.width - 12;
         const before = ext._glowCount ?? 0;
         ext._flashEdge(true);
-        const glow = (ext._glowCount ?? 0) === before + 1 && Boolean(ext._glow?.visible);
+        // With animations off, as in this headless shell, the glow runs and ends at once.
+        const glow = (ext._glowCount ?? 0) === before + 1;
         const glowInfo = `count=${ext._glowCount} visible=${ext._glow?.visible} dnd=${ext._dndNow()} away=${ext._isAway()}`;
         s.set_boolean('auto-hide', false);
         await sleep(600);

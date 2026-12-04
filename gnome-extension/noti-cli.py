@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""noti: report jobs to the Noti widget, and connect Claude Code and Codex.
+
+  noti set ID [--title T] [--status S] [--detail D] [--url U] [--ttl SECONDS]
+  noti run ID [--title T] -- COMMAND [ARGS...]
+  noti clear ID
+  noti list
+  noti connect claude|codex
+  noti disconnect claude|codex
+  noti hook claude|codex          (used by the hooks; reads the event on stdin)
+
+Statuses: working, waiting, done, failed, idle. A done or failed job shows
+in Noti until you click it, and clears itself after a day.
+"""
+import argparse
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+
+PORT = 47821
+BASE = f'http://127.0.0.1:{PORT}'
+HOOK_MARK = f'127.0.0.1:{PORT}/hook/'
+
+# The hook events each app sends to Noti.
+HOOK_EVENTS = {
+    'claude': ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest',
+               'Notification', 'Stop', 'StopFailure', 'SessionEnd'],
+    'codex': ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest',
+              'Stop', 'Interrupt'],
+}
+
+
+def hook_file(app):
+    home = pathlib.Path.home()
+    return home / '.claude' / 'settings.json' if app == 'claude' else home / '.codex' / 'hooks.json'
+
+
+def request(method, path, body=None, timeout=3):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(f'{BASE}{path}', data=data, method=method,
+                                 headers={'X-Noti': '1', 'Content-Type': 'application/json'})
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        text = response.read().decode() or 'null'
+        return json.loads(text)
+
+
+def send_job(job):
+    try:
+        request('POST', '/jobs', job)
+        return True
+    except urllib.error.HTTPError as e:
+        try:
+            message = json.loads(e.read().decode()).get('error', str(e))
+        except ValueError:
+            message = str(e)
+        print(f'noti: {message}', file=sys.stderr)
+    except (urllib.error.URLError, OSError):
+        print('noti: Noti is not running', file=sys.stderr)
+    return False
+
+
+def hook_command(app):
+    """The shell command a hook runs: post the event, never fail the agent."""
+    curl = shutil.which('curl')
+    if curl:
+        return (f"curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' "
+                f"--data-binary @- http://{HOOK_MARK}{app} >/dev/null 2>&1 || true")
+    return f"python3 {pathlib.Path(__file__).resolve()} hook {app} >/dev/null 2>&1 || true"
+
+
+def is_noti(entry):
+    return any(HOOK_MARK in str(h.get('command', '')) or 'noti-cli.py hook' in str(h.get('command', ''))
+               for h in entry.get('hooks', []) if isinstance(h, dict))
+
+
+def write_json(path, data):
+    """Writes atomically, keeping one backup of the file as it was before Noti changed it."""
+    backup = path.with_name(path.name + '.noti-backup')
+    if path.exists() and not backup.exists():
+        shutil.copy2(path, backup)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + '.')
+    with os.fdopen(fd, 'w') as f:
+        json.dump(data, f, indent=2)
+        f.write('\n')
+    if path.exists():
+        os.chmod(tmp, path.stat().st_mode & 0o777)
+    os.replace(tmp, path)
+
+
+def set_hooks(app, connect):
+    path = hook_file(app)
+    if not path.parent.is_dir():
+        sys.exit(f'noti: {path.parent} not found; is {app} installed?')
+    data = json.loads(path.read_text()) if path.exists() and path.read_text().strip() else {}
+    hooks = data.setdefault('hooks', {})
+    for event in list(hooks):
+        hooks[event] = [e for e in hooks[event] if not (isinstance(e, dict) and is_noti(e))]
+        if not hooks[event]:
+            del hooks[event]
+    if connect:
+        for event in HOOK_EVENTS[app]:
+            hooks.setdefault(event, []).append(
+                {'hooks': [{'type': 'command', 'command': hook_command(app), 'timeout': 5}]})
+    if not hooks:
+        del data['hooks']
+    write_json(path, data)
+    if app == 'codex' and connect:
+        enable_codex_hooks()
+
+
+def enable_codex_hooks():
+    """Codex runs hooks only with the hooks feature on in config.toml."""
+    config = pathlib.Path.home() / '.codex' / 'config.toml'
+    text = config.read_text() if config.exists() else ''
+    section = re.search(r'^\[features\]\s*$(.*?)(?=^\[|\Z)', text, re.M | re.S)
+    if section and re.search(r'^\s*hooks\s*=\s*true\b', section.group(1), re.M):
+        return
+    if section and re.search(r'^\s*hooks\s*=', section.group(1), re.M):
+        body = re.sub(r'^(\s*)hooks\s*=.*$', r'\1hooks = true', section.group(1), count=1, flags=re.M)
+        text = text[:section.start(1)] + body + text[section.end(1):]
+    elif section:
+        text = text[:section.end(0)].rstrip('\n') + '\nhooks = true\n\n' + text[section.end(0):].lstrip('\n')
+    else:
+        text = text.rstrip('\n') + ('\n\n' if text else '') + '[features]\nhooks = true\n'
+    backup = config.with_name('config.toml.noti-backup')
+    if config.exists() and not backup.exists():
+        shutil.copy2(config, backup)
+    config.write_text(text)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog='noti', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest='command', required=True)
+    for name in ('set', 'run'):
+        p = sub.add_parser(name)
+        p.add_argument('id')
+        p.add_argument('--title')
+        p.add_argument('--detail')
+        p.add_argument('--url')
+        if name == 'set':
+            p.add_argument('--status', default='working', choices=['working', 'waiting', 'done', 'failed', 'idle'])
+            p.add_argument('--ttl', type=int, help='seconds until the job clears itself')
+            p.add_argument('--quiet', action='store_true', help='no desktop notification when it finishes')
+        else:
+            p.add_argument('argv', nargs=argparse.REMAINDER)
+    sub.add_parser('clear').add_argument('id')
+    sub.add_parser('list')
+    for name in ('connect', 'disconnect', 'hook'):
+        sub.add_parser(name).add_argument('app', choices=['claude', 'codex'])
+    args = parser.parse_args()
+
+    if args.command == 'set':
+        job = {k: v for k, v in {'id': args.id, 'title': args.title, 'status': args.status, 'detail': args.detail,
+                                 'url': args.url, 'ttl': args.ttl}.items() if v is not None}
+        if args.quiet:
+            job['notify'] = False
+        return 0 if send_job(job) else 1
+    if args.command == 'run':
+        argv = args.argv[1:] if args.argv[:1] == ['--'] else args.argv
+        if not argv:
+            parser.error('run needs a command after --')
+        base = {k: v for k, v in {'id': args.id, 'title': args.title or ' '.join(argv)[:80], 'url': args.url}.items() if v}
+        send_job({**base, 'status': 'working', 'detail': args.detail or ''})
+        try:
+            code = subprocess.call(argv)
+        except OSError as e:
+            print(f'noti: {e}', file=sys.stderr)
+            code = 127
+        send_job({**base, 'status': 'done' if code == 0 else 'failed',
+                  'detail': args.detail or ('' if code == 0 else f'exit code {code}')})
+        return code
+    if args.command == 'clear':
+        return 0 if send_job({'clear': args.id}) else 1
+    if args.command == 'list':
+        try:
+            jobs = request('GET', '/jobs')
+        except (urllib.error.URLError, OSError):
+            print('noti: Noti is not running', file=sys.stderr)
+            return 1
+        for job in jobs:
+            print(f"{job['status']:8} {job['id']:24} {job['title']}" + (f"  ({job['detail']})" if job.get('detail') else ''))
+        return 0
+    if args.command in ('connect', 'disconnect'):
+        set_hooks(args.app, args.command == 'connect')
+        path = hook_file(args.app)
+        print(f"{'Connected' if args.command == 'connect' else 'Disconnected'} {args.app} ({path})")
+        if args.app == 'codex' and args.command == 'connect':
+            print('Codex asks you to approve the new hooks the next time it starts.')
+        return 0
+    if args.command == 'hook':
+        try:
+            payload = json.loads(sys.stdin.read() or '{}')
+            request('POST', f'/hook/{args.app}', payload, timeout=2)
+        except (ValueError, urllib.error.URLError, OSError):
+            pass
+        return 0
+    return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -31,6 +31,9 @@ function sleep(ms) {
     }));
 }
 
+// Rows left out of most screenshots to keep them short; widget-all has every row.
+const COMPACT_HIDDEN = ['jobs', 'jenkins', 'tasks', 'apps'];
+
 export default class ShotsDriver extends Extension {
     enable() {
         this._run()
@@ -71,7 +74,10 @@ export default class ShotsDriver extends Extension {
             ext._refresh();
         };
         web();
+        this._sample(ext);
+        s.set_strv('hidden-rows', COMPACT_HIDDEN);
         await sleep(600);
+        report(`rows test: ${await this._rowsTest(ext)}`);
 
         // Click the Agents row through the real input path.
         const seat = Clutter.get_default_backend().get_default_seat();
@@ -102,6 +108,7 @@ export default class ShotsDriver extends Extension {
         const teamsClosed = !ext._openList && !ext._dropdown.visible;
         report(`teams test: ${teamsOpened && teamsClosed ? 'PASS' : 'FAIL'} (opened=${teamsOpened}, closed again=${teamsClosed})`);
         report(`socket test: ${socketResult}`);
+        report(`endpoints test: ${await this._endpointsTest(ext)}`);
         report(`shortcut test: ${await this._shortcutTest(ext, now)}`);
         pointer.notify_absolute_motion(now(), 40, 760);
         await sleep(300);
@@ -139,6 +146,16 @@ export default class ShotsDriver extends Extension {
         ext._openList = 'teams';
         ext._refresh();
         await shot('widget-teams');
+        for (const key of ['claude', 'prs', 'meeting']) {
+            ext._openList = key;
+            ext._refresh();
+            await shot(`widget-${key}`);
+        }
+        s.set_strv('hidden-rows', []);
+        ext._openList = null;
+        ext._refresh();
+        await shot('widget-all');
+        s.set_strv('hidden-rows', COMPACT_HIDDEN);
         agents(false);
         web(false);
         await shot('widget-tab-closed');
@@ -215,6 +232,73 @@ export default class ShotsDriver extends Extension {
         await this._reloadTest();
     }
 
+    // Sample data for every integration row. The pollers are stubbed so the
+    // sample is not replaced while the test runs.
+    _sample(ext) {
+        for (const name of ['_pollGitHub', '_pollJenkins', '_pollTickTick', '_pollCalendars'])
+            ext[name] = () => {};
+        const now = Date.now();
+        ext._endOfToday = () => now + 24 * 3600 * 1000;
+        const session = (app, id, title, status, seen = true) =>
+            [`${app}|${id}`, {app, id, cwd: `/home/user/src/${title}`, title, status, seen, at: now}];
+        ext._hooks = {claude: true, codex: true};
+        ext._sessions = new Map([
+            session('claude', 'a', 'api', 'blocked'),
+            session('claude', 'b', 'web', 'working'),
+            session('claude', 'c', 'docs', 'done', false),
+            session('codex', 'd', 'infra', 'working'),
+        ]);
+        const job = (id, title, status, detail = '') => [id, {id, title, status, detail, url: '', expires: 0, seen: status === 'working', at: now}];
+        ext._jobs = new Map([job('nightly', 'Nightly build', 'working'), job('deploy', 'Deploy staging', 'failed', 'exit code 1')]);
+        const pr = (number, title, repo, status, note) => ({id: `${number}`, title, repo, number, url: 'https://example.com', status, note});
+        ext._prs = {working: 1, attention: 2, items: [
+            pr(412, 'Fix login redirect', 'acme/web', 'failed', 'failing'),
+            pr(88, 'Add audit log', 'acme/api', 'waiting', 'review'),
+            pr(415, 'Bump dependencies', 'acme/web', 'working', 'running'),
+            pr(23, 'Dark mode', 'acme/app', 'done', 'approved'),
+        ]};
+        ext._jenkins = {working: 1, attention: 1, items: [
+            {id: 'j1', title: 'firmware-release', url: '', status: 'failed', note: 'failed'},
+            {id: 'j2', title: 'nightly-tests', url: '', status: 'working', note: 'building'},
+            {id: 'j3', title: 'docs-site', url: '', status: 'done', note: 'passing'},
+        ]};
+        ext._tasks = {attention: 2, overdue: 1, items: [
+            {id: 't1', title: 'Send invoice', url: '', status: 'failed', due: now - 86400000},
+            {id: 't2', title: 'Review quote', url: '', status: 'waiting', due: now + 3600000},
+        ]};
+        ext._badges = new Map([['noti-sample-chat.desktop', {count: 3, visible: true}], ['noti-sample-mail.desktop', {count: 1, visible: true}]]);
+        const meeting = (title, inMinutes, length) => ({
+            title, start: now + inMinutes * 60000, end: now + (inMinutes + length) * 60000, allDay: false, cancelled: false,
+            location: '', url: '', description: 'Join: https://teams.microsoft.com/l/meetup-join/sample',
+        });
+        ext._icsEvents = new Map([['sample', [meeting('Design review', 12, 30), meeting('Sprint planning', 180, 60)]]]);
+        ext._refresh();
+    }
+
+    // Every row shows with the sample, and clicking a finished Claude
+    // session in its list clears its done badge.
+    async _rowsTest(ext) {
+        ext._settings.set_strv('hidden-rows', []);
+        await sleep(200);
+        const shown = Object.keys(ext._rows).filter(key => ext._rows[key].row.visible);
+        const all = shown.length === Object.keys(ext._rows).length;
+        const before = ext._counts.claude;
+        ext._openList = 'claude';
+        ext._refresh();
+        const done = ext._listFor('claude')[0].items.find(i => i.status === 'done');
+        done.action();
+        await sleep(200);
+        const after = ext._counts.claude;
+        const meetingName = ext._rows.meeting.name.text;
+        ext._openList = null;
+        ext._settings.set_strv('hidden-rows', COMPACT_HIDDEN);
+        // Put the finished session back for the screenshots.
+        this._sample(ext);
+        await sleep(200);
+        const ok = all && before === 2 && after === 1 && meetingName === 'Design review';
+        return `${ok ? 'PASS' : 'FAIL'} (all rows shown=${all} [${shown.join(' ')}], claude count ${before} -> ${after}, meeting row=${meetingName})`;
+    }
+
     // Presses the list shortcuts on a virtual keyboard, then records a new
     // Teams shortcut through the tray menu and checks it works.
     async _shortcutTest(ext, now) {
@@ -255,6 +339,39 @@ export default class ShotsDriver extends Extension {
         const ok = teamsOpened && agentsOpened && closed && recorded === '<Control><Alt>y' && label === 'Ctrl+Alt+Y' && newWorks;
         return `${ok ? 'PASS' : 'FAIL'} (teams=${teamsOpened}, agents=${agentsOpened}, closed=${closed}, ` +
             `recorded=${recorded}, label=${label}, new shortcut works=${newWorks})`;
+    }
+
+    // Posts a Claude hook event and a job the way curl and the noti command
+    // do, and checks a request without the X-Noti header is refused.
+    async _endpointsTest(ext) {
+        if (!ext._server)
+            return 'SKIP (port in use, probably by the Noti on this desktop)';
+        const post = (path, body, header = true) => new Promise(resolve => {
+            const msg = Soup.Message.new('POST', `http://127.0.0.1:47821${path}`);
+            if (header)
+                msg.get_request_headers().append('X-Noti', '1');
+            msg.set_request_body_from_bytes('application/json', new GLib.Bytes(new TextEncoder().encode(JSON.stringify(body))));
+            new Soup.Session().send_and_read_async(msg, GLib.PRIORITY_DEFAULT, null, (session, res) => {
+                try {
+                    session.send_and_read_finish(res);
+                } catch (_e) {
+                    // The status says enough.
+                }
+                resolve(msg.get_status());
+            });
+        });
+        const hook = await post('/hook/claude', {hook_event_name: 'PermissionRequest', session_id: 'endpoint-test', cwd: '/tmp/probe'});
+        const session = ext._sessions.get('claude|endpoint-test');
+        const job = await post('/jobs', {id: 'endpoint-test', title: 'Probe', status: 'failed'});
+        const saved = ext._jobs.get('endpoint-test');
+        const bad = await post('/jobs', {id: 'has space'});
+        const refused = await post('/jobs', {id: 'sneaky'}, false);
+        const ok = hook === 204 && session?.status === 'blocked' && job === 200 && saved?.status === 'failed' &&
+            bad === 400 && refused === 403 && !ext._jobs.has('sneaky');
+        ext._sessions.delete('claude|endpoint-test');
+        ext._jobs.delete('endpoint-test');
+        ext._refresh();
+        return `${ok ? 'PASS' : 'FAIL'} (hook=${hook} ${session?.status}, job=${job} ${saved?.status}, bad id=${bad}, no header=${refused})`;
     }
 
     // Connects as the Chrome extension would and checks a click on a Teams

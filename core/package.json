@@ -1,0 +1,6 @@
+{
+  "name": "noti-core",
+  "private": true,
+  "type": "module",
+  "description": "Logic shared by the GNOME extension and the Windows and Mac app. Plain JavaScript with no platform imports: the GNOME build inlines these files into widget.js."
+}

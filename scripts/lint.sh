@@ -17,10 +17,23 @@ for file in "$root"/chrome-extension/*.js; do
     node --check "$file"
 done
 
+echo "Shared core and its tests"
+for file in "$root"/core/*.js; do
+    node --check "$file"
+done
+node --test "$root"/core/test/*.test.js > "$tmp/core-tests.txt" || { cat "$tmp/core-tests.txt"; exit 1; }
+# The GNOME widget with the core inlined, as the build makes it.
+cp "$root/gnome-extension/widget.js" "$tmp/widget-built.js"
+python3 "$root/scripts/inline-core.py" "$root" "$tmp/widget-built.js"
+cp "$tmp/widget-built.js" "$tmp/widget-built.mjs"
+node --check "$tmp/widget-built.mjs"
+
 echo "Python"
-for file in "$root/gnome-extension/chrome-pack.py" "$root/tools/shell-test/gallery.py"; do
+for file in "$root/gnome-extension/chrome-pack.py" "$root/gnome-extension/noti-cli.py" "$root/tools/shell-test/gallery.py" \
+    "$root/scripts/inline-core.py" "$root/scripts/test-cli.py" "$root/scripts/render-icons.py"; do
     python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$file"
 done
+python3 -I "$root/scripts/test-cli.py"
 
 echo "JSON"
 for file in "$root/gnome-extension/metadata.json" "$root/chrome-extension/manifest.json"; do

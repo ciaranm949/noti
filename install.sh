@@ -99,6 +99,12 @@ reload_widget() {
     return 1
 }
 
+cli_bin="$HOME/.local/bin/noti"
+
+hook_file() {
+    if [ "$1" = claude ]; then echo "$HOME/.claude/settings.json"; else echo "$HOME/.codex/hooks.json"; fi
+}
+
 # Prints the extension ID, building the signed Chrome package if needed.
 chrome_id() {
     python3 -I "$root/gnome-extension/chrome-pack.py" "$root/chrome-extension" "$chrome_out"
@@ -116,8 +122,17 @@ if $uninstall; then
         say "Removing the Chrome policy, which uninstalls Noti for Chrome (needs sudo)"
         sudo sh "$root/gnome-extension/chrome-policy.sh" remove
     fi
+    for app in claude codex; do
+        if grep -qs "127.0.0.1:47821/hook/$app" "$(hook_file "$app")"; then
+            say "Disconnecting $app from Noti"
+            python3 "$root/gnome-extension/noti-cli.py" disconnect "$app" > /dev/null
+        fi
+    done
+    if [ -f "$cli_bin" ] && grep -qs "noti-cli.py" "$cli_bin"; then
+        rm "$cli_bin"
+    fi
     rm -rf "${data_dir:?}" "${XDG_CACHE_HOME:-$HOME/.cache}/noti"
-    say "Removed."
+    say "Removed. Your settings file at ${XDG_CONFIG_HOME:-$HOME/.config}/noti/config.json is kept."
     exit 0
 fi
 
@@ -178,8 +193,31 @@ else
     gnome-extensions enable "$uuid" 2>/dev/null || enable_in_settings
 fi
 
+say "Installing the noti command at $cli_bin"
+mkdir -p "$(dirname "$cli_bin")"
+printf '#!/bin/sh\nexec python3 "%s/noti-cli.py" "$@"\n' "$target" > "$cli_bin"
+chmod +x "$cli_bin"
+case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) warn "$HOME/.local/bin is not on your PATH, so run it as $cli_bin" ;;
+esac
+
+for app in claude codex; do
+    name="Claude Code"
+    [ "$app" = codex ] && name="Codex"
+    if [ ! -d "$(dirname "$(hook_file "$app")")" ]; then
+        continue
+    elif grep -qs "127.0.0.1:47821/hook/$app" "$(hook_file "$app")"; then
+        say "$name reports to Noti"
+    elif ask "Show $name sessions in Noti? This adds hooks to $(hook_file "$app")."; then
+        python3 "$target/noti-cli.py" connect "$app"
+    else
+        say "Skipped. Connect it later from the tray menu: Integrations, $name"
+    fi
+done
+
 if [ -z "$(find_herdr)" ]; then
-    warn "herdr is not installed, so the Agents row will stay empty."
+    say "herdr is optional. It adds a list of every agent across your machines."
     if ask "Install herdr now with: $herdr_install ?"; then
         sh -c "$herdr_install"
     else

@@ -7,10 +7,22 @@ import Soup from 'gi://Soup?version=3.0';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 Gio._promisify(Gio.Subprocess.prototype, 'communicate_utf8_async');
+Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
+
+// Logic shared with the Windows and Mac app, inlined here by the build
+// (scripts/inline-core.py), because widget.js cannot import sibling files.
+// @include core/sessions.js
+// @include core/jobs.js
+// @include core/github.js
+// @include core/jenkins.js
+// @include core/ticktick.js
+// @include core/ics.js
+// @include core/meetings.js
 
 // Updates are event driven. This slow poll only recovers from missed events.
 const SAFETY_POLL_SECONDS = 30;
@@ -20,6 +32,16 @@ const HERDR_EVENTS = [
     'pane.created', 'pane.closed', 'pane.exited', 'pane.agent_detected', 'pane.updated',
     'pane.focused', 'tab.focused', 'workspace.focused', 'workspace.closed',
     'workspace.created', 'workspace.renamed', 'workspace.updated',
+];
+// Integrations in the tray menu: [key, label].
+const INTEGRATIONS = [
+    ['claude', 'Claude Code'],
+    ['codex', 'Codex'],
+    ['github', 'GitHub'],
+    ['jenkins', 'Jenkins'],
+    ['calendar', 'Calendar'],
+    ['ticktick', 'TickTick'],
+    ['apps', 'App badges'],
 ];
 // Keyboard shortcuts: [settings key, label in the tray menu].
 const SHORTCUTS = [
@@ -41,12 +63,22 @@ const SNAP_DISTANCE = 70;
 const WEB_PORT = 47821;
 const WEB_STALE_SECONDS = 75;
 const ARM_PULSE_SECONDS = 8;
-const MAX_AGENTS_SHOWN = 12;
 // herdr only pushes events for this computer, so saved remote machines are polled.
 const REMOTE_POLL_SECONDS = 10;
 const REMOTE_TIMEOUT_SECONDS = 8;
 const STATUS_ORDER = {blocked: 0, done: 1, working: 2, idle: 3, unknown: 4};
-const STATUS_WORDS = {blocked: 'waiting', done: 'done', working: 'running', idle: 'idle', unknown: 'unknown'};
+const STATUS_WORDS = {
+    blocked: 'waiting', waiting: 'waiting', done: 'done', working: 'running', idle: 'idle', unknown: 'unknown', failed: 'failed',
+};
+const MAX_LIST_ITEMS = 12;
+// Integrations are polled; everything else is pushed to Noti.
+const GITHUB_POLL_SECONDS = 120;
+const JENKINS_POLL_SECONDS = 60;
+const TICKTICK_POLL_SECONDS = 300;
+const ICS_POLL_SECONDS = 900;
+// Outlook meetings from the Chrome extension older than this are dropped.
+const WEB_MEETINGS_STALE_SECONDS = 3 * 3600;
+const HOOK_MARK = '127.0.0.1:47821/hook/';
 // Each theme gives a background, a text colour and three accents. Every other
 // colour is derived, and text drawn on an accent is picked for contrast.
 const THEMES = {
@@ -131,10 +163,31 @@ const CORNER_NAMES = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
 
 // Teams and Outlook counts come from the Chrome extension in chrome-extension/.
 // Without it, window titles and desktop notifications are used as a fallback.
+// Rows in order. Rows other than Teams and Outlook only show once their
+// source has something: herdr installed, hooks connected, a token set up.
 const SOURCES = {
     teams: {name: 'Teams', icon: 'teams', uri: 'https://teams.microsoft.com', match: /teams/i},
     outlook: {name: 'Outlook', icon: 'outlook', uri: 'https://outlook.office.com/mail', match: /outlook/i},
-    agents: {name: 'Agents', icon: 'agents', uri: null, match: null},
+    meeting: {name: 'Meetings', icon: 'meeting'},
+    agents: {name: 'Agents', icon: 'agents'},
+    claude: {name: 'Claude', icon: 'claude'},
+    codex: {name: 'Codex', icon: 'codex'},
+    jobs: {name: 'Jobs', icon: 'jobs'},
+    prs: {name: 'GitHub', icon: 'prs'},
+    jenkins: {name: 'Jenkins', icon: 'jenkins'},
+    tasks: {name: 'Tasks', icon: 'tasks'},
+    apps: {name: 'Apps', icon: 'apps'},
+};
+// Rows with a chip counting things in progress.
+const CHIP_ROWS = new Set(['agents', 'claude', 'codex', 'jobs', 'prs', 'jenkins']);
+// Integration settings live in a file shared with the Windows and Mac app.
+const DEFAULT_CONFIG = {
+    _about: 'Noti integrations. See https://github.com/ciaranm949/noti#integrations',
+    github: {enabled: true},
+    jenkins: {url: '', user: '', token: '', jobs: []},
+    calendar: {outlook: true, ics: []},
+    ticktick: {clientId: '', clientSecret: ''},
+    appBadges: {enabled: true, ignore: []},
 };
 const WEB_KEYS = ['teams', 'outlook'];
 
@@ -182,6 +235,24 @@ function parseAgents(agentOut, workspaceOut, machine) {
         focused: Boolean(a.focused),
         workspace: labels.get(a.workspace_id) || GLib.path_get_basename(a.cwd ?? '') || a.pane_id,
     }));
+}
+
+// Meetings the Chrome extension read from Outlook on the web.
+function parseWebMeetings(list) {
+    const out = [];
+    for (const m of list.slice(0, 50)) {
+        const start = Date.parse(m?.start);
+        const end = Date.parse(m?.end);
+        if (Number.isNaN(start) || Number.isNaN(end) || typeof m.title !== 'string')
+            continue;
+        const joinUrl = typeof m.joinUrl === 'string' && /^https:\/\//.test(m.joinUrl) ? m.joinUrl : '';
+        out.push({
+            title: m.title.slice(0, 120) || 'Busy', start, end, joinUrl,
+            location: typeof m.location === 'string' ? m.location.slice(0, 200) : '',
+            allDay: m.allDay === true, cancelled: m.cancelled === true || m.declined === true,
+        });
+    }
+    return out;
 }
 
 // Teams app bar sections with something new, as the Chrome extension reports them.
@@ -288,8 +359,8 @@ export default class NotiWidget {
         this._state = {};
         this._alerting = false;
         this._hits = new Map();
-        this._counts = {teams: 0, outlook: 0, agents: 0};
-        this._prevCounts = {teams: 0, outlook: 0, agents: 0};
+        this._counts = {};
+        this._prevCounts = {};
         this._titleCounts = {teams: 0, outlook: 0};
         this._pending = {teams: new Set(), outlook: new Set()};
         this._web = {teams: {open: false, count: 0, sections: []}, outlook: {open: false, count: 0, sections: []}};
@@ -318,6 +389,20 @@ export default class NotiWidget {
         this._laters = {};
         this._agentPanes = [];
         this._subscribedSignature = null;
+        this._config = this._loadConfig();
+        this._http = new Soup.Session({timeout: 20});
+        this._sessions = this._loadMap('sessions.json');
+        this._jobs = this._loadMap('jobs.json');
+        this._hooks = {claude: false, codex: false};
+        this._prs = null;
+        this._jenkins = null;
+        this._tasks = null;
+        this._icsEvents = new Map();
+        this._webMeetings = [];
+        this._reminded = new Set();
+        this._badges = new Map();
+        this._ownNotifications = new Set();
+        this._integrationErrors = {};
 
         this._buildActor();
         this._buildIndicator();
@@ -363,6 +448,7 @@ export default class NotiWidget {
         this._every(15, () => this._refresh());
         this._every(REMOTE_POLL_SECONDS, () => this._pollRemotes());
         this._every(UPDATE_CHECK_SECONDS, () => this._checkForUpdates());
+        this._startIntegrations();
         this._armTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, ARM_PULSE_SECONDS, () => {
             this._armTimer = 0;
             this._pulseArmed = true;
@@ -377,6 +463,7 @@ export default class NotiWidget {
 
     disable() {
         this._cancellable.cancel();
+        this._stopIntegrations();
         for (const id of this._timers)
             GLib.source_remove(id);
         this._timers = [];
@@ -494,7 +581,7 @@ export default class NotiWidget {
             const name = new St.Label({style_class: 'noti-name', text: source.name, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
             const count = new St.Label({style_class: 'noti-count', text: '0', y_align: Clutter.ActorAlign.CENTER});
             count.set_pivot_point(0.5, 0.5);
-            const chip = key === 'agents' ? this._chip() : null;
+            const chip = CHIP_ROWS.has(key) ? this._chip() : null;
             row.add_child(icon);
             row.add_child(name);
             if (chip)
@@ -506,7 +593,7 @@ export default class NotiWidget {
 
             const box = new St.BoxLayout({style_class: 'noti-mini-item'});
             const miniIcon = this._icon(source.icon);
-            const miniChip = key === 'agents' ? this._chip() : null;
+            const miniChip = CHIP_ROWS.has(key) ? this._chip() : null;
             const miniCount = new St.Label({style_class: 'noti-count noti-mini-count', text: '', y_align: Clutter.ActorAlign.CENTER});
             miniCount.set_pivot_point(0.5, 0.5);
             box.add_child(miniIcon);
@@ -527,17 +614,199 @@ export default class NotiWidget {
         Main.layoutManager.addTopChrome(this._actor, {affectsInputRegion: false});
     }
 
-    _statusColor(t, status) {
-        return {working: t.ghost, blocked: t.urgent, done: t.ok}[status] ?? t.dim;
+    // Rows and lists
+
+    // How a row looks now: whether it shows, its count, an optional badge
+    // text or name, its kind (idle, running, active, urgent, closed,
+    // ringing) and how many things are running.
+    _rowState(key, call) {
+        if (key === 'teams' || key === 'outlook') {
+            const closed = this._isClosed(key);
+            const n = this._countFor(key);
+            if (key === 'teams' && call)
+                return {available: true, count: n, kind: 'ringing', badge: 'CALL'};
+            return {available: true, closed, count: n, kind: closed ? 'closed' : (n > 0 ? 'active' : 'idle')};
+        }
+        if (key === 'meeting')
+            return this._meetingRow();
+        if (key === 'agents') {
+            const n = this._attention.length;
+            return {
+                available: !this._herdrMissing || this._machines.length > 0, count: n, running: this._working,
+                kind: n > 0 ? 'urgent' : (this._working > 0 ? 'running' : 'idle'),
+            };
+        }
+        const summary = this._summary(key);
+        if (!summary)
+            return {available: false, count: 0, kind: 'idle'};
+        const n = summary.attention;
+        let kind = summary.working > 0 ? 'running' : 'idle';
+        if (n > 0)
+            kind = key === 'apps' || (key === 'tasks' && summary.overdue === 0) ? 'active' : 'urgent';
+        return {available: true, count: n, kind, running: summary.working};
     }
 
-    // Lists every agent with its herdr workspace name and a status icon,
-    // grouped by machine when remote herdr machines are saved.
+    // Data for the integration rows, or null when the row has nothing to show.
+    _summary(key) {
+        if (key === 'claude' || key === 'codex') {
+            const summary = summarizeApp(this._sessions, key);
+            return this._hooks[key] || summary.sessions.length > 0 ? summary : null;
+        }
+        if (key === 'jobs') {
+            const summary = summarizeJobs(this._jobs);
+            return summary.jobs.length > 0 ? summary : null;
+        }
+        if (key === 'prs')
+            return this._prs;
+        if (key === 'jenkins')
+            return this._jenkins;
+        if (key === 'tasks')
+            return this._tasks ? {...this._tasks, working: 0} : null;
+        if (key === 'apps') {
+            const apps = this._badgeApps();
+            return apps.length > 0 ? {apps, working: 0, attention: apps.reduce((sum, a) => sum + a.count, 0)} : null;
+        }
+        return null;
+    }
+
+    _statusColor(t, status) {
+        return {
+            working: t.ghost, blocked: t.urgent, failed: t.urgent, waiting: t.accent, done: t.ok,
+        }[status] ?? t.dim;
+    }
+
+    // The list shown under the rows for a row, as groups of items, or null
+    // when the row has no list. Items: {id, text, note, status, icon, action}.
+    _listFor(key) {
+        const statusIcon = status => `status-${{waiting: 'blocked', failed: 'failed', unknown: 'idle'}[status] ?? status}`;
+        const item = (id, text, note, status, action, icon) =>
+            ({id, text, note, status, icon: icon ?? statusIcon(status), action});
+        switch (key) {
+        case 'teams': {
+            if (this._webMode() !== 'live' || !this._web.teams.open)
+                return null;
+            const sections = this._web.teams.sections ?? [];
+            return [{
+                title: sections.length > 0 ? 'Teams' : 'Teams · nothing new',
+                items: [
+                    ...sections.map(s => item(s.name, s.name, s.count > 0 ? `${s.count}` : 'new', 'waiting',
+                        () => this._openTeamsSection(s.name), 'dot')),
+                    item('open', 'Open Teams', '', 'idle', () => this._showTeams(), 'teams'),
+                ],
+            }];
+        }
+        case 'agents': {
+            if (this._agents.length === 0)
+                return null;
+            const groups = [{machine: null, title: 'This computer', online: true, agents: this._localAgents}];
+            for (const label of this._machines) {
+                const remote = this._remotes.get(label);
+                groups.push({machine: label, title: label, online: remote?.online ?? true, agents: remote?.agents ?? []});
+            }
+            const headers = groups.length > 1;
+            return groups.map(g => ({
+                title: headers ? `${g.title}${!g.online ? ' · offline' : (g.agents.length === 0 ? ' · no agents' : '')}` : null,
+                items: [...g.agents].sort(byStatus).map(a => item(`${a.machine}|${a.pane}`, a.workspace,
+                    STATUS_WORDS[a.status] ?? a.status, a.status, () => this._focusAgent(a))),
+            }));
+        }
+        case 'claude':
+        case 'codex': {
+            const summary = this._summary(key);
+            if (!summary)
+                return null;
+            return [{
+                title: summary.sessions.length > 0 ? null : `${SESSION_APPS[key].name} · no sessions yet`,
+                items: summary.sessions.map(sn => item(sn.key, sn.title, STATUS_WORDS[sn.shown], sn.shown,
+                    () => this._seeSession(sn))),
+            }];
+        }
+        case 'jobs': {
+            const summary = this._summary(key);
+            return summary && [{
+                title: null,
+                items: summary.jobs.map(j => item(j.id, j.title, j.detail || STATUS_WORDS[j.status], j.status,
+                    () => this._seeJob(j))),
+            }];
+        }
+        case 'prs':
+        case 'jenkins': {
+            const summary = this._summary(key);
+            if (!summary)
+                return null;
+            const empty = key === 'prs' ? 'GitHub · no open pull requests' : 'Jenkins · no jobs';
+            return [{
+                title: summary.items.length > 0 ? null : empty,
+                items: summary.items.map(i => item(i.id, key === 'prs' ? `${i.repo.split('/').pop()}#${i.number} ${i.title}` : i.title,
+                    i.note, i.status, () => this._openUri(i.url))),
+            }];
+        }
+        case 'tasks': {
+            const summary = this._summary(key);
+            if (!summary)
+                return null;
+            return [{
+                title: summary.items.length > 0 ? null : 'Tasks · nothing due today',
+                items: summary.items.map(i => item(i.id, i.title, i.status === 'failed' ? 'overdue' : this._clock(i.due),
+                    i.status, () => this._openUri(i.url))),
+            }];
+        }
+        case 'apps': {
+            const summary = this._summary(key);
+            return summary && [{
+                title: null,
+                items: summary.apps.map(a => ({...item(a.id, a.name, `${a.count}`, 'waiting', () => this._activateApp(a.id)), gicon: a.gicon})),
+            }];
+        }
+        case 'meeting': {
+            const meetings = this._upcoming();
+            if (meetings.length === 0)
+                return null;
+            const now = Date.now();
+            return [{
+                title: 'Today',
+                items: meetings.map(m => item(`${m.title}|${m.start}`, m.title,
+                    m.start <= now ? 'now' : this._clock(m.start), m.start - now <= MEETING_SOON_MINUTES * 60000 ? 'waiting' : 'idle',
+                    () => this._joinMeeting(m), 'meeting')),
+            }];
+        }
+        default:
+            return null;
+        }
+    }
+
     _rebuildDropdown() {
-        if (this._openList === 'teams')
-            this._rebuildTeamsList();
-        else
-            this._rebuildAgentList();
+        const theme = this._settings.get_string('theme');
+        const groups = this._listFor(this._openList) ?? [];
+        const signature = JSON.stringify([this._openList, theme, groups.map(g =>
+            [g.title, g.items.map(i => [i.id, i.text, i.note, i.status, i.icon])])]);
+        if (signature === this._dropdownSignature)
+            return;
+        this._dropdownSignature = signature;
+        const t = paletteFor(theme);
+        this._clearDropdown();
+        let shown = 0;
+        let hidden = 0;
+        for (const group of groups) {
+            if (group.title) {
+                this._dropdown.add_child(new St.Label({
+                    style_class: 'noti-agent-machine', text: group.title.toUpperCase(), style: `color: ${t.faint};`,
+                }));
+            }
+            for (const entry of group.items) {
+                if (shown >= MAX_LIST_ITEMS) {
+                    hidden++;
+                    continue;
+                }
+                shown++;
+                this._dropdown.add_child(this._listItem(t, entry));
+            }
+        }
+        if (hidden > 0) {
+            this._dropdown.add_child(new St.Label({
+                style_class: 'noti-agent-machine', text: `AND ${hidden} MORE`, style: `color: ${t.faint};`,
+            }));
+        }
     }
 
     _clearDropdown() {
@@ -547,26 +816,27 @@ export default class NotiWidget {
         }
     }
 
-    // Lists the Teams sections with something new, such as Activity with a
-    // count or Calls with a dot after a missed call, then a way to open Teams.
-    _rebuildTeamsList() {
-        const theme = this._settings.get_string('theme');
-        const sections = this._web.teams.sections ?? [];
-        const signature = JSON.stringify(['teams', theme, sections]);
-        if (signature === this._dropdownSignature)
-            return;
-        this._dropdownSignature = signature;
-        const t = paletteFor(theme);
-        this._clearDropdown();
-        this._dropdown.add_child(new St.Label({
-            style_class: 'noti-agent-machine', text: sections.length > 0 ? 'TEAMS' : 'TEAMS · NOTHING NEW',
-            style: `color: ${t.faint};`,
+    _listItem(t, entry) {
+        const color = entry.status === 'idle' && entry.icon !== 'status-idle' ? t.dim : this._statusColor(t, entry.status);
+        const box = new St.BoxLayout({style_class: 'noti-agent'});
+        const icon = entry.gicon
+            ? new St.Icon({gicon: entry.gicon, icon_size: 12, y_align: Clutter.ActorAlign.CENTER})
+            : this._icon(entry.icon, '', 12);
+        if (!entry.gicon)
+            icon.style = `color: ${color};`;
+        const title = new St.Label({
+            style_class: 'noti-agent-title', text: entry.text, x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER, style: `color: ${t.text};`,
+        });
+        title.clutter_text.ellipsize = 3;
+        box.add_child(icon);
+        box.add_child(title);
+        box.add_child(new St.Label({
+            style_class: 'noti-agent-status', text: entry.note ?? '',
+            y_align: Clutter.ActorAlign.CENTER, style: `color: ${color};`,
         }));
-        for (const section of sections) {
-            this._dropdown.add_child(this._listItem(t, section.name, section.count > 0 ? `${section.count}` : 'new',
-                t.accent, 'dot', () => this._openTeamsSection(section.name)));
-        }
-        this._dropdown.add_child(this._listItem(t, 'Open Teams', '', t.dim, 'teams', () => this._showTeams()));
+        this._hit(box, entry.action);
+        return box;
     }
 
     _showTeams() {
@@ -574,80 +844,19 @@ export default class NotiWidget {
         this._raiseTeams();
     }
 
-    _listItem(t, text, note, color, iconName, onClick) {
-        const item = new St.BoxLayout({style_class: 'noti-agent'});
-        const icon = this._icon(iconName, '', 12);
-        icon.style = `color: ${color};`;
-        const title = new St.Label({
-            style_class: 'noti-agent-title', text, x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER, style: `color: ${t.text};`,
-        });
-        title.clutter_text.ellipsize = 3;
-        item.add_child(icon);
-        item.add_child(title);
-        item.add_child(new St.Label({
-            style_class: 'noti-agent-status', text: note,
-            y_align: Clutter.ActorAlign.CENTER, style: `color: ${color};`,
-        }));
-        this._hit(item, onClick);
-        return item;
-    }
-
-    _rebuildAgentList() {
-        const theme = this._settings.get_string('theme');
-        const groups = [{machine: null, title: 'This computer', online: true, agents: this._localAgents}];
-        for (const label of this._machines) {
-            const remote = this._remotes.get(label);
-            groups.push({machine: label, title: label, online: remote?.online ?? true, agents: remote?.agents ?? []});
-        }
-        const showHeaders = groups.length > 1;
-        const signature = JSON.stringify(['agents', theme, showHeaders, groups.map(g =>
-            [g.machine, g.online, g.agents.map(a => [a.pane, a.workspace, a.status])])]);
-        if (signature === this._dropdownSignature)
+    _openUri(uri) {
+        if (!uri)
             return;
-        this._dropdownSignature = signature;
-        const t = paletteFor(theme);
-        this._clearDropdown();
-
-        let shown = 0;
-        for (const group of groups) {
-            if (showHeaders) {
-                let note = '';
-                if (!group.online)
-                    note = ' · offline';
-                else if (group.agents.length === 0)
-                    note = ' · no agents';
-                this._dropdown.add_child(new St.Label({
-                    style_class: 'noti-agent-machine', text: `${group.title}${note}`.toUpperCase(),
-                    style: `color: ${t.faint};`,
-                }));
-            }
-            for (const agent of [...group.agents].sort(byStatus)) {
-                if (shown++ >= MAX_AGENTS_SHOWN)
-                    break;
-                this._dropdown.add_child(this._agentItem(t, agent));
-            }
+        try {
+            Gio.AppInfo.launch_default_for_uri(uri, global.create_app_launch_context(0, -1));
+        } catch (e) {
+            console.error(`noti: cannot open ${uri}: ${e.message}`);
         }
     }
 
-    _agentItem(t, agent) {
-        const color = this._statusColor(t, agent.status);
-        const item = new St.BoxLayout({style_class: 'noti-agent'});
-        const icon = this._icon(`status-${agent.status === 'unknown' ? 'idle' : agent.status}`, '', 12);
-        icon.style = `color: ${color};`;
-        const title = new St.Label({
-            style_class: 'noti-agent-title', text: agent.workspace, x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER, style: `color: ${t.text};`,
-        });
-        title.clutter_text.ellipsize = 3;
-        item.add_child(icon);
-        item.add_child(title);
-        item.add_child(new St.Label({
-            style_class: 'noti-agent-status', text: STATUS_WORDS[agent.status] ?? agent.status,
-            y_align: Clutter.ActorAlign.CENTER, style: `color: ${color};`,
-        }));
-        this._hit(item, () => this._focusAgent(agent));
-        return item;
+    // 14:30, in this computer's time zone.
+    _clock(ms) {
+        return GLib.DateTime.new_from_unix_local(Math.floor(ms / 1000)).format('%H:%M');
     }
 
     async _focusAgent(agent) {
@@ -823,19 +1032,17 @@ export default class NotiWidget {
     }
 
     _onRowClick(key) {
-        if (key === 'agents') {
-            this._toggleList('agents');
-            return;
-        }
         if (key === 'teams' && this._ringing) {
             this._showCall();
             return;
         }
-        // With the Chrome extension connected, Teams lists its sections.
-        if (key === 'teams' && this._webMode() === 'live' && this._web.teams.open) {
-            this._toggleList('teams');
+        // Rows with a list open it: Teams sections, agents, pull requests...
+        if (this._listFor(key)) {
+            this._toggleList(key);
             return;
         }
+        if (!SOURCES[key].uri)
+            return;
         this._pending[key].clear();
         this._refresh();
         Gio.AppInfo.launch_default_for_uri(SOURCES[key].uri, global.create_app_launch_context(0, -1));
@@ -967,47 +1174,39 @@ export default class NotiWidget {
         const call = this._currentCall();
         const wasRinging = Boolean(this._ringing);
         this._ringing = call;
+        this._visibleRows = new Set();
         for (const key of Object.keys(SOURCES)) {
-            const visible = !hiddenRows.includes(key);
-            const closed = key !== 'agents' && this._isClosed(key);
-            const n = this._countFor(key);
+            const state = this._rowState(key, call);
+            const visible = state.available && !hiddenRows.includes(key);
+            const n = state.count;
             this._counts[key] = n;
-            if (visible && !closed)
+            if (visible && !state.closed)
                 total += n;
+            if (visible)
+                this._visibleRows.add(key);
+            this._state[key] = {kind: state.kind};
 
-            let kind = 'idle';
-            if (key === 'teams' && call)
-                kind = 'ringing';
-            else if (closed)
-                kind = 'closed';
-            else if (n > 0)
-                kind = key === 'agents' ? 'urgent' : 'active';
-            else if (key === 'agents' && this._working > 0)
-                kind = 'running';
-            this._state[key] = {kind};
-
-            const {row, count, chip} = this._rows[key];
+            const {row, name, count, chip} = this._rows[key];
             const mini = this._minis[key];
             row.visible = visible;
             mini.box.visible = visible;
-            count.text = closed ? '–' : (n > 99 ? '99+' : `${n}`);
-            mini.count.visible = n > 0 && !closed;
-            mini.count.text = n > 99 ? '99+' : `${n}`;
-            if (kind === 'ringing') {
-                count.text = 'CALL';
-                mini.count.visible = true;
-                mini.count.text = 'CALL';
-            }
+            const number = n > 99 ? '99+' : `${n}`;
+            count.text = state.closed ? '–' : state.badge ?? number;
+            mini.count.visible = !state.closed && (state.badge ? true : n > 0);
+            mini.count.text = state.badge ?? number;
             if (key === 'teams')
                 this._showRinging(call);
+            else if (name.text !== (state.name ?? SOURCES[key].name))
+                name.text = state.name ?? SOURCES[key].name;
             if (chip) {
-                chip.box.visible = this._working > 0;
-                chip.label.text = `${this._working}`;
-                mini.chip.box.visible = this._working > 0;
-                mini.chip.label.text = `${this._working}`;
+                const running = state.running ?? 0;
+                chip.box.visible = running > 0;
+                chip.label.text = `${running}`;
+                mini.chip.box.visible = running > 0;
+                mini.chip.label.text = `${running}`;
             }
 
-            if (this._pulseArmed && visible && n > this._prevCounts[key])
+            if (this._pulseArmed && visible && n > (this._prevCounts[key] ?? 0))
                 this._pulse(key);
             this._prevCounts[key] = n;
         }
@@ -1027,13 +1226,12 @@ export default class NotiWidget {
         else
             this._actor.remove_style_class_name('small');
 
-        if (this._openList === 'agents' && this._agents.length === 0)
-            this._openList = null;
-        if (this._openList === 'teams' && (call || this._isClosed('teams') || this._webMode() !== 'live'))
+        if (this._openList && (!this._visibleRows.has(this._openList) || !this._listFor(this._openList) ||
+            (this._openList === 'teams' && call)))
             this._openList = null;
         if (this._openList)
             this._rebuildDropdown();
-        this._dropdown.visible = Boolean(this._openList) && !hiddenRows.includes(this._openList);
+        this._dropdown.visible = Boolean(this._openList);
 
         this._paint();
         this._indicatorLabel.text = total > 0 ? `${total}` : '';
@@ -1197,6 +1395,30 @@ export default class NotiWidget {
         menu.addMenuItem(keys);
         this._shortcutMenu = keys;
 
+        const integrations = new PopupMenu.PopupSubMenuMenuItem('Integrations');
+        this._integrationItems = INTEGRATIONS.map(([key, label]) => {
+            const item = new PopupMenu.PopupMenuItem(label);
+            const status = new St.Label({
+                style_class: 'noti-accel', x_expand: true, x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.CENTER,
+                opacity: 170,
+            });
+            item.add_child(status);
+            item.activate = () => {
+                this._integrationStatus(key)[1]?.();
+                this._syncMenu?.();
+            };
+            integrations.menu.addMenuItem(item);
+            return {key, item, status};
+        });
+        const editSettings = new PopupMenu.PopupMenuItem('Edit settings file…');
+        editSettings.activate = () => {
+            this._editConfig();
+            menu.close();
+        };
+        integrations.menu.addMenuItem(editSettings);
+        menu.addMenuItem(integrations);
+        this._integrationMenu = integrations;
+
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this._statusItem = new PopupMenu.PopupMenuItem('', {reactive: false});
         menu.addMenuItem(this._statusItem);
@@ -1241,6 +1463,11 @@ export default class NotiWidget {
                 keysLabel.text = this._recording === name
                     ? 'Press keys…' : acceleratorLabel(this._settings.get_strv(name)[0]);
             }
+            for (const {key, item, status} of this._integrationItems) {
+                const [text, action] = this._integrationStatus(key);
+                status.text = text;
+                item.reactive = Boolean(action);
+            }
             this._shortcutHint.label.text = this._recording
                 ? 'Esc cancels, Backspace turns it off' : 'Click one to change it';
             this._herdrItem.visible = Boolean(this._herdrMissing);
@@ -1264,10 +1491,13 @@ export default class NotiWidget {
         };
 
         menu.connect('open-state-changed', (_m, open) => {
-            if (open)
+            if (open) {
                 this._checkChromePolicy();
-            else
+                this._checkHooks();
+                this._syncMenu();
+            } else {
                 this._stopRecording();
+            }
         });
         Main.panel.addToStatusArea(this.uuid, this._indicator);
     }
@@ -1308,6 +1538,552 @@ export default class NotiWidget {
         this._recordHandler = 0;
         this._recording = null;
         this._syncMenu?.();
+    }
+
+    // Integrations
+
+    _startIntegrations() {
+        this._checkHooks();
+        this._watchConfig();
+        this._watchBadges();
+        this._every(GITHUB_POLL_SECONDS, () => this._pollGitHub());
+        this._every(JENKINS_POLL_SECONDS, () => this._pollJenkins());
+        this._every(TICKTICK_POLL_SECONDS, () => this._pollTickTick());
+        this._every(ICS_POLL_SECONDS, () => this._pollCalendars());
+        this._every(600, () => {
+            const now = Date.now();
+            if (forgetOldSessions(this._sessions, now))
+                this._saveLater('sessions.json', this._sessions);
+            if (expireJobs(this._jobs, now))
+                this._saveLater('jobs.json', this._jobs);
+            this._refresh();
+        });
+    }
+
+    _stopIntegrations() {
+        this._configMonitor?.cancel();
+        this._configMonitor = null;
+        if (this._badgeSubscription)
+            Gio.DBus.session.signal_unsubscribe(this._badgeSubscription);
+        this._badgeSubscription = 0;
+        // Save now rather than after the usual short delay.
+        this._writeData('sessions.json', Object.fromEntries(this._sessions));
+        this._writeData('jobs.json', Object.fromEntries(this._jobs));
+    }
+
+    // Settings file, shared with the Windows and Mac app: ~/.config/noti/config.json
+
+    _configPath() {
+        return GLib.build_filenamev([GLib.get_user_config_dir(), 'noti', 'config.json']);
+    }
+
+    _loadConfig() {
+        let config = {};
+        try {
+            const [, bytes] = GLib.file_get_contents(this._configPath());
+            config = JSON.parse(new TextDecoder().decode(bytes));
+            this._integrationErrors.config = null;
+        } catch (e) {
+            if (!e.matches?.(GLib.FileError, GLib.FileError.NOENT))
+                this._integrationErrors.config = `settings file: ${e.message}`;
+        }
+        const merged = {};
+        for (const [key, value] of Object.entries(DEFAULT_CONFIG))
+            merged[key] = typeof value === 'object' ? {...value, ...(config[key] ?? {})} : value;
+        return merged;
+    }
+
+    _watchConfig() {
+        const file = Gio.File.new_for_path(this._configPath());
+        try {
+            this._configMonitor = file.monitor_file(Gio.FileMonitorFlags.NONE, null);
+            this._configMonitor.connect('changed', () => this._later('config', 500, () => {
+                this._config = this._loadConfig();
+                this._pollGitHub();
+                this._pollJenkins();
+                this._pollTickTick();
+                this._pollCalendars();
+                this._refresh();
+            }));
+        } catch (e) {
+            console.error(`noti: cannot watch the settings file: ${e.message}`);
+        }
+    }
+
+    // Opens the settings file in a text editor, creating it first.
+    _editConfig() {
+        const path = this._configPath();
+        if (!GLib.file_test(path, GLib.FileTest.EXISTS)) {
+            GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o700);
+            GLib.file_set_contents(path, `${JSON.stringify(DEFAULT_CONFIG, null, 2)}\n`);
+            GLib.chmod(path, 0o600);
+        }
+        const editor = firstProgram(['gnome-text-editor', 'gedit', 'kate', 'mousepad', 'xed']);
+        if (editor)
+            Gio.Subprocess.new([editor, path], Gio.SubprocessFlags.NONE);
+        else
+            this._openUri(GLib.filename_to_uri(path, null));
+    }
+
+    // Noti's own data, such as sessions and jobs: ~/.local/share/noti
+
+    _dataPath(name) {
+        return GLib.build_filenamev([GLib.get_user_data_dir(), 'noti', name]);
+    }
+
+    _readData(name) {
+        try {
+            const [, bytes] = GLib.file_get_contents(this._dataPath(name));
+            return JSON.parse(new TextDecoder().decode(bytes));
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    _writeData(name, value) {
+        const path = this._dataPath(name);
+        try {
+            GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o700);
+            GLib.file_set_contents(path, JSON.stringify(value));
+            GLib.chmod(path, 0o600);
+        } catch (e) {
+            console.error(`noti: cannot save ${name}: ${e.message}`);
+        }
+    }
+
+    _loadMap(name) {
+        const data = this._readData(name);
+        return new Map(data && typeof data === 'object' ? Object.entries(data) : []);
+    }
+
+    _saveLater(name, map) {
+        this._later(`save ${name}`, 2000, () => this._writeData(name, Object.fromEntries(map)));
+    }
+
+    _readBody(msg) {
+        const bytes = msg.get_request_body().flatten().get_data();
+        return JSON.parse(new TextDecoder().decode(bytes ?? new Uint8Array()));
+    }
+
+    _reply(msg, status, value) {
+        msg.set_status(status, null);
+        if (value !== undefined)
+            msg.set_response('application/json', Soup.MemoryUse.COPY, new TextEncoder().encode(JSON.stringify(value)));
+    }
+
+    // A local POST must carry this header. Web pages cannot add it without
+    // CORS approval, so they cannot write to Noti.
+    _allowed(msg, methods = ['POST']) {
+        if (!methods.includes(msg.get_method()) || msg.get_request_headers().get_one('X-Noti') !== '1') {
+            this._reply(msg, 403);
+            return false;
+        }
+        return true;
+    }
+
+    // Claude Code and Codex hooks: POST /hook/claude or /hook/codex with the
+    // hook's own JSON. Installed by "noti connect".
+
+    _onHook(msg, path) {
+        if (!this._allowed(msg))
+            return;
+        const app = path.split('/')[2];
+        try {
+            if (applyHookEvent(this._sessions, app, this._readBody(msg), Date.now())) {
+                this._saveLater('sessions.json', this._sessions);
+                this._refresh();
+            }
+            this._reply(msg, 204);
+        } catch (_e) {
+            this._reply(msg, 400);
+        }
+    }
+
+    _hookFiles() {
+        const home = GLib.get_home_dir();
+        return {
+            claude: GLib.build_filenamev([home, '.claude', 'settings.json']),
+            codex: GLib.build_filenamev([home, '.codex', 'hooks.json']),
+        };
+    }
+
+    // Whether each app's settings send hooks to Noti, and whether the app is there.
+    _checkHooks() {
+        for (const [app, path] of Object.entries(this._hookFiles())) {
+            let text = '';
+            try {
+                text = new TextDecoder().decode(GLib.file_get_contents(path)[1]);
+            } catch (_e) {
+                // Not set up yet.
+            }
+            this._hooks[app] = text.includes(`${HOOK_MARK}${app}`);
+        }
+        const home = GLib.get_home_dir();
+        this._hookApps = {
+            claude: GLib.file_test(GLib.build_filenamev([home, '.claude']), GLib.FileTest.IS_DIR),
+            codex: GLib.file_test(GLib.build_filenamev([home, '.codex']), GLib.FileTest.IS_DIR),
+        };
+    }
+
+    _cliArgv(...args) {
+        return ['python3', this.dir.get_child('noti-cli.py').get_path(), ...args];
+    }
+
+    async _connectHooks(app) {
+        try {
+            await run(this._cliArgv('connect', app), this._cancellable, 20);
+            this._checkHooks();
+            const name = SESSION_APPS[app].name;
+            this._notify(`${name} connected`, app === 'codex'
+                ? 'Codex asks you to approve the new hook the next time it starts.'
+                : `New ${name} sessions report to Noti.`);
+        } catch (e) {
+            this._notify(`Could not connect ${SESSION_APPS[app].name}`, e.message);
+        }
+        this._refresh();
+    }
+
+    // Looking at a finished session clears its done badge. Its terminal or
+    // app window is raised when one has the project in its title.
+    _seeSession(session) {
+        if (markSessionSeen(this._sessions, session.key)) {
+            this._saveLater('sessions.json', this._sessions);
+            this._refresh();
+        }
+        const win = global.get_window_actors().map(a => a.meta_window).find(w =>
+            session.title && (w.get_title() ?? '').includes(session.title));
+        if (win)
+            Main.activateWindow(win);
+    }
+
+    // Jobs: POST /jobs with a job, or {"clear": id}; GET /jobs lists them.
+
+    _onJobs(msg) {
+        if (!this._allowed(msg, ['GET', 'POST']))
+            return;
+        if (msg.get_method() === 'GET') {
+            this._reply(msg, 200, summarizeJobs(this._jobs).jobs);
+            return;
+        }
+        let input;
+        try {
+            input = this._readBody(msg);
+        } catch (_e) {
+            this._reply(msg, 400, {error: 'expected JSON'});
+            return;
+        }
+        if (typeof input?.clear === 'string') {
+            this._jobs.delete(input.clear);
+        } else {
+            const {job, error} = parseJob(input, Date.now());
+            if (error) {
+                this._reply(msg, 400, {error});
+                return;
+            }
+            const before = this._jobs.get(job.id);
+            setJob(this._jobs, job, input);
+            const finished = job.status === 'done' || job.status === 'failed';
+            if (finished && before?.status !== job.status && input.notify !== false)
+                this._notify(`${job.title} ${job.status === 'done' ? 'finished' : 'failed'}`, job.detail);
+        }
+        this._saveLater('jobs.json', this._jobs);
+        this._reply(msg, 200, {ok: true});
+        this._refresh();
+    }
+
+    _seeJob(job) {
+        if (job.url)
+            this._openUri(job.url);
+        if (seeJob(this._jobs, job.id)) {
+            this._saveLater('jobs.json', this._jobs);
+            this._refresh();
+        }
+    }
+
+    // HTTP for the integrations. Throws on a status outside 2xx.
+    async _fetch(url, {method = 'GET', headers = {}, body = null, contentType = 'application/json'} = {}) {
+        const msg = Soup.Message.new(method, url);
+        if (!msg)
+            throw new Error(`not a valid URL: ${url}`);
+        for (const [name, value] of Object.entries(headers))
+            msg.get_request_headers().append(name, value);
+        if (body !== null)
+            msg.set_request_body_from_bytes(contentType, new GLib.Bytes(new TextEncoder().encode(body)));
+        const bytes = await this._http.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, this._cancellable);
+        const text = new TextDecoder().decode(bytes.get_data() ?? new Uint8Array());
+        const status = msg.get_status();
+        if (status < 200 || status >= 300)
+            throw new Error(`${url.replace(/\?.*/, '')} answered ${status}`);
+        return text;
+    }
+
+    async _poll(name, fn) {
+        if (this._busy[name])
+            return;
+        this._busy[name] = true;
+        try {
+            await fn();
+            this._integrationErrors[name] = null;
+        } catch (e) {
+            if (!this._cancellable.is_cancelled()) {
+                if (this._integrationErrors[name] !== e.message)
+                    console.error(`noti: ${name}: ${e.message}`);
+                this._integrationErrors[name] = e.message;
+            }
+        } finally {
+            this._busy[name] = false;
+            this._refresh();
+        }
+    }
+
+    // Pull requests, through the GitHub CLI and its login.
+    _pollGitHub() {
+        return this._poll('github', async () => {
+            const gh = GLib.find_program_in_path('gh');
+            if (this._config.github.enabled === false || !gh) {
+                this._prs = null;
+                return;
+            }
+            const out = await run([gh, 'api', 'graphql', '-f', `query=${GITHUB_QUERY}`], this._cancellable, 30);
+            this._prs = parsePullRequests(JSON.parse(out));
+        });
+    }
+
+    _pollJenkins() {
+        return this._poll('jenkins', async () => {
+            const config = this._config.jenkins;
+            const urls = jenkinsUrls(config);
+            if (urls.length === 0) {
+                this._jenkins = null;
+                return;
+            }
+            const headers = {};
+            if (config.user && config.token)
+                headers.Authorization = `Basic ${GLib.base64_encode(new TextEncoder().encode(`${config.user}:${config.token}`))}`;
+            const responses = await Promise.all(urls.map(async url => JSON.parse(await this._fetch(url, {headers}))));
+            this._jenkins = parseJenkins(responses);
+        });
+    }
+
+    // TickTick: sign in once in the browser; the token is kept in Noti's data.
+
+    _ticktickRedirect() {
+        return `http://127.0.0.1:${WEB_PORT}/ticktick/callback`;
+    }
+
+    _ticktickSignIn() {
+        const {clientId} = this._config.ticktick;
+        if (!clientId) {
+            this._editConfig();
+            return;
+        }
+        this._ticktickState = GLib.uuid_string_random();
+        const params = {
+            scope: 'tasks:read', client_id: clientId, state: this._ticktickState,
+            redirect_uri: this._ticktickRedirect(), response_type: 'code',
+        };
+        this._openUri(`${TICKTICK_AUTHORIZE}?${Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`);
+    }
+
+    _onTickTick(msg, path, query) {
+        if (path !== '/ticktick/callback' || !query?.code || !this._ticktickState || query.state !== this._ticktickState) {
+            this._reply(msg, 400);
+            return;
+        }
+        this._ticktickState = null;
+        const page = text => msg.set_response('text/html', Soup.MemoryUse.COPY,
+            new TextEncoder().encode(`<!DOCTYPE html><meta charset="utf-8"><title>Noti</title><p style="font:16px sans-serif;margin:40px">${text}</p>`));
+        msg.pause();
+        const {clientId, clientSecret} = this._config.ticktick;
+        const form = {client_id: clientId, client_secret: clientSecret, code: query.code, grant_type: 'authorization_code', scope: 'tasks:read', redirect_uri: this._ticktickRedirect()};
+        this._fetch(TICKTICK_TOKEN, {
+            method: 'POST', contentType: 'application/x-www-form-urlencoded',
+            body: Object.entries(form).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&'),
+        }).then(text => {
+            const token = JSON.parse(text);
+            if (!token.access_token)
+                throw new Error('TickTick sent no token');
+            this._writeData('ticktick.json', {access_token: token.access_token, saved: Date.now()});
+            msg.set_status(200, null);
+            page('TickTick is connected to Noti. You can close this tab.');
+            this._pollTickTick();
+        }).catch(e => {
+            msg.set_status(500, null);
+            page(`TickTick sign in failed: ${GLib.markup_escape_text(e.message, -1)}`);
+        }).finally(() => msg.unpause());
+    }
+
+    _endOfToday() {
+        const now = GLib.DateTime.new_now_local();
+        return GLib.DateTime.new_local(now.get_year(), now.get_month(), now.get_day_of_month(), 0, 0, 0).add_days(1).to_unix() * 1000;
+    }
+
+    _pollTickTick() {
+        return this._poll('ticktick', async () => {
+            const token = this._readData('ticktick.json')?.access_token;
+            if (!token) {
+                this._tasks = null;
+                return;
+            }
+            const headers = {Authorization: `Bearer ${token}`};
+            const get = async path => JSON.parse(await this._fetch(`${TICKTICK_API}${path}`, {headers}));
+            const projects = [{id: 'inbox', name: 'Inbox'}, ...(await get('/project')).filter(p => !p.closed)];
+            const data = await Promise.all(projects.map(async project => {
+                const result = await get(`/project/${encodeURIComponent(project.id)}/data`).catch(() => ({tasks: []}));
+                return {project, tasks: result.tasks ?? []};
+            }));
+            this._tasks = dueTasks(data, Date.now(), this._endOfToday());
+        });
+    }
+
+    // Calendars: ICS links from the settings file, and Outlook on the web
+    // through the Chrome extension.
+
+    _pollCalendars() {
+        return this._poll('calendar', async () => {
+            const links = (this._config.calendar.ics ?? []).filter(l => typeof l === 'string' && /^(https?|webcal):\/\//.test(l));
+            const now = Date.now();
+            const results = await Promise.all(links.map(async link => {
+                const text = await this._fetch(link.replace(/^webcal:/, 'https:'));
+                return [link, eventsBetween(text, now - 86400000, now + 2 * 86400000)];
+            }));
+            this._icsEvents = new Map(results);
+        });
+    }
+
+    _upcoming() {
+        const events = [...this._icsEvents.values()].flat();
+        const fresh = (GLib.get_monotonic_time() - (this._webMeetingsAt ?? 0)) / 1e6 < WEB_MEETINGS_STALE_SECONDS;
+        if (this._config.calendar.outlook !== false && fresh)
+            events.push(...this._webMeetings);
+        return upcomingMeetings(events, Date.now(), this._endOfToday());
+    }
+
+    // The next meeting, with a countdown, highlighted when it is close.
+    _meetingRow() {
+        const [next] = this._upcoming();
+        if (!next)
+            return {available: false, count: 0, kind: 'idle'};
+        const now = Date.now();
+        const minutes = (next.start - now) / 60000;
+        const key = `${next.title}|${next.start}`;
+        if (minutes > 0 && minutes <= MEETING_REMIND_MINUTES && !this._reminded.has(key)) {
+            this._reminded.add(key);
+            this._notify(`${next.title} in ${Math.ceil(minutes)} min`, next.location,
+                next.join ? ['Join', () => this._joinMeeting(next)] : null);
+            this._pulse('meeting');
+        }
+        return {
+            available: true, count: 0, name: next.title,
+            badge: meetingWhen(next, now, t => this._clock(t)),
+            kind: minutes <= MEETING_SOON_MINUTES ? 'active' : 'idle',
+        };
+    }
+
+    _joinMeeting(meeting) {
+        this._openUri(meeting.join || 'https://outlook.office.com/calendar');
+    }
+
+    // Badges other apps publish for their dock icons, such as Slack or
+    // Signal, over the Unity launcher API that docks use.
+    _watchBadges() {
+        this._badgeSubscription = Gio.DBus.session.signal_subscribe(null, 'com.canonical.Unity.LauncherEntry', 'Update',
+            null, null, Gio.DBusSignalFlags.NONE, (_c, _sender, _path, _iface, _signal, params) => {
+                const [uri, props] = params.deepUnpack();
+                const id = String(uri).replace(/^application:\/\//, '');
+                const entry = this._badges.get(id) ?? {count: 0, visible: false};
+                if (props.count)
+                    entry.count = Number(props.count.deepUnpack());
+                if (props['count-visible'])
+                    entry.visible = props['count-visible'].deepUnpack();
+                this._badges.set(id, entry);
+                this._later('badges', 200, () => this._refresh());
+            });
+    }
+
+    _badgeApps() {
+        const config = this._config.appBadges;
+        if (config.enabled === false)
+            return [];
+        const ignore = new Set(config.ignore ?? []);
+        const apps = [];
+        for (const [id, entry] of this._badges) {
+            if (!entry.visible || entry.count <= 0 || ignore.has(id) || ignore.has(id.replace(/\.desktop$/, '')))
+                continue;
+            const info = Shell.AppSystem.get_default().lookup_app(id);
+            apps.push({id, count: entry.count, name: info?.get_name() ?? id.replace(/\.desktop$/, ''), gicon: info?.get_icon() ?? null});
+        }
+        return apps.sort((a, b) => b.count - a.count);
+    }
+
+    _activateApp(id) {
+        Shell.AppSystem.get_default().lookup_app(id)?.activate();
+    }
+
+    // A desktop notification from Noti, optionally with one button.
+    _notify(title, body, action = null) {
+        const source = MessageTray.getSystemSource();
+        const notification = new MessageTray.Notification({source, title, body: body ?? '', isTransient: false});
+        if (action)
+            notification.addAction(action[0], action[1]);
+        this._ownNotifications.add(notification);
+        notification.connect('destroy', () => this._ownNotifications.delete(notification));
+        source.addNotification(notification);
+    }
+
+    // One line per integration for the tray menu: [status, action or null].
+    _integrationStatus(key) {
+        const error = this._integrationErrors;
+        switch (key) {
+        case 'claude':
+        case 'codex':
+            if (this._hooks[key])
+                return ['connected', null];
+            if (!this._hookApps?.[key])
+                return ['not installed', null];
+            return ['connect', () => this._connectHooks(key)];
+        case 'github':
+            if (!GLib.find_program_in_path('gh'))
+                return ['needs the GitHub CLI', null];
+            if (this._config.github.enabled === false)
+                return ['off', () => this._editConfig()];
+            if (error.github)
+                return ['check gh auth status', () => this._editConfig()];
+            return [this._prs ? `${this._prs.items.length} pull requests` : 'checking…', null];
+        case 'jenkins':
+            if (!jenkinsUrls(this._config.jenkins).length)
+                return ['set up', () => this._editConfig()];
+            if (error.jenkins)
+                return ['cannot connect', () => this._editConfig()];
+            return [this._jenkins ? `${this._jenkins.items.length} jobs` : 'checking…', null];
+        case 'calendar': {
+            const links = (this._config.calendar.ics ?? []).length;
+            const parts = [];
+            if (this._config.calendar.outlook !== false)
+                parts.push('Outlook');
+            if (links)
+                parts.push(`${links} link${links > 1 ? 's' : ''}`);
+            if (error.calendar)
+                return ['link failed', () => this._editConfig()];
+            return [parts.join(' + ') || 'off', () => this._editConfig()];
+        }
+        case 'ticktick':
+            if (!this._config.ticktick.clientId || !this._config.ticktick.clientSecret)
+                return ['set up', () => this._editConfig()];
+            if (!this._readData('ticktick.json')?.access_token)
+                return ['sign in', () => this._ticktickSignIn()];
+            if (error.ticktick)
+                return ['sign in again', () => this._ticktickSignIn()];
+            return [this._tasks ? `${this._tasks.items.length} due` : 'checking…', null];
+        case 'apps': {
+            if (this._config.appBadges.enabled === false)
+                return ['off', () => this._editConfig()];
+            const n = this._badgeApps().length;
+            return [n ? `${n} with badges` : 'none yet', null];
+        }
+        default:
+            return ['', null];
+        }
     }
 
     // Updates. The repository is private, so releases are read through the
@@ -1756,6 +2532,9 @@ export default class NotiWidget {
         this._server = new Soup.Server();
         this._server.add_handler('/state', (_server, msg) => this._onState(msg));
         this._server.add_handler('/chrome', (_server, msg, path) => this._serveChrome(msg, path));
+        this._server.add_handler('/hook', (_server, msg, path) => this._onHook(msg, path));
+        this._server.add_handler('/jobs', (_server, msg) => this._onJobs(msg));
+        this._server.add_handler('/ticktick', (_server, msg, path, query) => this._onTickTick(msg, path, query));
         this._server.add_websocket_handler('/events', null, null, (_server, msg, _path, connection) => this._onSocket(msg, connection));
         try {
             this._server.listen_local(WEB_PORT, Soup.ServerListenOptions.IPV4_ONLY);
@@ -1803,6 +2582,10 @@ export default class NotiWidget {
                     sections: parseSections(entry?.sections),
                 };
             }
+            if (Array.isArray(data.outlook?.meetings)) {
+                this._webMeetings = parseWebMeetings(data.outlook.meetings);
+                this._webMeetingsAt = GLib.get_monotonic_time();
+            }
             this._webSeen = GLib.get_monotonic_time();
             this._chromeVersion = typeof data.version === 'string' ? data.version : null;
             if (!this._settings.get_boolean('browser-ext-seen'))
@@ -1838,6 +2621,9 @@ export default class NotiWidget {
     }
 
     _onNotification(source, notification) {
+        // Noti's own reminders mention Teams meetings; they are not Teams activity.
+        if (this._ownNotifications.has(notification))
+            return;
         const text = [source.title, notification.title, notification.body].filter(Boolean).join(' ');
         if (SOURCES.teams.match.test(text) && CALL_TEXT.test(text)) {
             this._onCallNotification(notification);

@@ -15,6 +15,7 @@ mkdir -p "$dist"
 cp -r "$root/gnome-extension/." "$stage/"
 rm -f "$stage/schemas/gschemas.compiled"
 cp -r "$root/chrome-extension" "$stage/chrome-extension"
+python3 "$root/scripts/inline-core.py" "$root" "$stage/widget.js"
 glib-compile-schemas --strict "$stage/schemas"
 
 (cd "$stage" && zip -qr "$dist/$uuid.shell-extension.zip" .)

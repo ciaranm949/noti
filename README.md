@@ -6,12 +6,21 @@ Noti is a small floating widget for GNOME on Linux that keeps you up to date at 
 
 - **Teams**: activity, unread chats, missed calls and incoming calls
 - **Outlook**: unread mail in the inbox
-- **Agents**: [herdr](https://herdr.dev) coding agents that are running, waiting for input or done, on this computer and on your saved remote machines
+- **Meetings**: your next meeting with a countdown, a reminder and a join button
+- **Claude** and **Codex**: whether they are working, waiting for you or done
+- **Agents**: [herdr](https://herdr.dev) agents on this computer and your remote machines, if you use herdr
+- **Jobs**: anything a script reports with the `noti` command, such as a long build
+- **GitHub**: failing checks on your pull requests, and reviews asked of you
+- **Jenkins**: failed and running builds
+- **Tasks**: TickTick tasks due today or overdue
+- **Apps**: unread badges from other apps, such as Slack or Signal
+
+Rows only appear once they have something to show, and each can be turned off.
 
 It sits in a corner of the screen above your windows. Drag it anywhere, switch it to click through mode so it never gets in the way, or hide it. Everything else lives in a tray icon in the top bar.
 
 <p>
-  <img src="docs/screenshots/widget-big.png" alt="Noti showing Teams, Outlook and Agents rows with unread counts">
+  <img src="docs/screenshots/widget-big.png" alt="Noti showing Teams, Outlook, a meeting, Agents, Claude, Codex and GitHub rows">
   <img src="docs/screenshots/widget-call.png" alt="Noti showing an incoming Teams call from Jordan Lee">
 </p>
 
@@ -19,6 +28,10 @@ It sits in a corner of the screen above your windows. Drag it anywhere, switch i
 
 | | |
 |---|---|
+| **Every row.** With every integration set up. | <img src="docs/screenshots/widget-all.png" alt="Every row"> |
+| **Claude sessions.** Click the Claude or Codex row to see each session: waiting for permission, running, or done. Clicking a done session clears it. | <img src="docs/screenshots/widget-claude.png" alt="Claude sessions"> |
+| **GitHub.** Your open pull requests with their checks, and pull requests waiting for your review. Click one to open it. | <img src="docs/screenshots/widget-prs.png" alt="Pull requests"> |
+| **Meetings.** The next meeting counts down, turns orange ten minutes before, and you get a reminder with a Join button five minutes before. Click the row for the rest of today. | <img src="docs/screenshots/widget-meeting.png" alt="Meetings"> |
 | **Incoming call.** The Teams row shows the caller and the widget border pulses green while a call rings. Click the row to jump to the call. | <img src="docs/screenshots/widget-call.png" alt="Incoming call"> |
 | **Teams list.** Click the Teams row to see which Teams sections have something new, such as Activity, Chat, or Calls after a missed call. Click one to open it in Teams. | <img src="docs/screenshots/widget-teams.png" alt="Teams list"> |
 | **Agent list.** Click the Agents row to see each herdr workspace and its status, grouped by machine. The blue chip counts running agents, the red badge counts agents waiting for you or done. | <img src="docs/screenshots/widget-agents.png" alt="Agent list"> |
@@ -49,8 +62,8 @@ It sits in a corner of the screen above your windows. Drag it anywhere, switch i
 
 - GNOME Shell 46 (Ubuntu 24.04), Wayland or X11
 - Google Chrome or Chromium, for Teams and Outlook
-- [herdr](https://herdr.dev), for the Agents row (the installer offers to install it)
-- `python3` and `openssl`, which Ubuntu includes
+- `python3`, `openssl` and `curl`, which Ubuntu includes
+- Optional: [herdr](https://herdr.dev) for the Agents row, the GitHub CLI (`gh`) for the GitHub row
 
 ## Install
 
@@ -110,6 +123,63 @@ GNOME Shell on Wayland loads each extension's `extension.js` once per login and 
 
 In click through mode the widget ignores the mouse, so use the shortcut or the tray menu to leave it. The Teams and Agents shortcuts still open their lists in click through mode, and show the widget if it is hidden. Press the same shortcut again to close the list. **Show for incoming calls** in the tray menu controls whether a hidden widget appears while a call rings.
 
+## Integrations
+
+Open **Integrations** in the tray menu to see each one's state. Claude Code, Codex and TickTick connect from there; the rest are set in the settings file, which **Edit settings file…** opens: `~/.config/noti/config.json`.
+
+```json
+{
+  "github": {"enabled": true},
+  "jenkins": {"url": "http://jenkins.example:8080", "user": "me", "token": "API token", "jobs": ["team/app"]},
+  "calendar": {"outlook": true, "ics": ["https://outlook.office365.com/owa/calendar/.../calendar.ics"]},
+  "ticktick": {"clientId": "", "clientSecret": ""},
+  "appBadges": {"enabled": true, "ignore": ["org.example.App.desktop"]}
+}
+```
+
+Noti reloads the file when you save it. It is readable only by you, as it can hold tokens.
+
+### Claude Code and Codex
+
+Each gets one row: running while it works, waiting when it asks for permission, and done when it finishes, until you click the session in its list. Connecting adds hooks to `~/.claude/settings.json` or `~/.codex/hooks.json` that send each event to Noti with `curl`. Your other hooks are kept, the first change keeps a `.noti-backup` copy, and `noti disconnect claude` takes them out again. Codex asks you to approve new hooks the next time it starts. herdr is not needed for these rows.
+
+### The noti command
+
+The installer adds `noti` to `~/.local/bin`. Any script can add a row to the Jobs list:
+
+```sh
+noti run build -- make release            # running while make runs, then done or failed
+noti set deploy --title "Deploy staging" --status working
+noti set deploy --status done --url https://ci.example/deploy/42
+noti list
+noti clear deploy
+```
+
+A finished job notifies you and stays in the list until you click it, or for a day. Statuses are `working`, `waiting`, `done`, `failed` and `idle`. Scripts can also post the same JSON to `http://127.0.0.1:47821/jobs` with the header `X-Noti: 1`.
+
+### Meetings
+
+Noti for Chrome reads today's meetings from Outlook on the web while an Outlook tab is open, with nothing to set up. You can also add calendar links (ICS), for example from Outlook (Settings, Calendar, Shared calendars, Publish a calendar) or Google Calendar (Settings, Integrate calendar, Secret address in iCal format). Repeating meetings, time zones and cancellations are handled. Teams, Zoom, Google Meet and Webex links become the Join button.
+
+### GitHub and Jenkins
+
+The GitHub row uses the GitHub CLI and its login (`gh auth login`), every 2 minutes. For Jenkins, set the server URL, your user name and an API token (your Jenkins user page, Configure, API Token), and optionally the jobs to watch as `folder/job` paths. Without jobs, every top level job is watched. Jenkins is checked every minute.
+
+### TickTick
+
+TickTick needs an app registration, once:
+
+1. Go to [developer.ticktick.com](https://developer.ticktick.com), sign in and create an app.
+2. Set its redirect URL to `http://127.0.0.1:47821/ticktick/callback`.
+3. Put its client ID and secret in the settings file under `ticktick`.
+4. Choose **Integrations**, **TickTick** in the tray menu and approve access in the browser.
+
+Noti only asks to read tasks, and checks every 5 minutes.
+
+### App badges
+
+Apps that show a count on their dock icon, such as Slack, Discord, Signal or Telegram, publish it over the same system interface docks use. Noti lists every app with a count above zero. Add an app's `.desktop` name to `ignore` to leave it out.
+
 ## How it works
 
 | Row | Source |
@@ -135,7 +205,11 @@ Everything is in the tray menu. To change a shortcut, open **Keyboard shortcuts*
 
 ```
 gnome-extension/    GNOME Shell extension: extension.js (stable loader), widget.js (Noti itself),
-                    styles, icons, settings schema, Chrome packer and policy helper
+                    styles, icons, settings schema, Chrome packer and policy helper,
+                    noti-cli.py (the noti command)
+core/               logic shared with the Windows and Mac app: sessions, jobs, GitHub, Jenkins,
+                    TickTick and calendars, with unit tests (node --test core/test/*.test.js).
+                    The GNOME build inlines it into widget.js.
 chrome-extension/   Noti for Chrome
 docs/logo/          the logo; scripts/render-icons.py renders the Chrome extension icons from it
 scripts/build.sh    builds dist/*.zip

@@ -1,0 +1,50 @@
+// Picks the meetings to show from calendar events, and finds join links.
+
+const JOIN_PATTERNS = [
+    /https:\/\/teams\.microsoft\.com\/l\/meetup-join\/[^\s"'<>]+/i,
+    /https:\/\/teams\.live\.com\/meet\/[^\s"'<>]+/i,
+    /https:\/\/[\w.-]*zoom\.us\/[jw]\/[^\s"'<>]+/i,
+    /https:\/\/meet\.google\.com\/[a-z-]+/i,
+    /https:\/\/[\w.-]*webex\.com\/[^\s"'<>]+/i,
+];
+
+export function joinLink(event) {
+    if (event.joinUrl)
+        return event.joinUrl;
+    const text = `${event.url ?? ''} ${event.location ?? ''} ${event.description ?? ''}`;
+    for (const pattern of JOIN_PATTERNS) {
+        const m = text.match(pattern);
+        if (m)
+            return m[0].replace(/[).,>]+$/, '');
+    }
+    return '';
+}
+
+// Meetings still to come or in progress before `until`, without all day
+// events, cancelled ones and duplicates from several sources.
+export function upcomingMeetings(events, now, until) {
+    const seen = new Set();
+    const list = [];
+    for (const e of [...events].sort((a, b) => a.start - b.start)) {
+        if (e.allDay || e.cancelled || e.end <= now || e.start >= until)
+            continue;
+        const key = `${e.title.toLowerCase()}|${e.start}`;
+        if (seen.has(key))
+            continue;
+        seen.add(key);
+        list.push({...e, join: joinLink(e)});
+    }
+    return list;
+}
+
+// What the row badge says: "now", "in 5m", or a clock time for later.
+export function meetingWhen(meeting, now, formatTime) {
+    if (meeting.start <= now)
+        return 'now';
+    const minutes = Math.ceil((meeting.start - now) / 60000);
+    return minutes < 60 ? `${minutes}m` : formatTime(meeting.start);
+}
+
+// A meeting this close is highlighted, and gets one reminder.
+export const MEETING_SOON_MINUTES = 10;
+export const MEETING_REMIND_MINUTES = 5;

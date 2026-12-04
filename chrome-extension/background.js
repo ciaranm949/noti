@@ -31,6 +31,7 @@ async function report() {
         let count = 0;
         let call = null;
         let sections = [];
+        let meetings = null;
         for (const tab of tabs) {
             const reading = readings[tab.id];
             if (!reading || reading.app !== app)
@@ -38,10 +39,14 @@ async function report() {
             if (app === 'teams' && (sections.length === 0 || reading.count > count))
                 sections = reading.sections ?? [];
             count = Math.max(count, reading.count);
+            if (Array.isArray(reading.meetings))
+                meetings = reading.meetings;
             if (typeof reading.call === 'string' && Date.now() - reading.callAt < CALL_STALE_MS && !call)
                 call = {caller: reading.call};
         }
         state[app] = {open: tabs.length > 0, count, call, sections};
+        if (meetings)
+            state[app].meetings = meetings;
     }
     state.version = chrome.runtime.getManifest().version;
     let reply;
@@ -155,7 +160,8 @@ chrome.runtime.onMessage.addListener((message, sender) => {
         return;
     loadReadings().then(readings => {
         readings[sender.tab.id] = {app: message.app, count: message.count, call: message.call ?? null, callAt: Date.now(),
-            sections: Array.isArray(message.sections) ? message.sections : []};
+            sections: Array.isArray(message.sections) ? message.sections : [],
+            meetings: Array.isArray(message.meetings) ? message.meetings.slice(0, 50) : null};
         return chrome.storage.session.set({readings});
     }).then(report);
 });

@@ -123,8 +123,80 @@ chrome.runtime.onMessage.addListener(message => {
         openSection(message.open);
 });
 
+// Upcoming meetings from Outlook on the web, for Noti's meeting row. This
+// asks Outlook's own service for today's and tomorrow's calendar, the way
+// the Outlook calendar page does, using the signed in session.
+const CALENDAR_EVERY_MS = 10 * 60 * 1000;
+let meetings = null;
+let meetingsText = 'null';
+
+async function outlookMeetings() {
+    const canary = document.cookie.match(/(?:^|;\s*)X-OWA-CANARY=([^;]+)/i)?.[1];
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start.getTime() + 2 * 24 * 3600 * 1000);
+    const iso = d => d.toISOString().replace('Z', '');
+    const body = {
+        __type: 'GetCalendarViewJsonRequest:#Exchange',
+        Header: {
+            __type: 'JsonRequestHeaders:#Exchange',
+            RequestServerVersion: 'V2018_01_08',
+            TimeZoneContext: {__type: 'TimeZoneContext:#Exchange', TimeZoneDefinition: {__type: 'TimeZoneDefinitionType:#Exchange', Id: 'UTC'}},
+        },
+        Body: {
+            __type: 'GetCalendarViewRequest:#Exchange',
+            CalendarId: {__type: 'TargetFolderId:#Exchange', BaseFolderId: {__type: 'DistinguishedFolderId:#Exchange', Id: 'calendar'}},
+            RangeStart: iso(start),
+            RangeEnd: iso(end),
+        },
+    };
+    const response = await fetch(`${location.origin}/owa/service.svc?action=GetCalendarView&app=Calendar`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+            'action': 'GetCalendarView',
+            'content-type': 'application/json; charset=utf-8',
+            'x-req-source': 'Calendar',
+            ...(canary ? {'x-owa-canary': canary} : {}),
+        },
+        body: JSON.stringify(body),
+    });
+    if (!response.ok)
+        throw new Error(`Outlook answered ${response.status}`);
+    const data = await response.json();
+    const items = data?.Body?.Items ?? data?.Body?.ResponseMessages?.Items?.[0]?.Items ?? [];
+    const utc = text => (typeof text === 'string' && !/[zZ]|[+-]\d\d:\d\d$/.test(text) ? `${text}Z` : text);
+    return items.map(item => ({
+        title: item.Subject ?? '',
+        start: utc(item.Start),
+        end: utc(item.End),
+        location: item.Location?.DisplayName ?? '',
+        joinUrl: item.OnlineMeetingJoinUrl || item.SkypeTeamsMeetingUrl || '',
+        allDay: item.IsAllDayEvent === true,
+        cancelled: item.IsCancelled === true,
+        declined: item.ResponseType === 'Decline',
+    }));
+}
+
+async function refreshMeetings() {
+    try {
+        meetings = await outlookMeetings();
+        console.debug(`[noti] calendar: ${meetings.length} events today and tomorrow`);
+    } catch (e) {
+        console.debug(`[noti] calendar: ${e.message}`);
+    }
+    meetingsText = JSON.stringify(meetings);
+    tick();
+}
+
+if (app === 'outlook') {
+    setTimeout(refreshMeetings, 5000);
+    setInterval(refreshMeetings, CALENDAR_EVERY_MS);
+}
+
 let lastSent = null;
 let lastSections = '[]';
+let lastMeetings = 'null';
 let lastSentAt = 0;
 
 // Incoming Teams calls. Teams shows a popup with Accept and Decline buttons
@@ -236,10 +308,12 @@ function tick() {
     // Resend unchanged values now and then so the worker keeps a fresh
     // reading, every second while a call rings.
     const resendAfter = call === null ? 20000 : 1000;
-    if (count !== lastSent || sectionText !== lastSections || call !== lastCall || now - lastSentAt > resendAfter) {
-        chrome.runtime.sendMessage({app, count, call, sections}).catch(() => {});
+    if (count !== lastSent || sectionText !== lastSections || meetingsText !== lastMeetings || call !== lastCall ||
+        now - lastSentAt > resendAfter) {
+        chrome.runtime.sendMessage({app, count, call, sections, meetings}).catch(() => {});
         lastSent = count;
         lastSections = sectionText;
+        lastMeetings = meetingsText;
         lastCall = call;
         lastSentAt = now;
     }

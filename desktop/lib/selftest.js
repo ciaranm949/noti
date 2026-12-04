@@ -298,6 +298,18 @@ export async function selfTest(noti, dir) {
 
     fs.writeFileSync(path.join(dir, 'results.txt'), `${lines.join('\n')}\n`);
     noti.stop();
-    fs.rmSync(app.getPath('userData'), {recursive: true, force: true, maxRetries: 3});
+    removeWhenGone(app.getPath('userData'));
     return failed;
+}
+
+// Removes the throwaway data folder. Windows keeps files open by this
+// process locked, so there it is removed by a helper once Noti has exited.
+function removeWhenGone(folder) {
+    if (process.platform !== 'win32') {
+        fs.rmSync(folder, {recursive: true, force: true});
+        return;
+    }
+    const script = `$p = ${process.pid}; while (Get-Process -Id $p -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 200 }; ` +
+        `Remove-Item -LiteralPath '${folder.replace(/'/g, "''")}' -Recurse -Force -ErrorAction SilentlyContinue`;
+    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {detached: true, stdio: 'ignore', windowsHide: true}).unref();
 }

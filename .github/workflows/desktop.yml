@@ -43,8 +43,5 @@ jobs:
         if: always()
         with:
           name: noti-${{ matrix.os }}
-          path: |
-            desktop/self-test/
-            desktop/dist/*.exe
-            desktop/dist/*.dmg
-            desktop/dist/*.zip
+          retention-days: 7
+          path: desktop/self-test/

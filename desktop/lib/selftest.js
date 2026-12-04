@@ -376,6 +376,8 @@ export async function selfTest(noti, dir) {
 
     // The noti command, run the way its launcher runs it.
     await attempt('cli', async () => {
+        if (process.env.APPIMAGE)
+            noti.writeCliLauncher();
         const script = noti.cliScript();
         const runCli = args => new Promise(resolve => {
             const child = spawn(process.execPath, [script, ...args], {env: {...process.env, ELECTRON_RUN_AS_NODE: '1', NOTI_PORT: String(port)}});
@@ -394,6 +396,40 @@ export async function selfTest(noti, dir) {
         const ok = set.code === 0 && list.code === 0 && /cli-job/.test(list.out) && bad.code === 2;
         report('cli', ok, `set=${set.code} list=${list.code} listed=${/cli-job/.test(list.out)} bad status=${bad.code} ${set.out.trim()}`);
     });
+
+    // Linux: the autostart entry and the noti command link, in a throwaway home.
+    if (process.platform === 'linux') {
+        await attempt('linux', async () => {
+            const home = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-linux-'));
+            const saved = {HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME};
+            process.env.HOME = home;
+            process.env.XDG_CONFIG_HOME = path.join(home, '.config');
+            try {
+                noti.setOpenAtLogin(true);
+                const entry = path.join(home, '.config', 'autostart', 'noti.desktop');
+                const on = fs.existsSync(entry) && /^Exec=".+"/m.test(fs.readFileSync(entry, 'utf8'));
+                noti.setOpenAtLogin(false);
+                const off = !fs.existsSync(entry);
+                await noti.installCli();
+                const linked = noti.cliInstalled();
+                const launcher = fs.readFileSync(noti.cliLauncher(), 'utf8');
+                // The launcher itself, which an AppImage runs through its own file.
+                const viaLauncher = await new Promise(resolve => {
+                    const child = spawn('/bin/sh', [noti.cliLauncher(), 'list'], {env: {...process.env, NOTI_PORT: String(port)}});
+                    child.on('exit', code => resolve(code));
+                });
+                report('linux', on && off && linked && viaLauncher === 0, `autostart on=${on} off=${off} command linked=${linked} launcher exit=${viaLauncher} launcher=${launcher.split('\n')[1]}`);
+            } finally {
+                for (const [key, value] of Object.entries(saved)) {
+                    if (value === undefined)
+                        delete process.env[key];
+                    else
+                        process.env[key] = value;
+                }
+                fs.rmSync(home, {recursive: true, force: true});
+            }
+        });
+    }
 
     await attempt('reader', async () => {
         const {desktopReader} = await import('./desktop/index.js');

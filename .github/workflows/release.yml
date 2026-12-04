@@ -44,6 +44,8 @@ jobs:
             target: --win nsis --x64
           - os: macos-latest
             target: --mac dmg zip --arm64 --x64
+          - os: ubuntu-24.04
+            target: --linux AppImage deb --x64 --arm64
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -65,5 +67,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          files=(dist/*.exe dist/*.dmg dist/*.zip)
+          files=(dist/*.exe dist/*.dmg dist/*.zip dist/*.AppImage dist/*.deb)
           gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber

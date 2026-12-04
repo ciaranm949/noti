@@ -1,10 +1,10 @@
 {
   "name": "noti",
   "productName": "Noti",
-  "version": "2.10.1",
+  "version": "0.5.0",
   "description": "A floating widget for Teams, Outlook, meetings, Claude, Codex, builds and tasks.",
   "homepage": "https://github.com/ciaranm949/noti",
-  "author": "Ciaran Maye",
+  "author": "Ciaran Maye <ciaranm949@users.noreply.github.com>",
   "license": "UNLICENSED",
   "private": true,
   "type": "module",
@@ -95,6 +95,28 @@
         "from": "shared/chrome-extension",
         "to": "chrome-extension"
       }
-    ]
+    ],
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "Utility",
+      "icon": "build/icon.png",
+      "synopsis": "A floating widget for what needs you",
+      "maintainer": "Ciaran Maye <ciaranm949@users.noreply.github.com>"
+    }
   }
 }

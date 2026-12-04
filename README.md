@@ -22,28 +22,45 @@ Noti sits above your windows in a corner of the screen. Rows appear when they ha
 - **Your own jobs:** the `noti` command reports any script or long running terminal command.
 - **Calm by design:** four layouts, 16 themes, auto hide with an edge glow, click through mode, do not disturb, quiet hours and snooze.
 - **Sets itself up:** Noti connects Claude Code and Codex, the terminal hook and GitHub sign in for you on first run.
+- **One widget everywhere:** the same rows, lists and settings on Windows, macOS and Linux.
 
 ## Install
 
+Choose the build for your system. On Linux the choice depends on your desktop, because GNOME does not let an ordinary app stay above other windows or hide at a screen edge.
+
+| System | Use | Download |
+|---|---|---|
+| Windows 10 or 11 | The Windows app | `Noti-VERSION-win-x64.exe` |
+| macOS 12 or later | The Mac app | `Noti-VERSION-mac-arm64.dmg` (Apple silicon) or `mac-x64.dmg` (Intel) |
+| Linux with **GNOME** (Ubuntu, Fedora Workstation, Debian, Arch with GNOME) | The **GNOME extension** | `noti@ciaranm949.github.io.shell-extension.zip` |
+| Linux with **KDE Plasma, XFCE, Cinnamon, MATE, LXQt, i3 or another desktop** | The **Linux app** | `Noti-VERSION-linux-x86_64.AppImage`, `Noti-VERSION-linux-amd64.deb`, or the `arm64` versions |
+
+All downloads are on the [releases page](https://github.com/ciaranm949/noti/releases). More detail for Linux is in [Linux](docs/linux.md).
+
 ### Windows
 
-Download `Noti-VERSION-win-x64.exe` from the [releases page](https://github.com/ciaranm949/noti/releases) and run it. It installs for your user, starts Noti and starts it at login. The app is not signed yet, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**.
+Run the installer. It installs for your user, starts Noti and starts it at login. The app is not signed yet, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**.
 
 ### macOS
 
-Download the `.dmg` for your Mac from the releases page (`arm64` for Apple silicon, `x64` for Intel), open it and drag **Noti** to Applications. The app is not notarised yet, so the first time, right click it and choose **Open**. macOS asks once to let Noti use Accessibility and System Events, which it needs to read Teams and Dock badges. Allow both under Privacy & Security.
+Open the `.dmg` and drag **Noti** to Applications. The app is not notarised yet, so the first time, right click it and choose **Open**. macOS asks once to let Noti use Accessibility and System Events, which it needs to read Teams and Dock badges. Allow both under Privacy & Security.
 
-### Linux (GNOME Shell 46, such as Ubuntu 24.04)
-
-Download `noti@ciaranm949.github.io.shell-extension.zip` from the releases page and install it:
+### Linux with GNOME: the extension
 
 ```sh
 gnome-extensions install --force noti@ciaranm949.github.io.shell-extension.zip
 ```
 
-Log out and back in once. Later updates install from the tray menu without a logout. To build from source instead, run `./install.sh` in a clone of this repository. It also offers to install herdr and Noti for Chrome, and `./install.sh --uninstall` removes everything.
+Log out and back in once. Later updates install from the tray menu without a logout. GNOME Shell 46 (Ubuntu 24.04) is tested. GNOME 47 and 48 are listed as supported but have not been tested yet. Needs `python3`, `openssl` and `curl`, which GNOME distributions include.
 
-Requirements: Wayland or X11, `python3`, `openssl` and `curl` (all included with Ubuntu).
+To build from source instead, run `./install.sh` in a clone of this repository. It also offers to install herdr and Noti for Chrome, and `./install.sh --uninstall` removes everything.
+
+### Linux with any other desktop: the app
+
+- **Debian, Ubuntu and derivatives:** `sudo apt install ./Noti-VERSION-linux-amd64.deb`
+- **Any other distribution:** make the AppImage executable and run it: `chmod +x Noti-*.AppImage && ./Noti-*.AppImage`. Fedora, openSUSE and Arch users can use this directly.
+
+The app needs a system tray (KDE, XFCE, Cinnamon, MATE and most others have one) and an X11 session or XWayland, which Wayland desktops provide. It shows the widget above your windows, starts at login if you choose, and updates itself when installed as an AppImage. If you run it on GNOME it tells you to use the extension instead. On Ubuntu 24.04 and later an AppImage needs `--no-sandbox` because of an AppArmor restriction; use the `.deb` there to avoid that.
 
 ## Getting started
 
@@ -74,6 +91,7 @@ Requirements: Wayland or X11, `python3`, `openssl` and `curl` (all included with
 
 ## Documentation
 
+- [Linux](docs/linux.md): which build to use, and what differs between them
 - [Using Noti](docs/usage.md): shortcuts, layouts, auto hide, alerts and updates
 - [Integrations](docs/integrations.md): every service, with setup steps
 - [How it works](docs/how-it-works.md): where each row gets its data

@@ -28,6 +28,7 @@ import {makeBundle, readBundle} from './shared/core/transfer.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const isMac = process.platform === 'darwin';
 const isWindows = process.platform === 'win32';
+const isLinux = process.platform === 'linux';
 const HOVER_POLL_MS = 80;
 const DRAG_THRESHOLD = 6;
 const SNAP_DISTANCE = 70;
@@ -60,6 +61,11 @@ if (selfTestDir) {
 const primary = Boolean(selfTestDir) || app.requestSingleInstanceLock();
 if (!primary)
     app.exit(0);
+
+// Positioning and staying on top only work for X11 windows, which XWayland
+// provides on a Wayland session. A test can still ask for native Wayland.
+if (isLinux && !app.commandLine.hasSwitch('ozone-platform'))
+    app.commandLine.appendSwitch('ozone-platform', 'x11');
 
 if (isWindows)
     app.setAppUserModelId('io.github.ciaranm949.noti');
@@ -142,6 +148,10 @@ class NotiApp {
             }
             this.syncChromeFolder();
             this.refreshCliLauncher();
+            if (isLinux && /gnome/i.test(process.env.XDG_CURRENT_DESKTOP ?? '') && !this.settings.get('gnomeNotice')) {
+                this.settings.set('gnomeNotice', true);
+                this.notify('Noti works best as a GNOME extension', 'On GNOME, this app cannot stay above other windows or hide at the edge. See the Noti page on GitHub for the GNOME Shell extension.');
+            }
             if (!this.settings.get('loginItemSet')) {
                 this.setOpenAtLogin(true);
                 this.settings.set('loginItemSet', true);
@@ -171,6 +181,8 @@ class NotiApp {
         this.win.setAlwaysOnTop(true, isMac ? 'floating' : 'screen-saver');
         if (isMac)
             this.win.setVisibleOnAllWorkspaces(true, {visibleOnFullScreen: true});
+        else if (isLinux)
+            this.win.setVisibleOnAllWorkspaces(true);
         this.win.loadFile(path.join(here, 'renderer', 'index.html'));
         this.win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
         this.win.webContents.on('will-navigate', event => event.preventDefault());
@@ -634,9 +646,9 @@ class NotiApp {
             {type: 'separator'},
             {label: chromeStatus, enabled: false},
             {label: 'Set up Chrome extension…', visible: !webLive, click: () => this.setUpChrome()},
-            {label: 'Install herdr…', visible: isMac && this.herdr.missing, click: () => shell.openExternal('https://herdr.dev')},
+            {label: 'Install herdr…', visible: !isWindows && this.herdr.missing, click: () => shell.openExternal('https://herdr.dev')},
             {label: 'Install noti command…', visible: !this.cliInstalled(), click: () => this.installCli()},
-            {label: 'Start at login', type: 'checkbox', checked: app.getLoginItemSettings(loginOptions()).openAtLogin, click: item => this.setOpenAtLogin(item.checked)},
+            {label: 'Start at login', type: 'checkbox', checked: openAtLogin(), click: item => this.setOpenAtLogin(item.checked)},
             {type: 'separator'},
             {label: `Version ${app.getVersion()}${notes[update.state] ?? ''}`, enabled: false},
             {
@@ -678,7 +690,7 @@ class NotiApp {
     }
 
     setOpenAtLogin(on) {
-        app.setLoginItemSettings({...loginOptions(), openAtLogin: on});
+        setOpenAtLogin(on);
         this.updateMenuSoon();
     }
 
@@ -782,7 +794,7 @@ class NotiApp {
             mstodoSignedIn: Boolean(this.model.readData('mstodo.json')?.refresh_token),
             ticktickSignedIn: Boolean(this.model.readData('ticktick.json')?.access_token),
             chromeConnected: this.model.webLive(),
-            openAtLogin: app.getLoginItemSettings(loginOptions()).openAtLogin,
+            openAtLogin: openAtLogin(),
             desktopSupported: this.desktop.supported,
         };
     }
@@ -942,7 +954,7 @@ class NotiApp {
                 this.model.config.github.token ? 'done' : (which('gh') ? 'todo' : 'unavailable'),
                 'Install the GitHub CLI and run gh auth login, or add a token on the GitHub page.'),
             item('chrome', 'Chrome extension', 'Teams, Outlook, mail and chat tabs.', this.model.webLive() ? 'done' : 'todo'),
-            item('login', 'Start at login', 'Noti starts with your computer.', app.getLoginItemSettings(loginOptions()).openAtLogin ? 'done' : 'todo'),
+            item('login', 'Start at login', 'Noti starts with your computer.', openAtLogin() ? 'done' : 'todo'),
         ];
     }
 
@@ -1069,6 +1081,9 @@ class NotiApp {
     // needs installing.
 
     cliScript() {
+        // An AppImage's files only exist while it runs, so a copy lives in the data folder.
+        if (process.env.APPIMAGE)
+            return path.join(this.dir, 'cli', 'cli.js');
         const unpacked = path.join(process.resourcesPath, 'app.asar.unpacked', 'cli.js');
         return app.isPackaged ? unpacked : path.join(here, 'cli.js');
     }
@@ -1080,7 +1095,15 @@ class NotiApp {
     writeCliLauncher() {
         const launcher = this.cliLauncher();
         fs.mkdirSync(path.dirname(launcher), {recursive: true});
-        if (isWindows) {
+        if (process.env.APPIMAGE) {
+            const source = app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked') : here;
+            fs.mkdirSync(path.join(this.dir, 'cli'), {recursive: true});
+            fs.copyFileSync(path.join(source, 'cli.js'), this.cliScript());
+            fs.rmSync(path.join(this.dir, 'cli', 'shared'), {recursive: true, force: true});
+            fs.cpSync(path.join(source, 'shared', 'core'), path.join(this.dir, 'cli', 'shared', 'core'), {recursive: true});
+            fs.writeFileSync(path.join(this.dir, 'cli', 'package.json'), '{"type": "module"}\n');
+            fs.writeFileSync(launcher, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${startCommand()} "${this.cliScript()}" "$@"\n`, {mode: 0o755});
+        } else if (isWindows) {
             fs.writeFileSync(launcher, `@echo off\r\nsetlocal\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" "${this.cliScript()}" %*\r\n`);
         } else {
             fs.writeFileSync(launcher, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "${this.cliScript()}" "$@"\n`, {mode: 0o755});
@@ -1093,13 +1116,19 @@ class NotiApp {
             this.writeCliLauncher();
     }
 
+    // Linux links the command into the user's own bin folder, which needs no
+    // password. macOS uses /usr/local/bin, which needs one.
+    cliLink() {
+        return isLinux ? path.join(os.homedir(), '.local', 'bin', 'noti') : '/usr/local/bin/noti';
+    }
+
     cliInstalled() {
         if (!fs.existsSync(this.cliLauncher()))
             return false;
         if (isWindows)
             return (this.userPath ?? '').toLowerCase().split(';').includes(path.dirname(this.cliLauncher()).toLowerCase());
         try {
-            return fs.realpathSync('/usr/local/bin/noti') === fs.realpathSync(this.cliLauncher());
+            return fs.realpathSync(this.cliLink()) === fs.realpathSync(this.cliLauncher());
         } catch (_e) {
             return false;
         }
@@ -1118,6 +1147,10 @@ class NotiApp {
                     "[Environment]::GetEnvironmentVariable('Path','User')"]).then(out => {
                     this.userPath = out.trim();
                 });
+            } else if (isLinux) {
+                fs.mkdirSync(path.dirname(this.cliLink()), {recursive: true});
+                fs.rmSync(this.cliLink(), {force: true});
+                fs.symlinkSync(this.cliLauncher(), this.cliLink());
             } else {
                 // /usr/local/bin is on every shell's PATH but belongs to root.
                 const script = `mkdir -p /usr/local/bin && ln -sf '${this.cliLauncher().replace(/'/g, "'\\''")}' /usr/local/bin/noti`;
@@ -1150,12 +1183,28 @@ class NotiApp {
         this.model.setUpdate('installing');
         const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-update-'));
         try {
-            const asset = isWindows ? `Noti-${latest}-win-x64.exe` : `Noti-${latest}-mac-${process.arch}.zip`;
+            if (isLinux && !process.env.APPIMAGE) {
+                // A package from the system's package manager is replaced by installing the new one.
+                fs.rmSync(folder, {recursive: true, force: true});
+                shell.openExternal('https://github.com/ciaranm949/noti/releases/latest');
+                this.model.setUpdate('available');
+                return;
+            }
+            const asset = isWindows ? `Noti-${latest}-win-x64.exe` : isLinux ? `Noti-${latest}-linux-${process.arch === 'x64' ? 'x86_64' : process.arch}.AppImage` : `Noti-${latest}-mac-${process.arch}.zip`;
             const file = await this.model.downloadAsset(release, asset, folder);
             if (isWindows) {
                 // The installer replaces this copy and starts the new one,
                 // then its folder is removed.
                 spawn('cmd.exe', ['/c', `"${file}" & rmdir /s /q "${folder}"`], {detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true}).unref();
+            } else if (isLinux) {
+                // Replace the AppImage in place, then start the new one.
+                const target = process.env.APPIMAGE;
+                const staged = `${target}.new`;
+                fs.copyFileSync(file, staged);
+                fs.chmodSync(staged, 0o755);
+                fs.renameSync(staged, target);
+                fs.rmSync(folder, {recursive: true, force: true});
+                app.once('quit', () => spawn(target, [], {detached: true, stdio: 'ignore'}).unref());
             } else {
                 const bundle = path.resolve(process.execPath, '..', '..', '..');
                 await run('/usr/bin/ditto', ['-x', '-k', file, folder], {timeout: 300});
@@ -1178,6 +1227,45 @@ function loginOptions() {
     return isWindows ? {name: 'Noti', path: process.execPath} : {};
 }
 
+// Linux has no login item API: an autostart entry does the same.
+function autostartFile() {
+    return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'autostart', 'noti.desktop');
+}
+
+// The command that starts this copy of Noti. An AppImage runs from a
+// temporary mount, so its own file is the one to start.
+function startCommand() {
+    if (!process.env.APPIMAGE)
+        return `"${process.execPath}"`;
+    // Ubuntu 24.04 and later stop an AppImage's sandbox from starting.
+    let restricted = false;
+    try {
+        restricted = fs.readFileSync('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').trim() === '1';
+    } catch (_e) {
+        // Not an AppArmor system.
+    }
+    return `"${process.env.APPIMAGE}"${restricted ? ' --no-sandbox' : ''}`;
+}
+
+function openAtLogin() {
+    if (isLinux)
+        return fs.existsSync(autostartFile());
+    return app.getLoginItemSettings(loginOptions()).openAtLogin;
+}
+
+function setOpenAtLogin(on) {
+    if (!isLinux) {
+        app.setLoginItemSettings({...loginOptions(), openAtLogin: on});
+        return;
+    }
+    if (!on) {
+        fs.rmSync(autostartFile(), {force: true});
+        return;
+    }
+    fs.mkdirSync(path.dirname(autostartFile()), {recursive: true});
+    fs.writeFileSync(autostartFile(), `[Desktop Entry]\nType=Application\nName=Noti\nComment=A floating widget for what needs you\nExec=${startCommand()}\nIcon=noti\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`);
+}
+
 // <Control>+Alt+H style accelerators, as the menu shows them.
 function shortcutLabel(accelerator) {
     if (!accelerator)
@@ -1192,6 +1280,16 @@ function openChromeExtensions() {
     const url = 'chrome://extensions/';
     if (isMac) {
         run('/usr/bin/open', ['-a', 'Google Chrome', url]).catch(() => shell.openExternal('https://support.google.com/chrome_webstore/answer/2664769'));
+        return;
+    }
+    if (isLinux) {
+        for (const name of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {
+            const found = which(name);
+            if (found) {
+                spawn(found, [url], {detached: true, stdio: 'ignore'}).unref();
+                return;
+            }
+        }
         return;
     }
     const candidates = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA]

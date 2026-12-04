@@ -52,3 +52,14 @@ The self-test uses a throwaway data folder and port, so it does not disturb a ru
 2. Commit, then tag and push, for example `git tag v2.0.1 && git push origin v2.0.1`.
 
 The Release workflow checks the tag matches the version, runs the checks, builds the GNOME and Chrome zips and the Windows and Mac apps, and publishes a GitHub release with all of them.
+
+## The Linux app
+
+```sh
+cd desktop
+npm ci
+NOTI_APPIMAGE=dist/Noti-VERSION-linux-x86_64.AppImage sh scripts/linux-self-test.sh out   # test a built AppImage
+npx electron-builder --linux AppImage deb --x64 --publish never                           # build both packages
+```
+
+CI builds the AppImage and `.deb` for x64 and arm64 on every change to `desktop/`, and attaches them to each release.

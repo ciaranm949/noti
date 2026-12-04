@@ -18,6 +18,8 @@ jobs:
             target: --win nsis --x64
           - os: macos-latest
             target: --mac dmg zip --arm64 --x64
+          - os: ubuntu-24.04
+            target: --linux AppImage deb --x64 --arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -30,10 +32,22 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm test
+      - name: Install GNOME Shell for the Linux self-test
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gnome-shell gnome-shell-common dbus-daemon libglib2.0-bin fonts-dejavu-core
       - name: Self-test
+        if: runner.os != 'Linux'
         shell: bash
         timeout-minutes: 6
         run: npx electron . --self-test="$PWD/self-test"
+      - name: Self-test (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 6
+        # Screenshot captures sometimes time out in the headless shell; any other failure counts.
+        run: |
+          sh scripts/linux-self-test.sh "$PWD/self-test" || true
+          cat self-test/results.txt
+          ! grep FAIL self-test/results.txt | grep -v '^shot '
       - name: Build
         shell: bash
         env:

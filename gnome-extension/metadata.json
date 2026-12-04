@@ -2,9 +2,9 @@
   "uuid": "noti@ciaranm949.github.io",
   "name": "Noti",
   "description": "Floating corner widget for unread Teams and Outlook counts, incoming Teams calls, and herdr agents that need attention.",
-  "shell-version": ["46"],
+  "shell-version": ["46", "47", "48"],
   "settings-schema": "org.gnome.shell.extensions.noti",
   "url": "https://github.com/ciaranm949/noti",
-  "version": 17,
-  "version-name": "2.10.1"
+  "version": 1,
+  "version-name": "0.5.0"
 }

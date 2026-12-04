@@ -199,6 +199,7 @@ export default class ShotsDriver extends Extension {
         ext._chromeVersion = ext._metadata['version-name'];
         ext._chromePolicyOk = true;
         ext._setUpdate('available', {latest: '9.9.9'});
+        await shot('tray-icon', ext._indicator, 4);
         ext._indicator.menu.open(false);
         await shot('tray-menu', ext._indicator.menu.actor, 12);
         ext._shortcutMenu.setSubmenuShown(true);

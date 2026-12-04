@@ -1,9 +1,19 @@
 {
   "manifest_version": 3,
   "name": "Noti for Chrome",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Sends Teams and Outlook unread counts, Teams activity, missed calls and incoming calls to the Noti desktop widget on this computer.",
-  "permissions": ["tabs", "alarms", "storage"],
+  "icons": {
+    "16": "icons/noti-16.png",
+    "32": "icons/noti-32.png",
+    "48": "icons/noti-48.png",
+    "128": "icons/noti-128.png"
+  },
+  "permissions": [
+    "tabs",
+    "alarms",
+    "storage"
+  ],
   "host_permissions": [
     "https://teams.microsoft.com/*",
     "https://teams.cloud.microsoft/*",
@@ -14,18 +24,24 @@
     "https://outlook.cloud.microsoft/*",
     "http://127.0.0.1:47821/*"
   ],
-  "background": {"service_worker": "background.js"},
-  "content_scripts": [{
-    "matches": [
-      "https://teams.microsoft.com/*",
-      "https://teams.cloud.microsoft/*",
-      "https://teams.live.com/*",
-      "https://outlook.office.com/*",
-      "https://outlook.office365.com/*",
-      "https://outlook.live.com/*",
-      "https://outlook.cloud.microsoft/*"
-    ],
-    "js": ["content.js"],
-    "run_at": "document_idle"
-  }]
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://teams.microsoft.com/*",
+        "https://teams.cloud.microsoft/*",
+        "https://teams.live.com/*",
+        "https://outlook.office.com/*",
+        "https://outlook.office365.com/*",
+        "https://outlook.live.com/*",
+        "https://outlook.cloud.microsoft/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
 }

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- Filled shapes only: GNOME recolours symbolic icons by fill, so strokes and masks do not survive. -->
+  <path d="M1.5 13.7 V9 A5 5 0 0 1 11.5 9 V13.7 A1.3 1.3 0 0 1 8.9 13.7 V9 A2.4 2.4 0 0 0 4.1 9 V13.7 A1.3 1.3 0 0 1 1.5 13.7 Z" fill="#bebebe"/>
+  <circle cx="13.1" cy="3.1" r="2.6" fill="#bebebe"/>
+</svg>

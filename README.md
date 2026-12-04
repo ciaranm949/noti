@@ -1,4 +1,6 @@
-# Noti
+<p align="center"><img src="docs/logo/noti.svg" width="96" alt="Noti logo"></p>
+
+<h1 align="center">Noti</h1>
 
 Noti is a small floating widget for GNOME on Linux that keeps you up to date at a glance:
 
@@ -23,7 +25,8 @@ It sits in a corner of the screen above your windows. Drag it anywhere, switch i
 | **Small mode.** A compact strip, with the same agent list and call alert. | <img src="docs/screenshots/widget-small-agents.png" alt="Small mode with agent list"> |
 | **No tab open.** Outlook is struck through because no Outlook tab is open in Chrome. | <img src="docs/screenshots/widget-tab-closed.png" alt="Outlook row struck through"> |
 | **Click through mode.** A blue border shows that clicks pass through to the window underneath. | <img src="docs/screenshots/widget-click-through.png" alt="Widget with blue click through border"> |
-| **Tray menu.** All options live here, so the widget stays uncluttered. | <img src="docs/screenshots/tray-menu.png" alt="Tray menu"> |
+| **Tray icon.** The Noti logo in the top bar, with the total unread count beside it. | <img src="docs/screenshots/tray-icon.png" alt="Tray icon"> |
+| **Tray menu.** All options live here, so the widget stays uncluttered. Open **Keyboard shortcuts** to see and change every shortcut. | <img src="docs/screenshots/tray-shortcuts.png" alt="Tray menu with keyboard shortcuts"> |
 
 ### Themes
 
@@ -134,6 +137,7 @@ Everything is in the tray menu. To change a shortcut, open **Keyboard shortcuts*
 gnome-extension/    GNOME Shell extension: extension.js (stable loader), widget.js (Noti itself),
                     styles, icons, settings schema, Chrome packer and policy helper
 chrome-extension/   Noti for Chrome
+docs/logo/          the logo; scripts/render-icons.py renders the Chrome extension icons from it
 scripts/build.sh    builds dist/*.zip
 scripts/lint.sh     syntax, JSON, schema and shell checks
 tools/shell-test/   headless GNOME Shell test that clicks the widget, rings a call, reloads it,

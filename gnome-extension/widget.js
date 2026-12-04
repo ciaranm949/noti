@@ -1120,7 +1120,7 @@ export default class NotiWidget {
     _buildIndicator() {
         this._indicator = new PanelMenu.Button(0.0, 'Noti', false);
         const box = new St.BoxLayout({style_class: 'panel-status-menu-box'});
-        box.add_child(new St.Icon({icon_name: 'preferences-system-notifications-symbolic', style_class: 'system-status-icon'}));
+        box.add_child(new St.Icon({gicon: this._iconFile('noti'), style_class: 'system-status-icon'}));
         this._indicatorLabel = new St.Label({text: '', y_align: Clutter.ActorAlign.CENTER});
         box.add_child(this._indicatorLabel);
         this._indicator.add_child(box);

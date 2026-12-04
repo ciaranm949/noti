@@ -79,11 +79,18 @@ export async function selfTest(noti, dir) {
         lines.push(line);
         console.log(line);
     };
+    // Each check gets 30 seconds, so one that hangs is reported and the rest still run.
     const attempt = async (name, fn) => {
+        console.log(`${name}: starting`);
+        let timer;
         try {
-            await fn();
+            await Promise.race([fn(), new Promise((_resolve, reject) => {
+                timer = setTimeout(() => reject(new Error('timed out after 30 s')), 30000);
+            })]);
         } catch (e) {
             report(name, false, e.stack?.split('\n').slice(0, 3).join(' | ') ?? e.message);
+        } finally {
+            clearTimeout(timer);
         }
     };
     const {model, settings, win, port} = noti;
@@ -91,7 +98,10 @@ export async function selfTest(noti, dir) {
     const shot = async name => {
         await sleep(500);
         try {
-            const image = await win.webContents.capturePage();
+            console.log(`shot ${name}`);
+            const image = await Promise.race([win.webContents.capturePage(), sleep(10000).then(() => {
+                throw new Error('capture timed out');
+            })]);
             fs.writeFileSync(path.join(dir, `${name}.png`), image.toPNG());
         } catch (e) {
             report(`shot ${name}`, false, e.message);

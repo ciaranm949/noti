@@ -19,6 +19,7 @@ jobs:
           - os: macos-latest
             target: --mac dmg zip --arm64 --x64
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: desktop
@@ -31,6 +32,7 @@ jobs:
       - run: npm test
       - name: Self-test
         shell: bash
+        timeout-minutes: 6
         run: npx electron . --self-test="$PWD/self-test"
       - name: Build
         shell: bash

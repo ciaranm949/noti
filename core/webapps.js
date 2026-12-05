@@ -25,10 +25,13 @@ export function titleCount(title) {
     return /^\s*[•*!]/.test(text) ? 1 : 0;
 }
 
-// One app's entry in a Chrome extension report.
+// One app's entry in a Chrome extension report. WhatsApp also reports an
+// incoming call.
 export function parseWebAppEntry(entry) {
+    const caller = entry?.call?.caller;
     return {
         open: entry?.open === true,
         count: Number.isInteger(entry?.count) && entry.count > 0 ? entry.count : 0,
+        call: typeof caller === 'string' ? {caller: caller.slice(0, 80)} : null,
     };
 }

@@ -140,7 +140,8 @@ function render(view) {
     }
 
     const box = widget.getBoundingClientRect();
-    window.noti.send('size', {width: Math.ceil(box.width), height: Math.ceil(box.height)});
+    // The body's pixel of padding on each side.
+    window.noti.send('size', {width: Math.ceil(box.width) + 2, height: Math.ceil(box.height) + 2});
 }
 
 window.noti.on('view', render);

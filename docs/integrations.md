@@ -137,3 +137,10 @@ Noti only asks to read tasks, and checks every 5 minutes.
 ## App badges
 
 Apps that show a count on their dock icon, such as Slack, Discord, Signal or Telegram, publish it over the same system interface docks use. Noti lists every app with a count above zero. Add an app's `.desktop` name to `ignore` to leave it out.
+
+## Messages, FaceTime and WhatsApp
+
+On a Mac, the **Messages** row shows unread iMessages and texts from the badge on the Messages Dock icon, and **FaceTime** shows missed calls. Incoming FaceTime and iPhone calls take over the FaceTime row with the caller's name, read from the call banner, so keep FaceTime's notifications on as banners or alerts. Both are on by default and need Accessibility, which Noti asks for once.
+
+**WhatsApp** is off until you switch it on in its Settings page. It reads the WhatsApp app (its Dock or taskbar badge, and its incoming call banners or notifications) or WhatsApp Web in Chrome, and an incoming call takes over its row as Teams calls do.
+

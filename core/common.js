@@ -19,6 +19,10 @@ export const MAX_LIST_ITEMS = 12;
 export const SOURCES = {
     teams: {name: 'Teams', icon: 'teams', uri: 'https://teams.microsoft.com', match: /teams/i},
     outlook: {name: 'Outlook', icon: 'outlook', uri: 'https://outlook.office.com/mail', match: /outlook/i},
+    // The Mac's own Messages and FaceTime, read from the Dock and incoming
+    // call banners. Other systems never fill them in.
+    imessage: {name: 'Messages', icon: 'chat', mac: true},
+    facetime: {name: 'FaceTime', icon: 'call', mac: true},
     meeting: {name: 'Meetings', icon: 'meeting'},
     agents: {name: 'Herdr', icon: 'agents'},
     claude: {name: 'Claude', icon: 'claude'},
@@ -66,7 +70,7 @@ export function mergeConfig(config) {
 }
 
 // An incoming Teams call, as a desktop notification words it.
-export const CALL_TEXT = /\b(incoming (video |audio )?call|is calling|calling you|call from)\b/i;
+export const CALL_TEXT = /\b(incoming (video |audio |voice )?call|is calling|calling you|call from)\b/i;
 
 // The caller in a call notification, for example "Jane Doe is calling".
 export function callerFrom(...texts) {

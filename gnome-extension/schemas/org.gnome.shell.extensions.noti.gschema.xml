@@ -8,7 +8,7 @@
       <description>The widget ignores clicks. Its border shows it is locked.</description>
     </key>
     <key name="fade-on-hover" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>Fade a click through widget while the pointer is over it</summary>
     </key>
     <key name="hide-empty-rows" type="as">
@@ -137,8 +137,8 @@
       <summary>Colour theme id</summary>
     </key>
     <key name="hidden-rows" type="as">
-      <default>[]</default>
-      <summary>Rows to hide: teams, outlook or agents</summary>
+      <default>['whatsapp']</default>
+      <summary>Rows to hide, such as teams or whatsapp. WhatsApp is off until switched on</summary>
     </key>
     <key name="browser-ext-seen" type="b">
       <default>false</default>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {badgeCount, rowFor} from '../lib/desktop/base.js';
-import {parseDock} from '../lib/desktop/mac.js';
+import {parseCallBanner, parseDock} from '../lib/desktop/mac.js';
 import {parseBadge, parseCallToast} from '../lib/desktop/windows.js';
 
 test('Windows badges count numbers and new activity, not presence', () => {
@@ -38,4 +38,30 @@ test('badge text and app names', () => {
     assert.equal(rowFor('MSTeams_8wekyb3d8bbwe!MSTeams'), 'teams');
     assert.equal(rowFor('Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows'), 'outlook');
     assert.equal(rowFor('Slack'), null);
+    assert.equal(rowFor('WhatsApp'), 'whatsapp');
+    assert.equal(rowFor('Messages'), 'imessage');
+    assert.equal(rowFor('FaceTime'), 'facetime');
+    assert.equal(rowFor('Messages for Web'), null);
+});
+
+test('Mac call banners: FaceTime, iPhone and WhatsApp, but not messages', () => {
+    assert.deepEqual(parseCallBanner({texts: ['Ann Smith', 'FaceTime Video'], buttons: ['Accept', 'Decline']}), {key: 'facetime', caller: 'Ann Smith'});
+    assert.deepEqual(parseCallBanner({texts: ['iPhone', 'Mum'], buttons: ['Accept', 'Decline']}), {key: 'facetime', caller: 'Mum'});
+    assert.deepEqual(parseCallBanner({texts: ['WhatsApp', 'Sam Lee', 'Incoming voice call'], buttons: ['Decline', 'Accept']}), {key: 'whatsapp', caller: 'Sam Lee'});
+    assert.equal(parseCallBanner({texts: ['WhatsApp', 'Sam Lee', 'Can you call me later?'], buttons: ['Reply']}), null);
+    assert.equal(parseCallBanner({texts: ['Messages', 'Jo', 'Running late'], buttons: ['Reply', 'Close']}), null);
+    assert.equal(parseCallBanner({texts: []}), null);
+});
+
+test('Mac Dock badges and banners fill Messages, FaceTime and WhatsApp', () => {
+    const state = parseDock(JSON.stringify({
+        running: ['Messages', 'WhatsApp'],
+        dock: [{name: 'Messages', label: '3'}, {name: 'FaceTime', label: '1'}, {name: 'WhatsApp', label: '2'}],
+        windows: [],
+        banners: [{texts: ['Ann Smith', 'FaceTime Audio'], buttons: ['Accept', 'Decline']}],
+    }));
+    assert.deepEqual(state.imessage, {running: true, count: 3, call: null});
+    assert.deepEqual(state.facetime, {running: false, count: 1, call: {caller: 'Ann Smith'}});
+    assert.deepEqual(state.whatsapp, {running: true, count: 2, call: null});
+    assert.deepEqual(state.apps, []);
 });

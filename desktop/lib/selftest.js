@@ -163,15 +163,19 @@ export async function selfTest(noti, dir) {
         settings.set('ghost', true);
         await sleep(300);
         const view = model.view();
-        // Locked mode keeps the widget solid and shows only the border.
-        const solid = view.fade === false && view.border === '#ff00ff';
+        // Click through fades by default, and hides under the pointer.
+        const fades = view.fade === true && view.border === '#ff00ff' && noti.hoverTimer !== null && noti.hoverTimer !== undefined;
+        model.hover = true;
+        const hides = model.view().hover === true;
+        model.hover = false;
+        // Off keeps the widget solid, with only the border showing.
+        settings.set('fadeOnHover', false);
+        const solid = model.view().fade === false;
         await shot('widget-locked');
         settings.set('fadeOnHover', true);
-        const fades = model.view().fade === true;
-        settings.set('fadeOnHover', false);
         settings.set('ghost', false);
         settings.set('lockedBorderColor', '');
-        report('ghost', view.ghost && solid && fades, `solid=${solid} border=${view.border} fade option=${fades}`);
+        report('ghost', view.ghost && solid && fades && hides, `fades=${fades} hides under the pointer=${hides} solid when off=${solid} border=${view.border}`);
     });
 
     await attempt('looks', async () => {
@@ -274,6 +278,28 @@ export async function selfTest(noti, dir) {
         } catch (e) {
             report('shot settings-integrations-developer', false, e.message);
         }
+        // Each chat app's card opens a page of its own, never a shared one.
+        const chatPages = {};
+        await run('[...document.querySelectorAll(".chip")].find(c => c.textContent.startsWith("All")).click()');
+        await sleep(150);
+        for (const name of ['Microsoft Teams', 'Outlook', 'Gmail', 'Slack', 'WhatsApp', 'Telegram', ...(process.platform === 'darwin' ? ['Messages', 'FaceTime'] : [])]) {
+            await run('document.querySelector("button.back")?.click()');
+            await sleep(150);
+            await run(`[...document.querySelectorAll(".integration")].find(c => c.querySelector(".title > span").textContent === ${JSON.stringify(name)}).click()`);
+            await sleep(250);
+            chatPages[name] = await run('document.querySelector("h1").textContent');
+            if (name === 'WhatsApp' || name === 'Messages') {
+                try {
+                    const image = await page.capturePage();
+                    fs.writeFileSync(path.join(dir, `settings-${name.toLowerCase()}.png`), image.toPNG());
+                } catch (e) {
+                    report(`shot settings-${name}`, false, e.message);
+                }
+            }
+        }
+        const ownPages = Object.entries(chatPages).every(([name, h1]) => name === h1);
+        await run('document.querySelector("button.back")?.click()');
+        await sleep(150);
         await run('[...document.querySelectorAll(".integration")].find(c => c.textContent.startsWith("Jenkins")).click()');
         await sleep(300);
         const opened = await run('document.querySelector("h1").textContent');
@@ -282,8 +308,8 @@ export async function selfTest(noti, dir) {
         const back = await run('document.querySelector("h1").textContent');
         noti.settingsWindow.close();
         const ok = all >= 25 && categories.startsWith('Chat and mail|Meetings|Developer tools') && slack === 'Slack' && email === 2 && empty &&
-            developer === 7 && opened === 'Jenkins' && back === 'Integrations';
-        report('integrations', ok, `cards=${all} categories=${categories} slack=${slack} email=${email} empty=${empty} developer=${developer} opened=${opened} back=${back}`);
+            developer === 7 && opened === 'Jenkins' && back === 'Integrations' && ownPages;
+        report('integrations', ok, `cards=${all} categories=${categories} slack=${slack} email=${email} empty=${empty} developer=${developer} opened=${opened} back=${back} chat pages=${JSON.stringify(chatPages)}`);
     });
 
     // The welcome window, then the tour with its sample rows in place of

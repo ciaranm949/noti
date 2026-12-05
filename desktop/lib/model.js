@@ -37,6 +37,8 @@ import {countsNew, newOnly, seenMarks} from '../shared/core/unseen.js';
 import {clock, endOfToday, fetchText, readJson, run, which, writePrivate} from './util.js';
 
 export const PORT = 47821;
+// Rows that can ring, in the order a call is looked for.
+const CALL_KEYS = ['teams', 'facetime', 'whatsapp'];
 const WEB_STALE_MS = 75 * 1000;
 const WEB_MEETINGS_STALE_MS = 3 * 3600 * 1000;
 const CALL_QUIET_MS = 5000;
@@ -263,13 +265,21 @@ export class Model extends EventEmitter {
         return {web, desktop, count, closed: known && !web && !desktop, source: desktop ? 'desktop' : (web ? 'web' : null)};
     }
 
-    // The ringing call: from the desktop app, or else from the Teams page.
+    // The ringing call: Teams first, then FaceTime and WhatsApp, each from
+    // the desktop app or else from its page in Chrome. A hidden row's calls
+    // are ignored, so WhatsApp calls show only once WhatsApp is switched on.
     currentCall() {
-        const call = this.desktop.state.teams?.call;
-        if (call && this.desktop.state.teams.running)
-            return {...call, from: 'desktop'};
-        if (this.webLive() && this.web.teams.open && this.web.teams.call && Date.now() - this.webSeen < CALL_QUIET_MS)
-            return {...this.web.teams.call, from: 'web'};
+        const hidden = this.settings.get('hiddenRows');
+        for (const key of CALL_KEYS) {
+            if (hidden.includes(key))
+                continue;
+            const app = this.desktop.state[key];
+            if (app?.call && (app.running || key === 'facetime'))
+                return {...app.call, key, from: 'desktop'};
+            const web = this.web[key];
+            if (web?.call && web.open && this.webLive() && Date.now() - this.webSeen < CALL_QUIET_MS)
+                return {...web.call, key, from: 'web'};
+        }
         return null;
     }
 
@@ -310,6 +320,21 @@ export class Model extends EventEmitter {
     // is already open. Only when neither is running does it start one, the
     // desktop app if it is installed, otherwise the web app.
     openApp(key) {
+        if (key === 'imessage' || key === 'facetime') {
+            this.desktop.open(key);
+            return;
+        }
+        if (key === 'whatsapp' && this.desktop.state.whatsapp?.running) {
+            this.desktop.open(key);
+            return;
+        }
+        if (!WEB_KEYS.includes(key)) {
+            if (this.webLive() && this.web[key]?.open)
+                this.tellChrome({focusApp: key});
+            else
+                this.host.openUri(SOURCES[key].uri);
+            return;
+        }
         const state = this.appState(key);
         if (state.desktop) {
             this.desktop.open(key);
@@ -330,7 +355,7 @@ export class Model extends EventEmitter {
         if (this.ringing?.from === 'web')
             this.tellChrome({focusCall: true});
         else
-            this.desktop.open('teams');
+            this.desktop.open(this.ringing?.key ?? 'teams');
     }
 
     // Teams sections come from the Chrome extension only.
@@ -812,11 +837,25 @@ export class Model extends EventEmitter {
     }
 
     rowState(key, call) {
+        // A ringing call takes over its row, with the caller's name.
+        if (call?.key === key)
+            return {available: true, count: 0, kind: 'ringing', badge: 'CALL', name: call.caller || 'Incoming call', icon: 'call'};
         if (key === 'teams' || key === 'outlook') {
             const {count, closed} = this.appState(key);
-            if (key === 'teams' && call)
-                return {available: true, count, kind: 'ringing', badge: 'CALL', name: call.caller || 'Incoming call', icon: 'call'};
             return {available: true, closed, count: closed ? 0 : count, kind: closed ? 'closed' : (count > 0 ? 'active' : 'idle')};
+        }
+        // Messages shows while the app runs or has unread messages; FaceTime
+        // only for missed calls. Both are Mac only.
+        if (key === 'imessage' || key === 'facetime') {
+            const app = this.desktop.state[key];
+            const count = app?.count ?? 0;
+            const available = key === 'imessage' ? Boolean(app && (app.running || count > 0)) : count > 0;
+            return {available, count, kind: count > 0 ? 'active' : 'idle'};
+        }
+        // WhatsApp's desktop app wins over its tab, as with Teams.
+        if (key === 'whatsapp' && this.desktop.state.whatsapp?.running) {
+            const count = this.desktop.state.whatsapp.count;
+            return {available: true, count, kind: count > 0 ? 'active' : 'idle'};
         }
         if (WEB_APPS[key]) {
             const web = this.web[key];
@@ -1036,7 +1075,7 @@ export class Model extends EventEmitter {
             this.ringPhase = false;
         }
         if (this.openList && this.openList !== 'quick' && (!this.visibleRows.has(this.openList) || !this.listFor(this.openList) ||
-            (this.openList === 'teams' && call)))
+            (call && this.openList === call.key)))
             this.openList = null;
         this.emit('view');
         this.emit('menu');
@@ -1189,7 +1228,7 @@ export class Model extends EventEmitter {
             this.refresh();
             return;
         }
-        if (key === 'teams' && this.ringing) {
+        if (this.ringing && this.ringing.key === key) {
             this.showCall();
             return;
         }
@@ -1198,7 +1237,7 @@ export class Model extends EventEmitter {
             this.refresh();
             return;
         }
-        if (key === 'teams' || key === 'outlook' || WEB_APPS[key])
+        if (key === 'teams' || key === 'outlook' || key === 'imessage' || key === 'facetime' || WEB_APPS[key])
             this.openApp(key);
     }
 

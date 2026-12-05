@@ -1,5 +1,13 @@
 // Reads Teams, Outlook and other apps' badges from the desktop apps. Each
-// platform fills in state: {teams, outlook: {running, count, call}, apps}.
+// platform fills in state: {teams, outlook, whatsapp, imessage, facetime:
+// {running, count, call}, apps}. Messages and FaceTime are Mac only.
+
+// The desktop apps with a row of their own.
+export const DESKTOP_KEYS = ['teams', 'outlook', 'whatsapp', 'imessage', 'facetime'];
+
+export function emptyState() {
+    return {...Object.fromEntries(DESKTOP_KEYS.map(k => [k, null])), apps: []};
+}
 import {EventEmitter} from 'node:events';
 
 export class DesktopReader extends EventEmitter {
@@ -7,7 +15,7 @@ export class DesktopReader extends EventEmitter {
         super();
         this.supported = false;
         this.installed = {teams: false, outlook: false};
-        this.state = {teams: null, outlook: null, apps: []};
+        this.state = emptyState();
         this.error = null;
     }
 
@@ -46,9 +54,17 @@ export function badgeCount(label) {
 
 // Which row an app belongs to, from its name or id.
 export function rowFor(name) {
-    if (/teams/i.test(name))
+    const text = String(name ?? '');
+    if (/teams/i.test(text))
         return 'teams';
-    if (/outlook/i.test(name))
+    if (/outlook/i.test(text))
         return 'outlook';
+    if (/whatsapp/i.test(text))
+        return 'whatsapp';
+    // The Mac's own apps, by their exact names.
+    if (text === 'Messages')
+        return 'imessage';
+    if (text === 'FaceTime')
+        return 'facetime';
     return null;
 }

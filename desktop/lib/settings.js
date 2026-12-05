@@ -36,7 +36,8 @@ export const DEFAULT_SETTINGS = {
     autoHide: false,
     digest: {on: false, hour: 17, last: ''},
     theme: 'dark',
-    hiddenRows: [],
+    // WhatsApp is off until switched on in its settings page.
+    hiddenRows: ['whatsapp'],
     // Rows that disappear while they have nothing to show.
     hideEmpty: [],
     // The display the widget is on: its id, or null for the primary display.
@@ -46,7 +47,7 @@ export const DEFAULT_SETTINGS = {
     borderColor: '',
     lockedBorderColor: '',
     // Click through mode fades the widget while the pointer is over it.
-    fadeOnHover: false,
+    fadeOnHover: true,
     // The version that did the one time automatic setup.
     autoSetup: '',
     browserExtSeen: false,
@@ -77,6 +78,12 @@ export class Settings extends EventEmitter {
         if (saved.layout === undefined && saved.size !== undefined)
             saved.layout = layoutFromSize(saved.size);
         delete saved.size;
+        // Fading under the pointer in click through mode became the default
+        // in 0.5.15; earlier versions saved it off for everyone.
+        if (!saved.fadeOnHoverDefault) {
+            saved.fadeOnHover = true;
+            saved.fadeOnHoverDefault = true;
+        }
         this.values = {
             ...DEFAULT_SETTINGS, ...saved, shortcuts: {...DEFAULT_SETTINGS.shortcuts, ...saved.shortcuts},
             dnd: {...DEFAULT_SETTINGS.dnd, ...saved.dnd}, quiet: {...DEFAULT_SETTINGS.quiet, ...saved.quiet},

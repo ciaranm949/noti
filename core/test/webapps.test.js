@@ -17,9 +17,10 @@ test('title counts', () => {
 });
 
 test('entries are sanitised', () => {
-    assert.deepEqual(parseWebAppEntry({open: true, count: 4}), {open: true, count: 4});
-    assert.deepEqual(parseWebAppEntry({open: 'yes', count: -1}), {open: false, count: 0});
-    assert.deepEqual(parseWebAppEntry(undefined), {open: false, count: 0});
+    assert.deepEqual(parseWebAppEntry({open: true, count: 4}), {open: true, count: 4, call: null});
+    assert.deepEqual(parseWebAppEntry({open: 'yes', count: -1}), {open: false, count: 0, call: null});
+    assert.deepEqual(parseWebAppEntry(undefined), {open: false, count: 0, call: null});
+    assert.deepEqual(parseWebAppEntry({open: true, count: 0, call: {caller: 'Sam'}}).call, {caller: 'Sam'});
 });
 
 test('the extension repeats the hosts in core/webapps.js', () => {

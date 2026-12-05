@@ -8,7 +8,7 @@ import {DatabaseSync} from 'node:sqlite';
 
 import {CALL_TEXT, callerFrom} from '../../shared/core/common.js';
 import {run} from '../util.js';
-import {DesktopReader, rowFor} from './base.js';
+import {DesktopReader, emptyState, rowFor} from './base.js';
 
 const POLL_MS = 2000;
 const PROCESS_POLL_MS = 10000;
@@ -18,6 +18,7 @@ const CALL_SECONDS = 60;
 const PROCESSES = {
     teams: ['ms-teams.exe', 'teams.exe'],
     outlook: ['olk.exe', 'outlook.exe'],
+    whatsapp: ['whatsapp.exe', 'whatsapp.root.exe'],
 };
 // Badge glyphs that mean something new. Others, such as busy or away, are
 // presence and not activity.
@@ -87,6 +88,7 @@ export class WindowsReader extends DesktopReader {
             this.installed = {
                 teams: Boolean(this.appFor('teams')),
                 outlook: Boolean(this.appFor('outlook')),
+                whatsapp: Boolean(this.appFor('whatsapp')),
             };
         } catch (e) {
             console.error(`noti: cannot list apps: ${e.message}`);
@@ -94,7 +96,9 @@ export class WindowsReader extends DesktopReader {
     }
 
     appFor(key) {
-        const preferred = {teams: [/^MSTeams_/i, /teams/i], outlook: [/OutlookForWindows/i, /OUTLOOK\.EXE/i, /outlook/i]}[key];
+        const preferred = {teams: [/^MSTeams_/i, /teams/i], outlook: [/OutlookForWindows/i, /OUTLOOK\.EXE/i, /outlook/i], whatsapp: [/whatsapp/i]}[key];
+        if (!preferred)
+            return null;
         for (const pattern of preferred) {
             const app = this.startApps.find(a => pattern.test(a.AppID) || pattern.test(a.Name));
             if (app)
@@ -184,14 +188,12 @@ export class WindowsReader extends DesktopReader {
         try {
             rows = this.readDatabase();
         } catch (e) {
-            this.setState({teams: null, outlook: null, apps: []}, `cannot read notifications: ${e.message}`);
+            this.setState(emptyState(), `cannot read notifications: ${e.message}`);
             return;
         }
-        const state = {
-            teams: {running: this.isRunning('teams'), count: 0, call: null},
-            outlook: {running: this.isRunning('outlook'), count: 0, call: null},
-            apps: [],
-        };
+        const state = emptyState();
+        for (const key of Object.keys(PROCESSES))
+            state[key] = {running: this.isRunning(key), count: 0, call: null};
         const now = Date.now();
         for (const row of rows) {
             const key = rowFor(row.app);
@@ -201,17 +203,17 @@ export class WindowsReader extends DesktopReader {
                     state[key].count = Math.max(state[key].count, count);
                 else if (count > 0)
                     state.apps.push({id: row.app, name: this.nameFor(row.app), count});
-            } else if (key === 'teams' && now - row.arrival < CALL_SECONDS * 1000) {
-                state.teams.call = parseCallToast(row.payload) ?? state.teams.call;
+            } else if ((key === 'teams' || key === 'whatsapp') && now - row.arrival < CALL_SECONDS * 1000) {
+                state[key].call = parseCallToast(row.payload) ?? state[key].call;
             }
         }
         state.outlook.count = Math.max(state.outlook.count, this.classicUnread);
-        for (const key of ['teams', 'outlook']) {
-            if (!state[key].running)
+        for (const key of Object.keys(PROCESSES)) {
+            if (!state[key].running) {
                 state[key].count = 0;
+                state[key].call = null;
+            }
         }
-        if (!state.teams.running)
-            state.teams.call = null;
         this.setState(state);
     }
 

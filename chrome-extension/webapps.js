@@ -32,6 +32,39 @@ function gmailCount() {
     return null;
 }
 
+// An incoming WhatsApp Web call: a panel with Accept and Decline buttons
+// that mentions a voice or video call. Returns the caller, '' when the name
+// is unknown, or null when nothing rings.
+const CALL_WORDS = /\b(incoming|voice call|video call|calling)\b/i;
+const ACCEPT = /^(accept|answer)\b/i;
+const DECLINE = /^(decline|reject)\b/i;
+
+function labelOf(element) {
+    return (element.getAttribute('aria-label') || element.getAttribute('title') || element.textContent || '').trim();
+}
+
+function whatsappCall() {
+    for (const accept of document.querySelectorAll('button, [role="button"]')) {
+        if (!ACCEPT.test(labelOf(accept)))
+            continue;
+        const box = accept.getBoundingClientRect();
+        if (box.width === 0 || box.height === 0)
+            continue;
+        for (let panel = accept.parentElement, depth = 0; panel && depth < 10; panel = panel.parentElement, depth++) {
+            const controls = [...panel.querySelectorAll('button, [role="button"]')].map(labelOf);
+            if (!controls.some(text => DECLINE.test(text)))
+                continue;
+            const texts = [...panel.querySelectorAll('*')].filter(n => n.children.length === 0)
+                .map(n => (n.textContent ?? '').trim()).filter(Boolean);
+            if (!CALL_WORDS.test(`${texts.join(' ')} ${controls.join(' ')}`))
+                break;
+            return texts.find(t => t.length > 1 && t.length < 60 && !CALL_WORDS.test(t) && !ACCEPT.test(t) && !DECLINE.test(t) &&
+                !/whatsapp|end-to-end|encrypted/i.test(t)) ?? '';
+        }
+    }
+    return null;
+}
+
 // After the extension reloads, this page's script is orphaned and sendMessage
 // throws. Quietly do nothing then; the page needs a reload to read again.
 function report(message) {
@@ -44,12 +77,16 @@ function report(message) {
 
 let lastSent = -1;
 let lastSentAt = 0;
+let lastCall = null;
 function tick() {
     const count = (app === 'gmail' ? gmailCount() : null) ?? titleCount(document.title);
+    const call = app === 'whatsapp' ? whatsappCall() : null;
     const now = Date.now();
-    if (count !== lastSent || now - lastSentAt > 20000) {
-        report({app, count});
+    // Every second while a call rings, so the widget knows when it stops.
+    if (count !== lastSent || call !== lastCall || now - lastSentAt > (call === null ? 20000 : 1000)) {
+        report({app, count, call});
         lastSent = count;
+        lastCall = call;
         lastSentAt = now;
     }
 }
@@ -64,6 +101,7 @@ if (app) {
             globalThis.notiGmailTimer = setTimeout(tick, 500);
         }).observe(document.documentElement, {subtree: true, childList: true, attributes: true, attributeFilter: ['aria-label']});
     }
-    setInterval(tick, 30000);
+    // WhatsApp is checked every second for an incoming call.
+    setInterval(tick, app === 'whatsapp' ? 1000 : 30000);
     tick();
 }

@@ -3,6 +3,10 @@
 html, body {
   margin: 0;
   padding: 0;
+}
+/* A pixel of room, so the window edge never trims the border's corners. */
+body { padding: 1px; }
+html, body {
   background: transparent;
   overflow: hidden;
   user-select: none;

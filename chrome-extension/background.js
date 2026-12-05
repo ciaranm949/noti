@@ -75,7 +75,7 @@ async function report() {
 }
 
 // Commands from the widget: focusApp with an app name when its row is
-// clicked, focusCall when its ringing Teams row is clicked,
+// clicked, focusCall when its ringing Teams or WhatsApp row is clicked,
 // openTeams with a section name, such as Calls, when one is clicked in its
 // Teams list, or an empty name to just show Teams.
 async function runCommand(command) {
@@ -102,7 +102,8 @@ async function runCommand(command) {
 
 async function ringingTab() {
     const readings = await loadReadings();
-    const tabs = await chrome.tabs.query({url: PATTERNS.teams});
+    // Teams and WhatsApp Web can ring.
+    const tabs = await chrome.tabs.query({url: [...PATTERNS.teams, ...PATTERNS.whatsapp]});
     return tabs.find(tab => typeof readings[tab.id]?.call === 'string' &&
         Date.now() - readings[tab.id].callAt < CALL_STALE_MS) ?? null;
 }

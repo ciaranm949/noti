@@ -244,7 +244,7 @@ const SECTIONS = {
                     })()),
                 colorField('Border colour', 'The widget\'s outline.', 'borderColor', '#808080'),
                 colorField('Locked border colour', 'The outline while the widget is click through, so you can tell it is locked.', 'lockedBorderColor', '#5ac8fa'),
-                settingToggle('Fade while the pointer is over it', 'In click through mode, fade the widget out when the pointer is over it. Off keeps it solid, with only the border showing it is locked.', 'fadeOnHover'),
+                settingToggle('Fade while the pointer is over it', 'In click through mode, the widget fades out while the pointer is over it, so you can see what is under it. Off keeps it solid, with only the border showing it is locked.', 'fadeOnHover'),
                 settingToggle('Show for incoming calls', 'A hidden widget appears while a Teams call rings.', 'showForCalls')),
             el('div', {class: 'card'},
                 field('Display', 'Which screen the widget is on. You can also drag it onto another screen.',
@@ -395,30 +395,6 @@ const SECTIONS = {
                     el('p', {class: 'lead'}, 'Apple Reminders is for Mac. On Windows and Linux use TickTick, Todoist or Asana.'),
             ];
         },
-    },
-    chrome: {
-        name: 'Teams and Outlook',
-        status: () => (data.chromeConnected ? ['Chrome connected', true] : ['', false]),
-        build: () => [
-            el('h1', {}, 'Teams and Outlook'),
-            el('p', {class: 'lead'}, 'Noti reads the Teams and Outlook desktop apps, and the web apps in Chrome. When both are open it uses the desktop app.'),
-            data.desktopSupported ? guide('The desktop apps', data.platform === 'darwin' ? [
-                'Open Teams or Outlook. Noti reads the badge on their Dock icons.',
-                'The first time, macOS asks to let Noti control System Events and use Accessibility. Allow both under System Settings, Privacy & Security.',
-                'Click the Teams row to bring the app forward, or the Teams row while it rings to answer the call.',
-            ] : [
-                'Open new Teams or new Outlook. Noti reads the badge Windows shows on their taskbar icons.',
-                'Incoming Teams calls show with the caller\'s name. Classic Outlook\'s unread count is read from the running Outlook.',
-                'Keep notifications for Teams switched on in Windows settings, because the badges come from them.',
-            ]) : null,
-            guide('Chrome', [
-                'Choose **Set up Chrome extension** below and follow the steps. Until Noti for Chrome is in the Chrome Web Store, Chrome loads it from a folder.',
-                'Once connected, this page shows Chrome connected. The extension also sends your Outlook calendar for the Meetings row.',
-            ].map(t => t.replace(/\*\*/g, ''))),
-            el('div', {class: 'card'},
-                field('Chrome extension', data.chromeConnected ? 'Connected.' : 'Not connected.',
-                    el('button', {class: 'action', textContent: 'Set up Chrome extension…', onclick: () => act('chrome')}))),
-        ],
     },
     github: {
         name: 'GitHub',
@@ -632,6 +608,109 @@ function connectedPages() {
     return pages;
 }
 
+// Chat apps: where Noti can read each one. desktop lists the systems with
+// a desktop app Noti reads; web is the address of its web app in Chrome.
+const CHAT_APPS = {
+    teams: {web: 'https://teams.microsoft.com', desktop: ['darwin', 'win32'], app: 'Teams', calls: true},
+    outlook: {web: 'https://outlook.office.com/mail', desktop: ['darwin', 'win32'], app: 'Outlook'},
+    gmail: {web: 'https://mail.google.com'},
+    slack: {web: 'https://app.slack.com'},
+    discord: {web: 'https://discord.com/app'},
+    whatsapp: {web: 'https://web.whatsapp.com', desktop: ['darwin', 'win32'], app: 'WhatsApp', calls: true},
+    telegram: {web: 'https://web.telegram.org'},
+    imessage: {desktop: ['darwin'], app: 'Messages'},
+    facetime: {desktop: ['darwin'], app: 'FaceTime', calls: true},
+};
+
+// One step of a checklist: done, or a button that does it.
+function step(label, hint, done, button) {
+    return field(label, hint, done ? el('span', {class: 'result ok'}, 'Done') : button);
+}
+
+function appStatusText(key, status, spec) {
+    if (!status.on)
+        return 'Off. Switch it on above.';
+    if (status.ringing)
+        return 'A call is ringing.';
+    const unread = status.count > 0 ? `, ${status.count} new` : '';
+    if (status.running && spec.desktop?.includes(data.platform))
+        return `Reading the ${spec.app} app${unread}.`;
+    if (status.tab)
+        return `Reading the ${CATALOG_NAME(key)} tab in Chrome${unread}.`;
+    if (key === 'facetime')
+        return data.accessibility ? 'Ready. Missed calls and incoming calls show here.' : 'Waiting for Accessibility, below.';
+    if (spec.desktop?.includes(data.platform))
+        return `Waiting for the ${spec.app} app${spec.web ? ' or its tab in Chrome' : ''}.`;
+    return status.chrome ? `Waiting for a ${CATALOG_NAME(key)} tab in Chrome.` : 'Waiting for Noti for Chrome, below.';
+}
+
+const CATALOG_NAME = key => data.integrations.find(i => i.key === key)?.name ?? key;
+
+function addAppSections() {
+    for (const [key, spec] of Object.entries(CHAT_APPS)) {
+        const item = data.integrations.find(i => i.key === key);
+        if (!item || !data.apps[key])
+            continue;
+        SECTIONS[key] = {
+            name: item.name,
+            status: () => {
+                const card = data.integrations.find(i => i.key === key);
+                return [card.kind === 'todo' ? 'set up' : card.text, card.kind === 'on'];
+            },
+            build: () => {
+                const status = data.apps[key];
+                const desktop = spec.desktop?.includes(data.platform);
+                const mac = data.platform === 'darwin';
+                const onOff = async on => {
+                    const hidden = data.settings.hiddenRows.filter(k => k !== key);
+                    await setSetting('hiddenRows', on ? hidden : [...hidden, key]);
+                    show(current);
+                };
+                const parts = [
+                    el('h1', {}, item.name),
+                    el('p', {class: 'lead'}, item.about),
+                    el('div', {class: 'card'},
+                        field(`Show ${item.name}`, spec.calls ? 'Its row, its unread count and its incoming calls.' : 'Its row and its unread count.',
+                            toggle(status.on, onOff)),
+                        field('Status', appStatusText(key, status, spec), null)),
+                ];
+                if (desktop) {
+                    const steps = [];
+                    if (mac) {
+                        steps.push(step('Allow Accessibility', 'Noti reads Dock badges and call banners through it. macOS asks once.',
+                            data.accessibility, el('button', {class: 'action primary', textContent: 'Allow…', onclick: async () => {
+                                data = await act('setup', {key: 'accessibility'});
+                                show(current);
+                            }})));
+                    }
+                    if (key === 'facetime' || (key === 'whatsapp' && mac)) {
+                        steps.push(field('Call banners', `Keep notifications for ${spec.app} on, as banners or alerts. Calls are read from them.`,
+                            mac ? el('button', {class: 'action', textContent: 'Notification settings…', onclick: () => act('notification-settings')}) : null));
+                    }
+                    if (key === 'imessage') {
+                        steps.push(field('Keep Messages in the Dock', 'Noti reads the unread badge on its Dock icon.', null));
+                    }
+                    if (key !== 'facetime') {
+                        steps.push(step(`Open ${spec.app}`, status.installed || key === 'imessage' ? null : `${spec.app} does not look installed.`,
+                            status.running, el('button', {class: 'action', textContent: `Open ${spec.app}`, onclick: () => act('open-app', key)})));
+                    }
+                    if (!mac && key !== 'imessage')
+                        steps.push(field('Notifications', `Keep notifications for ${spec.app} on in Windows settings: the badge${spec.calls ? ' and calls come' : ' comes'} from them.`, null));
+                    parts.push(el('h2', {}, spec.web ? `With the ${spec.app} app` : 'Set up'), el('div', {class: 'card'}, ...steps));
+                }
+                if (spec.web) {
+                    parts.push(el('h2', {}, desktop ? 'Or in Chrome' : 'Set up'), el('div', {class: 'card'},
+                        step('Connect Noti for Chrome', 'Reads the tab, so you need no account or token.', status.chrome,
+                            el('button', {class: 'action primary', textContent: 'Set up…', onclick: () => act('chrome')})),
+                        step(`Open ${item.name} in Chrome`, desktop ? `Used when the ${spec.app} app is closed.` : null, status.tab,
+                            el('button', {class: 'action', textContent: `Open ${item.name}`, onclick: () => act('open-url', spec.web)}))));
+                }
+                return parts;
+            },
+        };
+    }
+}
+
 // One page per token based service, built from its description in core/providers/.
 function addProviderSections() {
     for (const p of data.providers) {
@@ -705,5 +784,6 @@ window.noti.on('section', key => {
 window.noti.invoke('settings:get').then(value => {
     data = value;
     addProviderSections();
+    addAppSections();
     show(current);
 });

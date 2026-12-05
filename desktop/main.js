@@ -78,6 +78,8 @@ const SLIVER = 4;
 const AUTO_HIDE_DELAY_MS = 1200;
 // How long the pointer is away before an opened dot or compact widget goes
 // back to its small look.
+// Chat apps with a settings page of their own.
+const CHAT_APPS = ['teams', 'outlook', 'gmail', 'slack', 'discord', 'whatsapp', 'telegram', 'imessage', 'facetime'];
 const COLLAPSE_DELAY_MS = 1500;
 const TRAY_BLINKS = 4;
 const TRAY_BLINK_MS = 350;
@@ -201,6 +203,9 @@ class NotiApp {
             frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
             fullscreenable: false, skipTaskbar: true, hasShadow: false, focusable: false, alwaysOnTop: true,
             backgroundColor: '#00000000', title: 'Noti',
+            // macOS rounds a frameless window's corners, which cut into the
+            // widget's own rounded border.
+            roundedCorners: false,
             webPreferences: {preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false},
         });
         this.win.setAlwaysOnTop(true, isMac ? 'floating' : 'screen-saver');
@@ -968,10 +973,39 @@ class NotiApp {
     // The integrations page's cards: each one in the catalogue with its
     // status text, what that means (on, todo, off, missing or problem) and
     // the text a search looks in.
+    // What each chat app's settings page shows: whether its row is on, and
+    // where Noti reads it from.
+    appStatus() {
+        const hidden = this.settings.get('hiddenRows');
+        const live = this.model.webLive();
+        const out = {};
+        for (const key of CHAT_APPS) {
+            const desktop = this.desktop.state[key];
+            out[key] = {
+                on: !hidden.includes(key),
+                chrome: live,
+                tab: Boolean(live && this.model.web[key]?.open),
+                running: Boolean(desktop?.running),
+                installed: Boolean(this.desktop.installed?.[key]),
+                count: this.model.rows[key]?.count ?? 0,
+                ringing: this.model.ringing?.key === key,
+            };
+        }
+        return out;
+    }
+
     integrationCards() {
         const chrome = this.model.webLive();
         const card = (item, text, kind = statusKind(text)) => ({...item, text, kind, search: searchText(item)});
+        const hidden = this.settings.get('hiddenRows');
+        const accessibility = !isMac || systemPreferences.isTrustedAccessibilityClient(false);
         return catalogFor(process.platform).map(item => {
+            if (CHAT_APPS.includes(item.key) && hidden.includes(item.key))
+                return card(item, 'off', 'off');
+            if (item.key === 'imessage' || item.key === 'facetime')
+                return accessibility ? card(item, 'on', 'on') : card(item, 'allow Accessibility', 'todo');
+            if (item.key === 'whatsapp' && this.desktop.state.whatsapp?.running)
+                return card(item, 'desktop app', 'on');
             if (item.key === 'teams' || item.key === 'outlook') {
                 if (chrome)
                     return card(item, 'in Chrome', 'on');
@@ -1026,6 +1060,8 @@ class NotiApp {
                 codex: {installed: this.model.hookApps.codex, connected: this.model.hooks.codex},
             },
             platform: process.platform,
+            apps: this.appStatus(),
+            accessibility: !isMac || systemPreferences.isTrustedAccessibilityClient(false),
             version: app.getVersion(),
             redirect: this.model.ticktickRedirect(),
             mstodoSignedIn: Boolean(this.model.readData('mstodo.json')?.refresh_token),
@@ -1154,6 +1190,15 @@ class NotiApp {
         case 'open-url':
             if (typeof arg === 'string' && /^https:\/\/[\w.-]+(\/|$)/.test(arg))
                 shell.openExternal(arg);
+            return null;
+        case 'open-app':
+            if (CHAT_APPS.includes(arg))
+                this.model.openApp(arg);
+            return null;
+        case 'notification-settings':
+            // Where macOS lets FaceTime and WhatsApp show call banners.
+            if (isMac)
+                shell.openExternal('x-apple.systempreferences:com.apple.Notifications-Settings.extension');
             return null;
         case 'login':
             this.setOpenAtLogin(Boolean(arg));

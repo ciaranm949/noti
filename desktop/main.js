@@ -165,6 +165,12 @@ class NotiApp {
     }
 
     stop() {
+        // The polls use the widget window, which is gone once quitting closes it.
+        for (const timer of [this.autoTimer, this.slideTimer, this.hoverTimer, this.dragTimer])
+            clearInterval(timer);
+        clearTimeout(this.glowTimer);
+        clearTimeout(this.menuTimer);
+        this.autoTimer = this.slideTimer = this.hoverTimer = this.dragTimer = null;
         globalShortcut.unregisterAll();
         this.desktop.stop();
         this.herdr.stop();

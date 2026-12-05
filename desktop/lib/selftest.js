@@ -597,8 +597,23 @@ export async function selfTest(noti, dir) {
         report('screen', true, sources[0] ? 'saved' : 'no screen source');
     });
 
+    // Quitting runs stop() and then closes the windows. No poll may touch the
+    // widget afterwards: the error would block the quit, and with it updates.
+    await attempt('quit', async () => {
+        settings.set('autoHide', true);
+        settings.set('ghost', true);
+        settings.set('fadeOnHover', true);
+        noti.applyMode();
+        const errors = [];
+        // Kept until the self test exits, so a failing poll cannot hang it behind an error dialog.
+        process.on('uncaughtException', e => errors.push(e.message));
+        noti.stop();
+        win.destroy();
+        await sleep(500);
+        report('quit', errors.length === 0, [...new Set(errors)].join('; '));
+    });
+
     fs.writeFileSync(path.join(dir, 'results.txt'), `${lines.join('\n')}\n`);
-    noti.stop();
     removeWhenGone(app.getPath('userData'));
     return failed;
 }

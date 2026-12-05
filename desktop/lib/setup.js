@@ -48,14 +48,15 @@ export function setShell(install, plan = currentShell(), binDir = '') {
     const after = install ? withBlock(before, plan.shell, binDir) : withoutBlock(before);
     if (after === before)
         return;
-    const backup = `${plan.file}.noti-backup`;
-    if (fs.existsSync(plan.file) && !fs.existsSync(backup))
-        fs.copyFileSync(plan.file, backup);
     // An empty profile is still a script that PowerShell may refuse to run.
+    // It held only the hook, so it needs no backup either.
     if (after === '' && plan.shell === 'powershell') {
         fs.rmSync(plan.file, {force: true});
         return;
     }
+    const backup = `${plan.file}.noti-backup`;
+    if (fs.existsSync(plan.file) && !fs.existsSync(backup))
+        fs.copyFileSync(plan.file, backup);
     fs.mkdirSync(path.dirname(plan.file), {recursive: true});
     fs.writeFileSync(plan.file, after);
 }

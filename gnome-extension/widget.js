@@ -2158,7 +2158,6 @@ export default class NotiWidget {
             return;
         }
         this._welcome = new St.BoxLayout({style_class: 'noti-welcome', vertical: true, reactive: true});
-        this._welcome.connectObject('notify::width', () => this._placeWelcome(), 'notify::height', () => this._placeWelcome(), this);
         Main.layoutManager.addTopChrome(this._welcome);
         this._welcomeStep = -1;
         this._welcomeItems = [];
@@ -2211,7 +2210,9 @@ export default class NotiWidget {
         const area = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
         const [wx, wy] = this._shownPosition();
         const [ww] = this._actor.get_size();
-        const [pw, ph] = panel.get_size();
+        // The preferred size, since the allocation lags a redraw behind.
+        const [, pw] = panel.get_preferred_width(-1);
+        const [, ph] = panel.get_preferred_height(pw);
         const gap = 24;
         const right = wx + ww / 2 > area.x + area.width / 2;
         const x = right ? wx - pw - gap : wx + ww + gap;
@@ -2333,6 +2334,7 @@ export default class NotiWidget {
             footer.add_child(spacer());
             footer.add_child(button('Take the tour', () => this._welcomeGo(0), true));
             panel.add_child(footer);
+            this._placeWelcome();
             return;
         }
 
@@ -2379,6 +2381,7 @@ export default class NotiWidget {
             footer.add_child(button('Back', () => this._welcomeGo(this._welcomeStep - 1)));
         footer.add_child(next);
         panel.add_child(footer);
+        this._placeWelcome();
     }
 
     // Watches for the change a step asks the user to try.

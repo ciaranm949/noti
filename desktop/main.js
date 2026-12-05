@@ -303,7 +303,9 @@ class NotiApp {
             const point = screen.getCursorScreenPoint();
             const b = this.win.getBounds();
             const near = point.x >= b.x - 2 && point.x <= b.x + b.width + 2 && point.y >= b.y - 2 && point.y <= b.y + b.height + 2;
-            if (near || this.press?.dragging || this.model.ringing || this.model.alerting)
+            // A list opened from the keyboard stays in view until it closes.
+            const keyList = this.keyList && this.model.openList === this.keyList;
+            if (near || keyList || this.press?.dragging || this.model.ringing || this.model.alerting)
                 this.leftAt = Date.now();
             this.slideTo(!near && Date.now() - this.leftAt > AUTO_HIDE_DELAY_MS ? 1 : 0);
         }, 100);
@@ -492,6 +494,7 @@ class NotiApp {
         if (this.settings.get('hidden'))
             this.settings.set('hidden', false);
         this.model.toggleQuick();
+        this.keyList = this.model.openList;
         this.quickKeys(this.model.openList === 'quick');
     }
 
@@ -525,6 +528,7 @@ class NotiApp {
         if (this.settings.get('hidden'))
             this.settings.set('hidden', false);
         this.model.clickRow(key);
+        this.keyList = this.model.openList;
     }
 
     registerShortcuts() {

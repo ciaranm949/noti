@@ -14,14 +14,15 @@ import {
     GITHUB_API, actionsReposUrl, actionsRunsUrl, githubQuery, parseActionRepos, parseFailedRuns, parsePullRequests, withFailedRuns,
 } from '../shared/core/github.js';
 import {parseSums} from '../shared/core/checksums.js';
-import {hasHooks} from '../shared/core/hooks.js';
+import {HOOK_APPS, hasHooks} from '../shared/core/hooks.js';
+import {OLLAMA_POLL_SECONDS, OLLAMA_URL, modelSize, parseOllama, summarizeOllama} from '../shared/core/ollama.js';
 import {eventsBetween} from '../shared/core/ics.js';
 import {jenkinsUrls, parseJenkins} from '../shared/core/jenkins.js';
 import {WEB_APPS, parseWebAppEntry} from '../shared/core/webapps.js';
 import {PROVIDER_LIST, PROVIDERS, parseProvider, providerConfigured, providerError, runProvider} from '../shared/core/providers.js';
 import {expireJobs, parseJob, seeJob, setJob, summarizeJobs} from '../shared/core/jobs.js';
 import {MEETING_REMIND_MINUTES, MEETING_SOON_MINUTES, meetingWhen, upcomingMeetings} from '../shared/core/meetings.js';
-import {SESSION_APPS, applyHookEvent, forgetOldSessions, herdrPanes, hookPane, linkSessionsToHerdr, markSessionSeen, seeSessionsInHerdr, summarizeApp} from '../shared/core/sessions.js';
+import {HOOK_ROUTES, SESSION_APPS, applyHookEvent, forgetOldSessions, herdrPanes, hookApp, hookPane, linkSessionsToHerdr, markSessionSeen, resolveCodexApp, seeSessionsInHerdr, summarizeApp} from '../shared/core/sessions.js';
 import {
     digestDue, digestText, dndActive, isSnoozed, mayAlert, mostUrgent, orderRows, pruneSnoozed, quietActive, snoozeEnd, waitingRows,
 } from '../shared/core/qol.js';
@@ -33,10 +34,11 @@ import {
 } from '../shared/core/mstodo.js';
 import {iconFor, tintFor} from '../shared/core/brands.js';
 import {paletteFor} from '../shared/core/themes.js';
-import {WEATHER_POLL_SECONDS, parseWeather, weatherDetail, weatherPageUrl, weatherPlaceSet, weatherText, weatherUrl} from '../shared/core/weather.js';
+import {WEATHER_POLL_SECONDS, parseWeather, weatherDetail, weatherDetails, weatherPageUrl, weatherPlaceSet, weatherRotateSeconds, weatherText, weatherUrl} from '../shared/core/weather.js';
 import {TICKTICK_API, TICKTICK_AUTHORIZE, TICKTICK_TOKEN, dueTasks} from '../shared/core/ticktick.js';
 import {TOUR_LISTS, TOUR_ROWS} from '../shared/core/tour.js';
 import {countsNew, newOnly, seenMarks} from '../shared/core/unseen.js';
+import {readCodexMeta} from './codexmeta.js';
 import {clock, endOfToday, fetchText, readJson, run, which, writePrivate} from './util.js';
 
 export const PORT = 47821;
@@ -85,8 +87,12 @@ export class Model extends EventEmitter {
         const seenItems = this.readData('seen-items.json');
         this.seenItems = seenItems && typeof seenItems === 'object' && !Array.isArray(seenItems) ? seenItems : {};
         this.jobs = this.loadMap('jobs.json');
-        this.hooks = {claude: false, codex: false};
-        this.hookApps = {claude: false, codex: false};
+        this.hooks = Object.fromEntries(Object.keys(HOOK_APPS).map(app => [app, false]));
+        this.hookApps = {...this.hooks};
+        // Which row each Codex session belongs to, so its rollout file is read once.
+        this.codexApps = new Map();
+        // The models Ollama has loaded, or null while it does not answer.
+        this.ollama = null;
         this.prs = null;
         this.jenkins = null;
         // The forecast for the chosen place, from Open-Meteo.
@@ -139,6 +145,7 @@ export class Model extends EventEmitter {
                 this.every(provider.poll, () => this.pollProvider(provider.key));
             this.every(POLLS.ticktick, () => this.pollTickTick());
             this.every(60, () => this.pollSystem());
+            this.every(OLLAMA_POLL_SECONDS, () => this.pollOllama());
             this.every(WEATHER_POLL_SECONDS, () => this.pollWeather());
             this.every(300, () => this.pollMsTodo());
             if (process.platform === 'darwin')
@@ -381,14 +388,11 @@ export class Model extends EventEmitter {
         return state.web && !state.desktop;
     }
 
-    // Claude Code and Codex
+    // Coding agents: Claude Code, Codex, Gemini CLI and the others in HOOK_APPS
 
     hookFiles() {
         const home = this.host.home;
-        return {
-            claude: path.join(home, '.claude', 'settings.json'),
-            codex: path.join(home, '.codex', 'hooks.json'),
-        };
+        return Object.fromEntries(Object.entries(HOOK_APPS).map(([app, spec]) => [app, path.join(home, ...spec.file)]));
     }
 
     checkHooks() {
@@ -400,16 +404,21 @@ export class Model extends EventEmitter {
                 // Not set up yet.
             }
             this.hooks[app] = hasHooks(text, app);
-            this.hookApps[app] = fs.existsSync(path.dirname(file));
+            this.hookApps[app] = fs.existsSync(path.join(this.host.home, ...HOOK_APPS[app].dir));
         }
     }
 
     // herdr is the HERDR_PANE_ID and HERDR_SOCKET_PATH the hook ran with.
-    onHook(app, payload, herdr = {}) {
-        if (!SESSION_APPS[app])
+    // event is the hook event named in the URL, for agents that do not send it.
+    // Codex hooks are filed under codex or chatgpt by the session's rollout file.
+    onHook(route, payload, herdr = {}, event = '') {
+        if (!HOOK_ROUTES.includes(route) || !payload || typeof payload !== 'object')
             return false;
+        const app = route === 'codex'
+            ? resolveCodexApp(this.codexApps, this.sessions, payload, p => readCodexMeta(p, this.host.home))
+            : route;
         const pane = hookPane(herdr.pane, herdr.socket, this.herdr.socketPath());
-        if (applyHookEvent(this.sessions, app, payload, Date.now(), pane)) {
+        if (applyHookEvent(this.sessions, app, payload, Date.now(), pane, event)) {
             this.seeHerdrSessions();
             this.saveLater('sessions.json', this.sessions);
             this.changed();
@@ -556,6 +565,17 @@ export class Model extends EventEmitter {
         });
     }
 
+    // The models Ollama has loaded. Ollama not running is normal, not an error.
+    async pollOllama() {
+        try {
+            const text = await fetch(OLLAMA_URL, {signal: AbortSignal.timeout(2000)}).then(r => (r.ok ? r.text() : null));
+            this.ollama = text ? parseOllama(JSON.parse(text)) : null;
+        } catch (_e) {
+            this.ollama = null;
+        }
+        this.changed();
+    }
+
     // The temperature and today's forecast. Only the place's coordinates are sent.
     pollWeather() {
         return this.poll('weather', async () => {
@@ -574,7 +594,7 @@ export class Model extends EventEmitter {
 
     // What the Test button shows: the current reading, or null without one.
     weatherReading() {
-        return this.weather ? {text: weatherText(this.weather), detail: weatherDetail(this.weather), place: this.config.weather.place} : null;
+        return this.weather ? {text: weatherText(this.weather, this.config.weather), detail: weatherDetail(this.weather), place: this.config.weather.place} : null;
     }
 
     // Low battery, low disk space and a VPN that dropped.
@@ -849,10 +869,15 @@ export class Model extends EventEmitter {
     // Rows and lists
 
     summary(key) {
-        if (key === 'claude' || key === 'codex') {
+        if (SESSION_APPS[key]) {
+            // Sessions open in herdr are in the Agents row. Without herdr the list is empty and every session shows here.
             const summary = summarizeApp(this.sessions, key, herdrPanes(this.herdr.local));
-            return this.hooks[key] || summary.sessions.length > 0 ? summary : null;
+            // The ChatGPT row appears with its first session; it shares Codex's hooks.
+            const connected = key !== 'chatgpt' && this.hooks[hookApp(key)];
+            return connected || summary.sessions.length > 0 ? summary : null;
         }
+        if (key === 'ollama')
+            return summarizeOllama(this.ollama);
         if (key === 'jobs') {
             const summary = summarizeJobs(this.jobs);
             return summary.jobs.length > 0 ? summary : null;
@@ -904,14 +929,15 @@ export class Model extends EventEmitter {
         }
         if (key === 'meeting')
             return this.meetingRow();
-        // Weather shows its temperature as the row's text, with a badge only for severe weather or likely rain.
+        // Weather shows its text as the row's name, with a rotating detail where a count would be.
+        // The renderer rotates the details, so the view only lists them.
         if (key === 'weather') {
             const w = this.weather;
             if (!w)
                 return {available: false, count: 0, kind: 'idle'};
             return {
-                available: true, count: 0, kind: w.attention ? 'urgent' : 'info', badge: w.attention ? '!' : undefined,
-                noCount: !w.attention, name: weatherText(w), icon: w.icon, label: `${w.temp}°`,
+                available: true, count: 0, kind: 'info', noCount: true, name: weatherText(w, this.config.weather), icon: w.icon, label: `${w.temp}°`,
+                details: weatherDetails(this.config.weather, w), rotate: weatherRotateSeconds(this.config.weather),
             };
         }
         if (key === 'agents') {
@@ -950,7 +976,7 @@ export class Model extends EventEmitter {
             return [{
                 title: this.config.weather.place,
                 items: [
-                    item('detail', 'Today', weatherDetail(this.weather), this.weather.attention ? 'waiting' : 'idle', open, this.weather.icon),
+                    item('detail', 'Today', weatherDetail(this.weather), 'idle', open, this.weather.icon),
                     item('open', 'Open forecast', '', 'idle', open, 'weather'),
                 ],
             }];
@@ -987,8 +1013,23 @@ export class Model extends EventEmitter {
                     STATUS_WORDS[a.status] ?? a.status, a.status, () => this.herdr.focus(a))),
             }));
         }
+        case 'ollama': {
+            const summary = this.summary(key);
+            if (!summary)
+                return null;
+            return [{
+                title: summary.models.length > 0 ? null : 'Ollama · no model loaded',
+                items: summary.models.map(m => item(m.name, m.name, m.size > 0 ? modelSize(m.size) : 'running', 'working', () => {})),
+            }];
+        }
         case 'claude':
-        case 'codex': {
+        case 'codex':
+        case 'chatgpt':
+        case 'gemini':
+        case 'copilot':
+        case 'cursor':
+        case 'opencode':
+        case 'grok': {
             const summary = this.summary(key);
             if (!summary)
                 return null;
@@ -1200,7 +1241,7 @@ export class Model extends EventEmitter {
     }
 
     view() {
-        const t = paletteFor(this.settings.get('theme'), this.look());
+        const t = paletteFor(this.themePreview ?? this.settings.get('theme'), this.look());
         const ghost = this.settings.get('ghost');
         let border = ghost ? t.lockedBorder : t.border;
         if (this.alerting)
@@ -1235,6 +1276,9 @@ export class Model extends EventEmitter {
                 count: state.closed ? '–' : state.badge ?? (state.noCount ? '' : number),
                 // The text a small layout shows in place of a count, such as a temperature.
                 label: state.label ?? '',
+                // The details that rotate where a count would be, such as Weather's rain chance, and the seconds each stays.
+                details: state.details ?? [],
+                rotate: state.rotate ?? 0,
                 miniCount: !state.closed && (state.badge ? true : state.count > 0),
                 running: CHIP_ROWS.has(key) ? state.running ?? 0 : 0,
                 open: this.openList === key,
@@ -1477,11 +1521,22 @@ export class Model extends EventEmitter {
         switch (key) {
         case 'claude':
         case 'codex':
-            if (this.hooks[key])
+        case 'chatgpt':
+        case 'gemini':
+        case 'copilot':
+        case 'cursor':
+        case 'opencode':
+        case 'grok': {
+            // The ChatGPT app reports through Codex's hooks.
+            const app = hookApp(key);
+            if (this.hooks[app])
                 return ['connected', null];
-            if (!this.hookApps[key])
+            if (!this.hookApps[app])
                 return ['not installed', null];
-            return ['connect', () => this.host.connectHooks(key)];
+            return ['connect', () => this.host.connectHooks(app)];
+        }
+        case 'ollama':
+            return [this.ollama ? `running, ${this.ollama.length} loaded` : 'not running', null];
         case 'github':
             if (this.config.github.enabled === false)
                 return ['off', () => this.host.openSettings('github')];

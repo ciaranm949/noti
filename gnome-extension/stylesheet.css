@@ -20,6 +20,8 @@
   border-radius: 9px;
   text-align: center;
 }
+.noti-detail { spacing: 3px; }
+.noti-detail-label { font-size: 12px; font-weight: bold; }
 .noti-dropdown { width: 176px; spacing: 1px; padding-bottom: 2px; }
 .noti-widget.compact .noti-dropdown, .noti-widget.strip .noti-dropdown { padding-top: 4px; }
 .noti-agent { height: 20px; spacing: 7px; padding-left: 2px; }

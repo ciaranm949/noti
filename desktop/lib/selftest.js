@@ -175,7 +175,15 @@ export async function selfTest(noti, dir) {
         const solid = model.view().hover === false;
         model.hover = false;
         settings.set('lockedBorderColor', '');
-        report('ghost', view.ghost && solid && fades && hides, `fades=${fades} hides under the pointer=${hides} solid when off=${solid} border=${view.border}`);
+        // Auto hide and click through exclude each other, whichever is turned on last.
+        settings.set('autoHide', true);
+        settings.set('ghost', true);
+        const ghostWins = settings.get('ghost') && !settings.get('autoHide');
+        settings.set('autoHide', true);
+        const autoHideWins = settings.get('autoHide') && !settings.get('ghost');
+        settings.set('autoHide', false);
+        report('ghost', view.ghost && solid && fades && hides && ghostWins && autoHideWins,
+            `fades=${fades} hides under the pointer=${hides} solid when off=${solid} border=${view.border} click through turns auto hide off=${ghostWins} auto hide turns click through off=${autoHideWins}`);
     });
 
     await attempt('looks', async () => {
@@ -239,7 +247,7 @@ export async function selfTest(noti, dir) {
             }
         }
         const text = await noti.settingsWindow.webContents.executeJavaScript('document.getElementById("page").innerText');
-        const drawn = /Claude and Codex|Connect/.test(text);
+        const drawn = /Agents|Connect/.test(text);
         noti.settingsWindow.close();
         report('settings', saved && mode === 0o600 && live && drawn, `saved=${saved} mode=${mode.toString(8)} live=${live} page drawn=${drawn}`);
     });
@@ -401,23 +409,28 @@ export async function selfTest(noti, dir) {
         const file = path.join(dir, 'export.json');
         noti.settings.set('theme', 'nord');
         noti.saveConfig('github', {token: 'ghp_selftest', drafts: false});
-        noti.exportSettings(file);
-        const text = fs.readFileSync(file, 'utf8');
+        await noti.exportSettings(file, 'selftest pass', false);
+        const text = fs.readFileSync(file, 'latin1');
         noti.settings.set('theme', 'dark');
         noti.saveConfig('github', {token: 'ghp_other', drafts: true});
-        const skipped = noti.importSettings(file);
+        const skipped = noti.applyImport(await noti.readExportFile(file, 'selftest pass'));
         const restored = noti.settings.get('theme') === 'nord' && model.config.github.drafts === false;
         const kept = model.config.github.token === 'ghp_other';
+        // With credentials the token comes back too.
+        noti.saveConfig('github', {token: 'ghp_selftest'});
+        await noti.exportSettings(file, 'selftest pass', true);
+        noti.saveConfig('github', {token: 'ghp_other'});
+        noti.applyImport(await noti.readExportFile(file, 'selftest pass'));
+        const withToken = model.config.github.token === 'ghp_selftest';
         let rejected = false;
-        fs.writeFileSync(file, '{"hello": 1}');
         try {
-            noti.importSettings(file);
-        } catch (_e) {
-            rejected = true;
+            await noti.readExportFile(file, 'wrong password');
+        } catch (e) {
+            rejected = /Wrong password/.test(e.message);
         }
         fs.rmSync(file, {force: true});
-        report('export import', !text.includes('ghp_selftest') && restored && kept && rejected && skipped === 0,
-            `no credentials=${!text.includes('ghp_selftest')} restored=${restored} kept token=${kept} rejects other files=${rejected} skipped=${skipped}`);
+        report('export import', !text.includes('ghp_selftest') && restored && kept && withToken && rejected && skipped === 0,
+            `encrypted=${!text.includes('ghp_selftest')} restored=${restored} kept token=${kept} token with credentials=${withToken} rejects wrong password=${rejected} skipped=${skipped}`);
     });
 
     await attempt('endpoints', async () => {
@@ -690,14 +703,20 @@ export async function selfTest(noti, dir) {
         const opened = model.expanded;
         await sleep(2500);
         const closed = !model.expanded;
-        noti.moveTo(before.x, before.y);
         settings.set('layout', 'compact');
         const prs = model.prs;
         model.openList = 'prs';
         model.prs = prs ?? {items: [], login: 'me', working: 0, attention: 0};
         model.refresh();
+        // The compact look is wide and goes back to its saved place as it
+        // resizes, so the real pointer may be over it: report it far away.
+        const cursor = screen.getCursorScreenPoint;
+        screen.getCursorScreenPoint = () => ({x: -10000, y: -10000});
         await sleep(2500);
+        screen.getCursorScreenPoint = cursor;
         const listClosed = model.openList === null;
+        // Back where it was only now, as the pointer may be there.
+        noti.moveTo(before.x, before.y);
         model.prs = prs;
         settings.set('layout', 'standard');
         const migrated = new Settings(fs.mkdtempSync(path.join(os.tmpdir(), 'noti-mig-')));
@@ -824,7 +843,10 @@ export async function selfTest(noti, dir) {
 
     await attempt('setup', async () => {
         const items = noti.setupItems();
-        const keys = items.map(i => i.key).join(',');
+        // Other coding agents are listed only when installed here, so they are
+        // left out of the comparison.
+        const optional = ['chatgpt', 'gemini', 'copilot', 'cursor', 'opencode', 'grok'];
+        const keys = items.map(i => i.key).filter(k => !optional.includes(k)).join(',');
         const data = noti.settingsData();
         const states = items.every(i => ['done', 'todo', 'unavailable'].includes(i.state));
         // Then a Mac's Accessibility step, or an AppImage's app menu entry.

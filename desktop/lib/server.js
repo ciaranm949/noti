@@ -1,7 +1,8 @@
 // Noti's local server on 127.0.0.1, the same as the GNOME widget's:
 //   POST /state         reports from the Chrome extension
 //   GET  /events        a WebSocket the Chrome extension keeps open
-//   POST /hook/APP      Claude Code and Codex hook events
+//   POST /hook/APP      hook events from Claude Code, Codex and the other agents
+//   POST /hook/APP/EVENT  the same, for agents whose payload does not name the event
 //   GET|POST /jobs      jobs from the noti command
 //   GET  /ticktick/callback  the end of TickTick sign in
 // Every POST needs the X-Noti: 1 header. A web page cannot add it without
@@ -152,7 +153,8 @@ export class Server {
                 return;
             try {
                 const herdr = {pane: req.headers['x-herdr-pane'], socket: req.headers['x-herdr-socket']};
-                this.reply(res, this.model.onHook(parts[1], await this.body(req) ?? {}, herdr) ? 204 : 404);
+                // A third part names the event, for agents whose payload does not.
+                this.reply(res, this.model.onHook(parts[1], await this.body(req) ?? {}, herdr, parts[2] ?? '') ? 204 : 404);
             } catch (_e) {
                 this.reply(res, 400);
             }

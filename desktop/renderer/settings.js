@@ -156,6 +156,31 @@ function select(options, value, onChange) {
     return node;
 }
 
+// A grid of themes, each with its name and three swatches. Pointing at or
+// focusing one previews it on the widget and on this window; leaving the grid
+// puts the saved theme back, and a click keeps the theme.
+function themePicker() {
+    const grid = el('div', {class: 'themes'});
+    const preview = id => act('preview-theme', id);
+    for (const [id, name, bg, text, accent] of data.themes) {
+        const swatch = color => el('span', {class: 'swatch', style: `background:${color}`});
+        grid.append(el('button', {class: `theme${id === data.settings.theme ? ' current' : ''}`, type: 'button', title: name,
+            onmouseenter: () => preview(id),
+            onfocus: () => preview(id),
+            onclick: async () => {
+                await setSetting('theme', id);
+                await preview(null);
+                show(current);
+            }}, el('span', {class: 'swatches'}, swatch(bg), swatch(text), swatch(accent)), el('span', {class: 'tname'}, name)));
+    }
+    grid.addEventListener('mouseleave', () => preview(null));
+    grid.addEventListener('focusout', event => {
+        if (!grid.contains(event.relatedTarget))
+            preview(null);
+    });
+    return grid;
+}
+
 const settingToggle = (label, hint, key) => field(label, hint, toggle(data.settings[key], v => setSetting(key, v)));
 const configToggle = (section, key, label, hint) =>
     field(label, hint, toggle(data.config[section][key], v => setConfig(section, {[key]: v})));
@@ -323,11 +348,15 @@ const SECTIONS = {
             el('h1', {}, 'Appearance'),
             el('p', {class: 'lead'}, 'How the widget looks and where it sits.'),
             el('div', {class: 'card'},
-                field('Theme', null, select(data.themes, data.settings.theme, v => setSetting('theme', v))),
+                field('Theme', 'Point at a theme to preview it. Click to keep it.', themePicker(), true),
                 settingToggle('Colour icons', 'Show each app in its own brand colour. Off keeps the icons in the theme\'s text colour.', 'colorIcons'),
                 field('Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle in the colour of the most urgent thing, and a click opens the rows. System tray keeps Noti in the tray: its icon blinks when something new arrives, a click opens the rows under it, and a call opens them by itself.',
                     select(data.layouts, data.settings.layout, v => setSetting('layout', v))),
-                settingToggle('Auto hide at the screen edge', 'The widget slides to the side of the screen and comes back when the pointer touches it. When something new arrives, that edge glows softly.', 'autoHide'),
+                field('Auto hide at the screen edge', 'The widget slides to the side of the screen and comes back when the pointer touches it. When something new arrives, that edge glows softly. Turns off click through.',
+                    toggle(data.settings.autoHide, async v => {
+                        await setSetting('autoHide', v);
+                        show(current);
+                    })),
                 field('Background opacity', 'How see through the widget is.',
                     (() => {
                         const value = data.settings.opacity;
@@ -348,7 +377,7 @@ const SECTIONS = {
                         return el('div', {class: 'row-actions', style: 'padding:0'}, shown, range, reset);
                     })()),
                 colorField('Border colour', 'The widget\'s outline.', 'borderColor', '#808080'),
-                field('Click through', 'Clicks pass through the widget to what is under it, and it fades away while the pointer is over it. The border turns to the locked colour. Leave it with the keyboard shortcut or the tray menu.',
+                field('Click through', 'Clicks pass through the widget to what is under it, and it fades away while the pointer is over it. The border turns to the locked colour. Leave it with the keyboard shortcut or the tray menu. Turns off auto hide.',
                     toggle(data.settings.ghost, async v => {
                         await act('click-through', v);
                         data = await window.noti.invoke('settings:get');
@@ -434,7 +463,7 @@ const SECTIONS = {
                 if (item.state === 'unavailable') {
                     control = el('span', {class: 'result'}, item.reason);
                 } else if (item.state === 'done') {
-                    const undo = ['claude', 'codex', 'shell', 'menu'].includes(item.key);
+                    const undo = ['claude', 'codex', 'gemini', 'copilot', 'cursor', 'opencode', 'grok', 'shell', 'menu'].includes(item.key);
                     const result = el('span', {class: 'result ok'}, 'Done');
                     control = el('div', {class: 'row-actions', style: 'padding:0'}, result,
                         undo ? el('button', {class: 'action', textContent: 'Undo', onclick: async () => {
@@ -564,7 +593,7 @@ const SECTIONS = {
             const hidden = data.settings.hiddenRows.includes('weather');
             return [
                 el('h1', {}, 'Weather'),
-                el('p', {class: 'lead'}, 'The temperature and today\'s forecast where you choose, at the top of the widget. Move it on the Rows page. It shows a badge only for storms, heavy snow, freezing rain or a rain chance of 70 percent or more.'),
+                el('p', {class: 'lead'}, 'The temperature and today\'s forecast where you choose, at the top of the widget. Move it on the Rows page. Beside it, a small detail such as the chance of rain, the high or the low changes every few seconds. Choose what it shows below.'),
                 el('div', {class: 'card'},
                     field('Show Weather', null, toggle(!hidden, async on => {
                         const rows = data.settings.hiddenRows.filter(k => k !== 'weather');
@@ -578,6 +607,21 @@ const SECTIONS = {
                     field('Units', null, select([['celsius', 'Celsius'], ['fahrenheit', 'Fahrenheit']], config.units, v => setConfig('weather', {units: v}))),
                     test),
                 matches,
+                el('h2', {class: 'category'}, 'Row text'),
+                el('div', {class: 'card'},
+                    configToggle('weather', 'showTemp', 'Temperature', 'For example 12°.'),
+                    configToggle('weather', 'showCondition', 'Condition', 'For example Partly cloudy.'),
+                    configToggle('weather', 'showPlace', 'Place name', 'The city you chose.')),
+                el('h2', {class: 'category'}, 'Rotating detail'),
+                el('div', {class: 'card'},
+                    configToggle('weather', 'detailRain', 'Chance of rain', 'Today\'s highest chance.'),
+                    configToggle('weather', 'detailHigh', 'High', 'Today\'s highest temperature.'),
+                    configToggle('weather', 'detailLow', 'Low', 'Today\'s lowest temperature.'),
+                    configToggle('weather', 'detailFeels', 'Feels like', 'The temperature it feels like now.'),
+                    configToggle('weather', 'detailWind', 'Wind', 'The wind speed now.'),
+                    field('Change every', 'Choose Do not rotate to keep showing the first detail you turned on.',
+                        select([['3', '3 seconds'], ['5', '5 seconds'], ['10', '10 seconds'], ['0', 'Do not rotate']], config.rotateSeconds,
+                            v => setConfig('weather', {rotateSeconds: Number(v)})))),
             ];
         },
     },
@@ -698,50 +742,92 @@ const SECTIONS = {
         name: 'Export and import',
         build: () => {
             const result = el('span', {class: 'result'});
-            const run = async name => {
+            const say = (text, ok) => {
+                result.className = `result ${ok ? 'ok' : 'bad'}`;
+                result.textContent = text;
+            };
+            const password = el('input', {type: 'password', autocomplete: 'new-password'});
+            const again = el('input', {type: 'password', autocomplete: 'new-password'});
+            let credentials = false;
+            const unlock = el('input', {type: 'password', autocomplete: 'off'});
+            const preview = el('div', {class: 'card'});
+            preview.hidden = true;
+            const doExport = async () => {
                 result.className = 'result';
                 result.textContent = '';
-                const reply = await act(name);
-                if (reply.data) {
-                    data = reply.data;
+                const reply = await act('export-settings', {password: password.value, again: again.value, credentials});
+                if (reply.message)
+                    say(reply.message, reply.ok);
+            };
+            const finish = async name => {
+                const done = await act(name);
+                if (done.data) {
+                    data = done.data;
                     show('backup');
                     return;
                 }
-                result.className = `result ${reply.ok ? 'ok' : 'bad'}`;
-                result.textContent = reply.message;
+                preview.hidden = true;
+                say(done.message, done.ok);
+            };
+            const doImport = async () => {
+                result.className = 'result';
+                result.textContent = '';
+                preview.hidden = true;
+                const reply = await act('import-settings', {password: unlock.value});
+                if (!reply.preview) {
+                    if (reply.message)
+                        say(reply.message, false);
+                    return;
+                }
+                preview.replaceChildren(
+                    el('h2', {}, 'This file will restore'),
+                    el('ul', {}, reply.preview.map(line => el('li', {}, line))),
+                    el('div', {class: 'row-actions'},
+                        el('button', {class: 'action primary', textContent: 'Restore', onclick: () => finish('import-apply')}),
+                        el('button', {class: 'action', textContent: 'Cancel', onclick: () => finish('import-cancel')})));
+                preview.hidden = false;
             };
             return [
                 el('h1', {}, 'Export and import'),
-                el('p', {class: 'lead'}, 'Move your setup to another computer, or keep a copy. The file holds how the widget looks and which integrations are set up.'),
-                el('div', {class: 'guide'}, el('h2', {}, 'Credentials stay put'), el('ol', {},
-                    el('li', {}, 'Tokens, client secrets and calendar links are never exported.'),
-                    el('li', {}, 'Importing keeps the credentials this computer already has. Enter them again on a new computer.'))),
+                el('p', {class: 'lead'}, 'Move your setup to another computer, or keep a copy. The file holds how the widget looks and which integrations are set up. It is always encrypted with a password you choose.'),
+                el('div', {class: 'guide'}, el('h2', {}, 'Passwords and tokens'), el('ol', {},
+                    el('li', {}, 'With "Include passwords and tokens" off, the file has none, and an import keeps the ones this computer already has.'),
+                    el('li', {}, 'Turn it on to also save every token, client secret, calendar link and saved sign in. Anyone with the file and its password can use them, so store it safely.'),
+                    el('li', {}, 'Noti cannot recover a lost password. The same file imports on macOS, Windows and GNOME.'))),
                 el('div', {class: 'card'},
+                    field('Password', 'At least 8 characters.', password),
+                    field('Type it again', '', again),
+                    field('Include passwords and tokens', 'Off by default.', toggle(false, on => {
+                        credentials = on;
+                    })),
                     el('div', {class: 'row-actions'},
-                        el('button', {class: 'action', textContent: 'Export…', onclick: () => run('export-settings')}),
-                        el('button', {class: 'action', textContent: 'Import…', onclick: () => run('import-settings')}),
-                        result)),
+                        el('button', {class: 'action', textContent: 'Export…', onclick: doExport}))),
+                el('div', {class: 'card'},
+                    field('Password of the file', 'Leave empty for an older plain file.', unlock),
+                    el('div', {class: 'row-actions'},
+                        el('button', {class: 'action', textContent: 'Import…', onclick: doImport}))),
+                preview,
+                el('div', {class: 'row-actions'}, result),
             ];
         },
     },
     agents: {
-        name: 'Claude and Codex',
+        name: 'Agents',
         status: () => {
-            const connected = ['claude', 'codex'].filter(k => data.hooks[k].connected).length;
+            const connected = Object.values(data.hooks).filter(h => h.connected).length;
             return [connected ? `${connected} connected` : '', connected > 0];
         },
         build: () => [
-            el('h1', {}, 'Claude and Codex'),
-            el('p', {class: 'lead'}, 'Whether Claude Code and Codex are working, waiting for you or done.'),
+            el('h1', {}, 'Agents'),
+            el('p', {class: 'lead'}, 'Whether your coding agents are working, waiting for you or done. Each agent gets its own row, with or without herdr.'),
             guide('Set up', [
-                'Click **Connect** for the app. Noti adds hooks to its settings file, keeping a backup of the original and leaving your own hooks alone.',
+                'Click **Connect** for the agent. Noti adds hooks to its settings, keeping a backup of the original and leaving your own hooks alone.',
                 'Start a new session. Sessions already running are not reported.',
-                'Codex asks you to approve the new hooks the first time it starts. Disconnect removes only Noti\'s hooks.',
+                'Codex asks you to approve the new hooks the first time it starts. Its hooks also report sessions of the ChatGPT app, which show in their own ChatGPT row.',
+                'Disconnect removes only Noti\'s hooks. Tools without hooks, such as Aider and Amp, can report with `noti run NAME -- COMMAND`.',
             ]),
-            el('div', {class: 'card'}, ...['claude', 'codex'].map(key => {
-                const info = data.hooks[key];
-                const name = key === 'claude' ? 'Claude Code' : 'Codex';
-                return field(name, !info.installed ? 'Not installed on this computer.' : (info.connected ? 'Connected.' : 'Not connected.'),
+            el('div', {class: 'card'}, ...Object.entries(data.hooks).map(([key, info]) => {
+                return field(info.name, !info.installed ? 'Not installed on this computer.' : (info.connected ? 'Connected.' : 'Not connected.'),
                     info.installed ? el('button', {class: `action${info.connected ? '' : ' primary'}`, textContent: info.connected ? 'Disconnect' : 'Connect',
                         onclick: async () => {
                             data = await act(info.connected ? 'disconnect' : 'connect', key);
@@ -751,11 +837,12 @@ const SECTIONS = {
                             }, 600);
                         }}) : el('span'));
             })),
+            el('div', {class: 'card'}, field('Ollama', 'Shows the models Ollama has loaded, while it runs. Nothing to set up.', el('span'))),
             el('div', {class: 'card'}, field('herdr', data.herdrInstalled
-                ? 'Installed. The Herdr row shows agents in herdr, on this computer and your other machines.'
-                : 'Not installed. herdr runs coding agents in panes; once it is installed, the Herdr row appears by itself.',
+                ? 'Installed. If you use herdr, the Agents row shows its agents, on this computer and your other machines.'
+                : 'Optional. If you use herdr, which runs coding agents in panes, an Agents row shows them. Noti works without it.',
             data.herdrInstalled ? el('span', {class: 'result ok'}, 'Installed')
-                : el('button', {class: 'action', textContent: 'Install herdr…', onclick: () => act('open-url', 'https://herdr.dev')}))),
+                : el('button', {class: 'action', textContent: 'About herdr…', onclick: () => act('open-url', 'https://herdr.dev')}))),
         ],
     },
     apps: {

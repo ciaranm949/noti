@@ -93,3 +93,9 @@ h2.category + .cards { margin-top: 0; }
 .empty p { margin: 0 0 6px; }
 button.back { margin: -6px 0 12px; padding: 4px 0; border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; }
 button.back:hover { text-decoration: underline; }
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; width: 100%; }
+.theme { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.theme:hover, .theme:focus-visible { border-color: var(--accent); }
+.theme.current { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.theme .swatches { display: flex; gap: 4px; }
+.theme .swatch { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line); }

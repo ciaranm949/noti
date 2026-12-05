@@ -55,6 +55,7 @@ img.icon { background: none; -webkit-mask: none; }
   line-height: 16px;
 }
 .count.pulse { animation: pulse 420ms ease-out; }
+.detail { flex: none; display: flex; align-items: center; gap: 3px; font-size: 12px; font-weight: bold; line-height: 16px; transition: opacity 150ms ease; }
 @keyframes pulse {
   0% { transform: scale(1); }
   38% { transform: scale(1.5); }

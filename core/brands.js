@@ -26,6 +26,11 @@ export const BRANDS = {
     telegram: {icon: 'brand-telegram', color: '#26a5e4'},
     gmail: {icon: 'brand-gmail', color: '#ea4335'},
     claude: {icon: 'brand-claude', color: '#d97757'},
+    gemini: {icon: 'brand-gemini', color: '#8e75b2'},
+    copilot: {icon: 'brand-copilot', color: '#000000'},
+    cursor: {icon: 'brand-cursor', color: '#000000'},
+    opencode: {icon: 'brand-opencode', color: '#211e1e'},
+    ollama: {icon: 'brand-ollama', color: '#000000'},
     imessage: {icon: 'brand-imessage', color: '#34da50'},
 };
 

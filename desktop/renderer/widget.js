@@ -36,7 +36,63 @@ function count(row) {
     return node;
 }
 
+// A small detail where a count would be, such as Weather's chance of rain: a
+// mini icon and a few characters, in the row's text colour. Rows with more
+// than one detail change it on a timer that only touches these nodes.
+const detailBoxes = [];
+let detailTimer = 0;
+
+// Which detail shows now, the same way for every part of the widget: the
+// clock decides, so a full redraw does not restart the rotation.
+function detailIndex(count, seconds) {
+    if (count <= 1 || seconds <= 0)
+        return 0;
+    return Math.floor(Date.now() / (seconds * 1000)) % count;
+}
+
+function detailContent(box) {
+    const entry = box.details[box.index];
+    box.node.replaceChildren();
+    const picture = icon(entry.icon, box.color, 12);
+    const text = el('span', 'detail-text');
+    text.textContent = entry.text;
+    box.node.append(picture, text);
+}
+
+function detail(row) {
+    const node = el('span', 'detail', {color: row.look.name});
+    const box = {node, details: row.details, rotate: row.rotate, color: row.look.name, index: detailIndex(row.details.length, row.rotate)};
+    detailContent(box);
+    if (row.details.length > 1 && row.rotate > 0)
+        detailBoxes.push(box);
+    return node;
+}
+
+// Waits for the next change of detail, then fades each rotating one to its new detail.
+function scheduleDetails() {
+    if (detailBoxes.length === 0)
+        return;
+    const wait = Math.min(...detailBoxes.map(box => box.rotate * 1000 - (Date.now() % (box.rotate * 1000))));
+    detailTimer = setTimeout(() => {
+        for (const box of detailBoxes) {
+            const next = detailIndex(box.details.length, box.rotate);
+            if (next === box.index)
+                continue;
+            box.index = next;
+            box.node.style.opacity = 0;
+            setTimeout(() => {
+                detailContent(box);
+                box.node.style.opacity = 1;
+            }, 150);
+        }
+        scheduleDetails();
+    }, wait + 20);
+}
+
 function render(view) {
+    // The rotation stops here and starts again only for rows that are drawn with details.
+    clearTimeout(detailTimer);
+    detailBoxes.length = 0;
     const t = view.theme;
     const layout = view.layout;
     widget.className = layout === 'standard' ? '' : layout;
@@ -103,6 +159,8 @@ function render(view) {
                 line.append(chip(view, row.running));
             if (row.count !== '')
                 line.append(count(row));
+            else if (row.details.length > 0)
+                line.append(detail(row));
             full.append(line);
         }
         widget.append(full);
@@ -148,6 +206,7 @@ function render(view) {
     const box = widget.getBoundingClientRect();
     // The body's pixel of padding on each side.
     window.noti.send('size', {width: Math.ceil(box.width) + 2, height: Math.ceil(box.height) + 2});
+    scheduleDetails();
 }
 
 window.noti.on('view', render);

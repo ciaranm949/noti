@@ -15,14 +15,14 @@ Noti sits above your windows in a corner of the screen. Rows appear when they ha
 
 - **Teams and Outlook:** unread counts, missed calls, and incoming calls with the caller's name and a pulsing border. Works with the desktop apps or the web apps in Chrome.
 - **Meetings:** the next meeting with a countdown, a reminder and a Join button.
-- **Claude Code, Codex and herdr:** whether each session is running, waiting for you or done.
+- **Coding agents:** Claude Code, Codex, the ChatGPT app, Gemini CLI, Copilot CLI, Cursor, opencode and Grok each get a row showing whether each session is running, waiting for you or done, with no extra tool needed. Ollama shows the models it has loaded. If you use herdr, an Agents row lists its agents too.
 - **Developer services:** GitHub pull requests, checks and failed Actions runs, Jenkins, GitLab, Sentry, Jira, Linear, PagerDuty, Vercel and Netlify.
 - **Tasks:** TickTick, Todoist, Asana, Notion, Microsoft To Do and Apple Reminders.
 - **Mail and chat:** Gmail, Slack, Discord, WhatsApp Web and Telegram Web, plus badges from other desktop apps.
 - **Weather:** the temperature and today's forecast for a place you choose, at the top of the widget.
 - **Your own jobs:** the `noti` command reports any script or long running terminal command.
 - **Calm by design:** four layouts, 16 themes, auto hide with an edge glow, click through mode, do not disturb, quiet hours and snooze.
-- **Sets itself up:** Noti connects Claude Code and Codex, the terminal hook and GitHub sign in for you on first run, then shows what it did, what is left for you, and a short tour you can skip.
+- **Sets itself up:** Noti connects the coding agents it finds, the terminal hook and GitHub sign in for you on first run, then shows what it did, what is left for you, and a short tour you can skip.
 - **One widget everywhere:** the same rows, lists and settings on Windows, macOS and Linux.
 
 ## Install
@@ -67,7 +67,7 @@ The app needs a system tray (KDE, XFCE, Cinnamon, MATE and most others have one)
 
 ## Getting started
 
-1. Start Noti. It sets up what needs no decision from you and tells you what it did: Claude Code and Codex hooks, a terminal hook, the `noti` command and GitHub sign in through the GitHub CLI if you use it.
+1. Start Noti. It sets up what needs no decision from you and tells you what it did: Coding agent hooks, a terminal hook, the `noti` command and GitHub sign in through the GitHub CLI if you use it.
 2. Open **Settings** from the tray icon. **Setup** lists every step with a button for anything left, and each service has its own page with a guide, masked fields and a **Test** button.
 3. For Teams, Outlook and other mail and chat tabs in Chrome, open the Chrome extension's page in Settings, under **Integrations**. Without it Noti still reads the Teams and Outlook desktop apps.
 
@@ -84,7 +84,7 @@ The app needs a system tray (KDE, XFCE, Cinnamon, MATE and most others have one)
 | **GitHub.** Your pull requests with their checks, and reviews asked of you. | <img src="docs/screenshots/widget-prs.png" alt="Pull requests"> |
 | **Meetings.** The next meeting counts down and turns orange ten minutes before. | <img src="docs/screenshots/widget-meeting.png" alt="Meetings"> |
 | **Teams list.** Which Teams sections have something new. Click one to open it. | <img src="docs/screenshots/widget-teams.png" alt="Teams list"> |
-| **Agents.** Each herdr workspace and its status, grouped by machine. | <img src="docs/screenshots/widget-agents.png" alt="Agent list"> |
+| **Agents.** If you use herdr: each workspace and its status, grouped by machine. | <img src="docs/screenshots/widget-agents.png" alt="Agent list"> |
 | **Compact.** A row of icons, with the same lists and call alert. | <img src="docs/screenshots/widget-compact-agents.png" alt="Compact layout"> |
 | **Strip and dot.** Even smaller layouts. | <img src="docs/screenshots/widget-strip.png" alt="Strip layout"> <img src="docs/screenshots/widget-dot.png" alt="Dot layout"> |
 | **Click through.** A coloured border shows that clicks pass to the window underneath. | <img src="docs/screenshots/widget-click-through.png" alt="Click through mode"> |
@@ -113,9 +113,9 @@ Noti runs on your computer and talks to the services you set up, directly. The C
 - **A Teams or Outlook count looks wrong:** open DevTools on that tab and look for `[noti]` console lines, which say how each reading was made.
 - **A service shows an error:** open its page in Settings and press **Test**.
 - **Linux logs:** `journalctl --user -b -o cat | grep noti:`
-- **Herdr row is empty:** make sure herdr is running (`herdr status`).
+- **The Agents row is missing:** it is only for agents running in herdr, an optional tool. Without herdr your agents have their own rows once they are connected (Settings, Agents). If you do use herdr, make sure it is running (`herdr status`).
 
-To remove Noti, first run `noti disconnect claude` and `noti disconnect codex` to take out their hooks. Then:
+To remove Noti, first run `noti disconnect APP` for each agent you connected (`claude`, `codex`, `gemini`, `copilot`, `cursor`, `opencode`, `grok`) to take out its hooks. Then:
 
 - **Windows:** **Settings > Apps**. This also removes the `noti` command and start at login. The terminal hook block in your PowerShell profile stays and does nothing without `noti`.
 - **macOS:** delete Noti.app, and `/usr/local/bin/noti` if you installed the command.

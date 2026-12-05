@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {makeBundle, readBundle} from '../transfer.js';
+import {describeImport, isEncryptedExport, joinSalted, makeBundle, passwordProblem, readBundle, readExport, splitSalted} from '../transfer.js';
 import {mergeConfig} from '../common.js';
 
 test('an export leaves credentials out', () => {
@@ -67,4 +67,80 @@ test('an import refuses names that only exist on Object.prototype', () => {
         const read = readBundle(text);
         assert.deepEqual(read.settings ?? {}, {}, JSON.stringify(settings));
     }
+});
+
+const SECRETS = mergeConfig({
+    github: {token: 'ghp_secret'}, jenkins: {url: 'https://j', token: 'jtok'}, ticktick: {clientId: 'id', clientSecret: 'shh'},
+    calendar: {ics: ['https://secret/link.ics']}, sentry: {token: 'sentrytok', organization: 'acme'},
+});
+const SIGN_INS = {'mstodo.json': {refresh_token: 'r', access_token: 'a', expires: 5}, 'ticktick.json': {access_token: 't', saved: 1}, 'other.json': {x: 1}};
+
+test('an export has credentials only when asked', () => {
+    const plain = JSON.stringify(makeBundle({theme: 'nord'}, SECRETS, '3.0.0'));
+    for (const secret of ['ghp_secret', 'jtok', 'shh', 'secret/link', 'sentrytok'])
+        assert.ok(!plain.includes(secret), secret);
+    assert.ok(!('credentials' in JSON.parse(plain)));
+    const bundle = makeBundle({theme: 'nord'}, SECRETS, '3.0.0', SIGN_INS);
+    assert.equal(bundle.format, 'noti-export');
+    assert.equal(bundle.version, 2);
+    const full = JSON.stringify(bundle);
+    for (const secret of ['ghp_secret', 'jtok', 'shh', 'secret/link', 'sentrytok'])
+        assert.ok(full.includes(secret), secret);
+    assert.deepEqual(Object.keys(bundle.credentials.files), ['mstodo.json', 'ticktick.json']);
+    // Credentials are kept apart from the plain settings.
+    assert.equal(bundle.config.github.token, undefined);
+});
+
+test('credentials round trip and describe themselves', () => {
+    const back = readBundle(JSON.stringify(makeBundle({theme: 'nord'}, SECRETS, '3.0.0', SIGN_INS)));
+    assert.equal(back.hasCredentials, true);
+    assert.equal(back.skipped, 0);
+    assert.equal(back.config.github.token, 'ghp_secret');
+    assert.equal(back.config.ticktick.clientSecret, 'shh');
+    assert.deepEqual(back.config.calendar.ics, ['https://secret/link.ics']);
+    assert.equal(back.config.sentry.token, 'sentrytok');
+    assert.deepEqual(back.files['mstodo.json'], SIGN_INS['mstodo.json']);
+    assert.equal(back.config.jenkins.url, undefined);
+    assert.match(describeImport(back).join('\n'), /Passwords and tokens: 5 saved in settings and 2 saved sign ins/);
+    const without = readBundle(JSON.stringify(makeBundle({theme: 'nord'}, SECRETS, '3.0.0')));
+    assert.equal(without.hasCredentials, false);
+    assert.equal(without.config.github.token, undefined);
+    assert.match(describeImport(without).join('\n'), /No passwords or tokens/);
+});
+
+test('bad credentials in a file are dropped', () => {
+    const text = JSON.stringify({format: 'noti-export', version: 2, settings: {}, config: {},
+        credentials: {config: {github: {token: 5, drafts: false}, nope: {token: 'x'}}, files: {'mstodo.json': {refresh_token: 1}, 'evil.json': {a: 1}}}});
+    const back = readBundle(text);
+    assert.deepEqual(back.config, {});
+    assert.deepEqual(back.files, {});
+    assert.equal(back.skipped, 5);
+});
+
+test('a version 1 file never brings credentials', () => {
+    const back = readBundle(JSON.stringify({kind: 'noti-settings', version: 1, settings: {}, config: {}, credentials: {config: {github: {token: 'x'}}}}));
+    assert.equal(back.hasCredentials, false);
+    assert.deepEqual(back.config, {});
+});
+
+test('text that is not an export reads as a wrong password', () => {
+    for (const text of ['\u0001\u0002 garbage', '{"a":1}', '{"kind":"noti-settings","version":1}'])
+        assert.throws(() => readExport(text), /Wrong password or not a Noti export/);
+    assert.ok(readExport(JSON.stringify(makeBundle({}, SECRETS, '3.0.0'))));
+});
+
+test('the encrypted container is told apart and split', () => {
+    const file = joinSalted(new Uint8Array(8).fill(7), new Uint8Array(16).fill(9));
+    assert.equal(isEncryptedExport(file), true);
+    assert.equal(isEncryptedExport(new TextEncoder().encode('{"kind":"noti-settings"}      ')), false);
+    const {salt, data} = splitSalted(file);
+    assert.deepEqual([...salt], Array(8).fill(7));
+    assert.equal(data.length, 16);
+    assert.throws(() => splitSalted(new Uint8Array(40)), /Wrong password/);
+});
+
+test('a password needs length and a match', () => {
+    assert.match(passwordProblem('short', 'short'), /at least 8/);
+    assert.match(passwordProblem('longenough', 'different1'), /not the same/);
+    assert.equal(passwordProblem('longenough', 'longenough'), '');
 });

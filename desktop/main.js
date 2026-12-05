@@ -22,16 +22,16 @@ import {fetchText, run, which, writePrivate} from './lib/util.js';
 import {windowColors} from './lib/windowcolors.js';
 import {brandColor, iconFor} from './shared/core/brands.js';
 import {DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
-import {hooksOutdated} from './shared/core/hooks.js';
+import {HOOK_APPS, HOOK_APP_KEYS, hooksOutdated} from './shared/core/hooks.js';
 import {PROVIDER_LIST} from './shared/core/providers.js';
 import {ALERT_RULES, LAYOUTS, SNOOZES, isSnoozed, orderRows} from './shared/core/qol.js';
-import {SESSION_APPS} from './shared/core/sessions.js';
 import {THEMES, paletteFor} from './shared/core/themes.js';
 import {TOUR_STEPS, stepText} from './shared/core/tour.js';
 import {CATEGORIES, catalogFor, searchText, statusKind} from './shared/core/catalog.js';
 import {geocodeUrl, parseGeocode} from './shared/core/weather.js';
 import {WEB_APPS} from './shared/core/webapps.js';
-import {makeBundle, readBundle} from './shared/core/transfer.js';
+import {CREDENTIAL_FILE_NAMES, EXPORT_EXTENSION, describeImport, isEncryptedExport, makeBundle, passwordProblem, readBundle, readExport} from './shared/core/transfer.js';
+import {decryptText, encryptText} from './lib/exportcrypt.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const isMac = process.platform === 'darwin';
@@ -41,8 +41,7 @@ const HOVER_POLL_MS = 80;
 const DRAG_THRESHOLD = 6;
 const SNAP_DISTANCE = 70;
 const INTEGRATIONS = [
-    ['claude', 'Claude Code'],
-    ['codex', 'Codex'],
+    ...HOOK_APP_KEYS.map(app => [app, HOOK_APPS[app].name]),
     ['github', 'GitHub'],
     ['jenkins', 'Jenkins'],
     ['calendar', 'Calendar'],
@@ -153,15 +152,26 @@ class NotiApp {
             }
         });
         this.model.on('menu', () => this.updateMenuSoon());
+        // Auto hide and click through cannot both be on: the one switched on last wins.
+        // An old settings file with both keeps click through.
+        if (this.settings.get('ghost') && this.settings.get('autoHide'))
+            this.settings.set('autoHide', false);
         this.settings.on('changed', key => {
+            if (key === 'ghost' && this.settings.get('ghost'))
+                this.settings.set('autoHide', false);
+            if (key === 'autoHide' && this.settings.get('autoHide'))
+                this.settings.set('ghost', false);
             if (key === 'shortcuts')
                 this.registerShortcuts();
             if (key === 'layout') {
                 this.model.trayOpen = false;
                 this.model.refresh();
             }
-            if (key === 'theme')
+            if (key === 'theme') {
+                // A saved theme ends any preview.
+                this.setThemePreview(null);
                 this.sendColors();
+            }
             this.applyMode();
             this.updateMenuSoon();
         });
@@ -931,6 +941,7 @@ class NotiApp {
         win.once('ready-to-show', () => win.show());
         win.on('closed', () => {
             this.settingsWindow = null;
+            this.setThemePreview(null);
         });
     }
 
@@ -984,10 +995,25 @@ class NotiApp {
         return {x: Math.round(Math.min(Math.max(x, area.x), area.x + area.width - width)), y: Math.round(y)};
     }
 
+    // The theme being previewed from the settings window, or the saved one.
+    shownTheme() {
+        return this.model.themePreview ?? this.settings.get('theme');
+    }
+
+    // Shows a theme on the widget and the settings window without saving it. null ends the preview.
+    setThemePreview(id) {
+        const next = id && Object.hasOwn(THEMES, id) ? id : null;
+        if (next === (this.model.themePreview ?? null))
+            return;
+        this.model.themePreview = next;
+        this.model.changed();
+        this.sendColors();
+    }
+
     // The other windows take their colours from the theme: send them again
     // when it changes.
     sendColors() {
-        const colors = windowColors(this.settings.get('theme'));
+        const colors = windowColors(this.shownTheme());
         for (const win of [this.settingsWindow, this.welcomeWindow, this.shortcutWindow]) {
             if (win && !win.isDestroyed())
                 win.webContents.send('colors', colors);
@@ -1139,9 +1165,9 @@ class NotiApp {
         }
         return {
             settings: this.settings.values,
-            colors: windowColors(this.settings.get('theme')),
+            colors: windowColors(this.shownTheme()),
             config: this.model.config,
-            themes: Object.entries(THEMES).map(([id, {name}]) => [id, name]),
+            themes: Object.entries(THEMES).map(([id, t]) => [id, t.name, t.bg, t.text, t.accent]),
             rows: orderRows(Object.keys(SOURCES), this.settings.get('rowOrder')).map(key => [key, SOURCES[key].name]),
             layouts: Object.entries(LAYOUTS),
             alertRules: Object.entries(ALERT_RULES),
@@ -1149,10 +1175,9 @@ class NotiApp {
             status,
             setup: this.setupItems(),
             providers: PROVIDER_LIST.map(({key, name, icon, unit, guide, fields, tokenUrl}) => ({key, name, icon, unit, guide, fields, tokenUrl})),
-            hooks: {
-                claude: {installed: this.model.hookApps.claude, connected: this.model.hooks.claude},
-                codex: {installed: this.model.hookApps.codex, connected: this.model.hooks.codex},
-            },
+            hooks: Object.fromEntries(HOOK_APP_KEYS.map(app => [app, {
+                name: HOOK_APPS[app].name, installed: this.model.hookApps[app], connected: this.model.hooks[app],
+            }])),
             platform: process.platform,
             apps: this.appStatus(),
             accessibility: !isMac || this.accessibilityTrusted(),
@@ -1202,50 +1227,83 @@ class NotiApp {
         this.model.reloadConfig();
     }
 
-    // Writes the looks and integration settings, without credentials, to a file.
-    exportSettings(file) {
-        const bundle = makeBundle(this.settings.values, this.model.config, app.getVersion());
-        fs.writeFileSync(file, `${JSON.stringify(bundle, null, 2)}\n`);
+    // Writes the looks and integration settings to an encrypted file, with
+    // every credential too when asked, including the saved sign ins.
+    async exportSettings(file, password, credentials) {
+        const files = credentials ? Object.fromEntries(CREDENTIAL_FILE_NAMES.map(name => [name, this.model.readData(name)])) : null;
+        const bundle = makeBundle(this.settings.values, this.model.config, app.getVersion(), files);
+        fs.writeFileSync(file, await encryptText(`${JSON.stringify(bundle)}\n`, password), {mode: 0o600});
     }
 
-    // Applies an export. Throws a message fit to show when the file is not one.
-    importSettings(file) {
-        const {settings, config, skipped} = readBundle(fs.readFileSync(file, 'utf8'));
+    // Reads an export, asking for the password when it is encrypted. Throws a
+    // message fit to show when the file or the password is wrong.
+    async readExportFile(file, password) {
+        const bytes = fs.readFileSync(file);
+        if (!isEncryptedExport(bytes))
+            return readBundle(bytes.toString('utf8'));
+        if (!password)
+            throw new Error('Type the password for this file first.');
+        return readExport(await decryptText(bytes, password));
+    }
+
+    // Applies what readExportFile returned.
+    applyImport({settings, config, files, skipped}) {
         for (const [name, value] of Object.entries(settings))
             this.settings.set(name, value);
         for (const [section, values] of Object.entries(config))
             this.saveConfig(section, values);
+        for (const [name, value] of Object.entries(files))
+            this.model.writeData(name, value);
         return skipped;
     }
 
     async settingsAction(name, arg) {
         switch (name) {
         case 'export-settings': {
+            const problem = passwordProblem(arg?.password, arg?.again);
+            if (problem)
+                return {message: problem};
             const {canceled, filePath} = await dialog.showSaveDialog(this.settingsWindow, {
-                title: 'Export Noti settings', defaultPath: 'noti-settings.json', filters: [{name: 'Noti settings', extensions: ['json']}],
+                title: 'Export Noti settings', defaultPath: `noti-settings.${EXPORT_EXTENSION}`, filters: [{name: 'Noti export', extensions: [EXPORT_EXTENSION]}],
             });
             if (canceled || !filePath)
                 return {message: ''};
             try {
-                this.exportSettings(filePath);
-                return {message: 'Exported. Credentials are not included.', ok: true};
+                await this.exportSettings(filePath, arg.password, arg.credentials === true);
+                return {message: `Exported to an encrypted file${arg.credentials === true ? ', with passwords and tokens' : ''}. Keep the password: it cannot be recovered.`, ok: true};
             } catch (e) {
                 return {message: `Could not export: ${e.message}`};
             }
         }
         case 'import-settings': {
             const {canceled, filePaths} = await dialog.showOpenDialog(this.settingsWindow, {
-                title: 'Import Noti settings', properties: ['openFile'], filters: [{name: 'Noti settings', extensions: ['json']}],
+                title: 'Import Noti settings', properties: ['openFile'], filters: [{name: 'Noti export', extensions: [EXPORT_EXTENSION, 'json']}],
             });
             if (canceled || !filePaths[0])
                 return {message: ''};
             try {
-                const skipped = this.importSettings(filePaths[0]);
-                return {message: `Imported${skipped ? `, ${skipped} unknown or invalid values skipped` : ''}. Your credentials are unchanged.`, ok: true, data: this.settingsData()};
+                this.pendingImport = await this.readExportFile(filePaths[0], arg?.password);
+                return {message: '', preview: describeImport(this.pendingImport)};
+            } catch (e) {
+                this.pendingImport = null;
+                return {message: e.message};
+            }
+        }
+        case 'import-apply': {
+            const pending = this.pendingImport;
+            this.pendingImport = null;
+            if (!pending)
+                return {message: 'Choose a file to import first.'};
+            try {
+                const skipped = this.applyImport(pending);
+                return {message: `Imported${skipped ? `, ${skipped} unknown or invalid values skipped` : ''}.${pending.hasCredentials ? '' : ' Your passwords and tokens are unchanged.'}`, ok: true, data: this.settingsData()};
             } catch (e) {
                 return {message: e.message};
             }
         }
+        case 'import-cancel':
+            this.pendingImport = null;
+            return {message: ''};
         case 'tour':
             this.openWelcome('tour');
             return null;
@@ -1262,11 +1320,11 @@ class NotiApp {
             return this.settingsData();
         }
         case 'connect':
-            if (arg === 'claude' || arg === 'codex')
+            if (HOOK_APP_KEYS.includes(arg))
                 this.connectHooks(arg);
             return this.settingsData();
         case 'disconnect':
-            if (arg === 'claude' || arg === 'codex') {
+            if (HOOK_APP_KEYS.includes(arg)) {
                 try {
                     setHooks(arg, false);
                 } catch (e) {
@@ -1320,6 +1378,9 @@ class NotiApp {
         case 'shortcuts':
             this.openShortcuts();
             return null;
+        case 'preview-theme':
+            this.setThemePreview(typeof arg === 'string' ? arg : null);
+            return null;
         case 'click-through':
             // The same path as the tray menu and the shortcut.
             if (Boolean(arg) !== this.settings.get('ghost'))
@@ -1334,12 +1395,12 @@ class NotiApp {
     }
 
     connectHooks(key) {
-        const name = SESSION_APPS[key].name;
+        const name = HOOK_APPS[key].name;
         try {
             setHooks(key, true);
             this.model.checkHooks();
             this.notify(`${name} connected`, key === 'codex'
-                ? 'Codex asks you to approve the new hooks the next time it starts.'
+                ? 'Codex asks you to approve the new hooks the next time it starts. The ChatGPT app reports through the same hooks.'
                 : `New ${name} sessions report to Noti.`);
         } catch (e) {
             this.notify(`Could not connect ${name}`, e.message);
@@ -1358,11 +1419,15 @@ class NotiApp {
         const item = (key, name, hint, state, reason = '', ask = false) => ({key, name, hint, state, reason, ask});
         const claude = hooks('claude');
         const codex = hooks('codex');
+        // Agents other than Claude Code and Codex are listed only when they are installed.
+        const others = HOOK_APP_KEYS.filter(app => app !== 'claude' && app !== 'codex' && hooks(app).installed).map(app =>
+            item(app, HOOK_APPS[app].name, 'Sessions report to Noti, so you see which need you.', hooks(app).connected ? 'done' : 'todo'));
         return [
             item('claude', 'Claude Code', 'Sessions report to Noti, so you see which need you.',
                 !claude.installed ? 'unavailable' : (claude.connected ? 'done' : 'todo'), 'Claude Code is not installed.'),
-            item('codex', 'Codex', 'Sessions report to Noti. Codex asks you to approve the hook once.',
+            item('codex', 'Codex', 'Sessions report to Noti, also those of the ChatGPT app. Codex asks you to approve the hook once.',
                 !codex.installed ? 'unavailable' : (codex.connected ? 'done' : 'todo'), 'Codex is not installed.'),
+            ...others,
             this.profileBlocked
                 ? item('shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs. PowerShell scripts are turned off on this computer, so setting this up allows them for your user (the RemoteSigned policy, as PowerShell 7 has) and adds the hook.',
                     'todo', '', true)
@@ -1387,6 +1452,11 @@ class NotiApp {
         switch (key) {
         case 'claude':
         case 'codex':
+        case 'gemini':
+        case 'copilot':
+        case 'cursor':
+        case 'opencode':
+        case 'grok':
             if (on)
                 this.connectHooks(key);
             else {
@@ -1459,7 +1529,7 @@ class NotiApp {
     // Hooks from before they sent the herdr pane are written again, so a
     // session open in herdr is not shown twice.
     updateHooks() {
-        for (const key of ['claude', 'codex']) {
+        for (const key of HOOK_APP_KEYS) {
             let text = '';
             try {
                 text = fs.readFileSync(hookFile(key), 'utf8');
@@ -1484,14 +1554,14 @@ class NotiApp {
         // Hooks, the terminal hook (its own folder goes on the path, so no
         // password is needed) and the GitHub CLI's sign in. On Windows the
         // command goes on the user's path instead.
-        const quiet = isWindows ? ['claude', 'codex', 'command', 'shell', 'github'] : ['claude', 'codex', 'github', 'shell', 'menu'];
+        const quiet = isWindows ? [...HOOK_APP_KEYS, 'command', 'shell', 'github'] : [...HOOK_APP_KEYS, 'github', 'shell', 'menu'];
         for (const key of quiet) {
             const item = this.setupItems().find(i => i.key === key);
             if (item?.state !== 'todo' || item.ask)
                 continue;
             try {
                 const text = await this.setupStep(key, true);
-                if (key === 'claude' || key === 'codex')
+                if (HOOK_APP_KEYS.includes(key))
                     done.push(`connected ${item.name}`);
                 else if (text)
                     done.push(text);

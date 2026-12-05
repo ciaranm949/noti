@@ -1,5 +1,5 @@
-// Takes Noti's hooks out of the user's own files: the Claude Code and Codex
-// hooks and the terminal hook block. Used by "Remove Noti from this
+// Takes Noti's hooks out of the user's own files: the coding agent hooks
+// and the terminal hook block. Used by "Remove Noti from this
 // computer" in Settings and by `noti uninstall-cleanup`, which installers
 // run. The folders are passed in, so a test can use a fake home.
 import fs from 'node:fs';
@@ -7,7 +7,7 @@ import os from 'node:os';
 
 import {hookFile, setHooks} from '../cli.js';
 import {hasBlock, shellPlan} from '../shared/core/shellsetup.js';
-import {hasHooks} from '../shared/core/hooks.js';
+import {HOOK_APP_KEYS, hasHooks} from '../shared/core/hooks.js';
 import {setShell} from './setup.js';
 
 // Every terminal startup file Noti may have written to, whichever shell the
@@ -31,7 +31,7 @@ export function shellPlans(home, env, platform) {
 export function removeIntegrations({home = os.homedir(), env = process.env, platform = process.platform} = {}) {
     const removed = [];
     const problems = [];
-    for (const app of ['claude', 'codex']) {
+    for (const app of HOOK_APP_KEYS) {
         try {
             const file = hookFile(app, home);
             if (!fs.existsSync(file) || !hasHooks(fs.readFileSync(file, 'utf8'), app))

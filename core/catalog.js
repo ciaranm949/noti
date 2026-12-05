@@ -56,9 +56,23 @@ export const CATALOG = [
     {key: 'claude', page: 'agents', name: 'Claude Code', icon: 'claude', category: 'agents',
         about: 'Whether each session is working, waiting for you or done.', words: 'anthropic ai agent sessions hooks'},
     {key: 'codex', page: 'agents', name: 'Codex', icon: 'codex', category: 'agents',
-        about: 'Whether each session is working, waiting for you or done.', words: 'openai ai agent sessions hooks'},
-    {key: 'herdr', page: 'agents', name: 'herdr', icon: 'agents', category: 'agents',
-        about: 'Coding agents in herdr, on this computer and your other machines.', words: 'agents terminal panes workspaces remote ai'},
+        about: 'Whether each Codex session in the terminal or an editor is working, waiting for you or done.', words: 'openai ai agent sessions hooks cli'},
+    {key: 'chatgpt', page: 'agents', name: 'ChatGPT app', icon: 'chatgpt', category: 'agents',
+        about: 'Codex sessions started in the ChatGPT desktop app, kept apart from Codex in the terminal. Connected with Codex.', words: 'openai chatgpt desktop codex ai agent sessions hooks'},
+    {key: 'gemini', page: 'agents', name: 'Gemini CLI', icon: 'agents', category: 'agents',
+        about: 'Whether each Gemini CLI session is working, waiting for you or done.', words: 'google ai agent sessions hooks'},
+    {key: 'copilot', page: 'agents', name: 'Copilot CLI', icon: 'agents', category: 'agents',
+        about: 'Whether each GitHub Copilot CLI session is working, waiting for you or done.', words: 'github ai agent sessions hooks'},
+    {key: 'cursor', page: 'agents', name: 'Cursor CLI', icon: 'agents', category: 'agents',
+        about: 'Whether each Cursor agent session is working or done. Cursor\'s hooks are less complete in the terminal.', words: 'cursor-agent ai agent sessions hooks'},
+    {key: 'opencode', page: 'agents', name: 'opencode', icon: 'agents', category: 'agents',
+        about: 'Whether each opencode session is working, waiting for you or done, through a small plugin.', words: 'ai agent sessions plugin'},
+    {key: 'grok', page: 'agents', name: 'Grok', icon: 'grok', category: 'agents',
+        about: 'Whether each Grok Build session is working or done.', words: 'xai ai agent sessions hooks'},
+    {key: 'ollama', page: 'agents', name: 'Ollama', icon: 'agents', category: 'agents',
+        about: 'The models Ollama has loaded. The row shows only while Ollama is running.', words: 'local models llm llama server'},
+    {key: 'herdr', page: 'agents', name: 'Agents in herdr', icon: 'agents', category: 'agents',
+        about: 'If you use herdr: the coding agents in its panes, on this computer and your other machines.', words: 'agents herdr terminal panes workspaces remote ai'},
     {key: 'terminal', page: 'setup', name: 'Terminal commands', icon: 'jobs', category: 'agents',
         about: 'Commands that run longer than ten seconds, then whether they passed.', words: 'shell zsh bash fish powershell jobs noti command scripts builds'},
     {key: 'ticktick', page: 'ticktick', name: 'TickTick', icon: 'tasks', category: 'tasks',
@@ -116,9 +130,9 @@ export function statusKind(text) {
         return 'on';
     if (/^(set up|add a token|sign in|connect)$/.test(value) || value === '')
         return 'todo';
-    if (/^(not installed|Mac only)$/.test(value))
+    if (/^(not installed|not running|Mac only)$/.test(value))
         return 'missing';
-    if (/^(connected|installed|checking…|all fine|none due|none yet|Outlook|in Chrome)/.test(value) || /^\d/.test(value) || /links?$/.test(value))
+    if (/^(connected|installed|running|checking…|all fine|none due|none yet|Outlook|in Chrome)/.test(value) || /^\d/.test(value) || /links?$/.test(value))
         return 'on';
     return 'problem';
 }

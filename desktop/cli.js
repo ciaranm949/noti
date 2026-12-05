@@ -1,4 +1,4 @@
-// noti: report jobs to the Noti widget, and connect Claude Code and Codex.
+// noti: report jobs to the Noti widget, and connect coding agents.
 // The Windows and Mac version of gnome-extension/noti-cli.py; Noti runs it
 // with its own copy of Node.
 import {spawn} from 'node:child_process';
@@ -7,18 +7,18 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-import {HOOK_PORT, codexHooksOn, hasHooks, withCodexHooksFeature, withHooks} from './shared/core/hooks.js';
+import {HOOK_APPS, HOOK_APP_KEYS, HOOK_PORT, codexHooksOn, hasHooks, ownHooksText, withCodexHooksFeature, withHooks} from './shared/core/hooks.js';
 
 const BASE = `http://127.0.0.1:${process.env.NOTI_PORT || HOOK_PORT}`;
 const STATUSES = ['working', 'waiting', 'done', 'failed', 'idle'];
-const APPS = ['claude', 'codex'];
+const APPS = HOOK_APP_KEYS;
 const USAGE = `Usage:
   noti set ID [--title T] [--status S] [--detail D] [--url U] [--ttl SECONDS] [--quiet]
   noti run ID [--title T] [--detail D] [--url U] -- COMMAND [ARGS...]
   noti clear ID
   noti list
-  noti connect claude|codex
-  noti disconnect claude|codex
+  noti connect ${APPS.join('|')}
+  noti disconnect ${APPS.join('|')}
   noti shell-hook bash|zsh|fish|powershell   (prints a script that reports long commands)
   noti setup [status|run|shell|no-shell]   (sets Noti up: hooks, terminal hook)
   noti uninstall-cleanup   (removes the hooks and terminal hook; installers run it)
@@ -27,7 +27,7 @@ Statuses: ${STATUSES.join(', ')}. A done or failed job shows in Noti until
 you click it, and clears itself after a day.`;
 
 export function hookFile(app, home = os.homedir()) {
-    return app === 'claude' ? path.join(home, '.claude', 'settings.json') : path.join(home, '.codex', 'hooks.json');
+    return path.join(home, ...HOOK_APPS[app].file);
 }
 
 // JSON saved by Windows tools can start with a byte order mark.
@@ -60,11 +60,23 @@ function writeKeepingBackup(file, text) {
     fs.renameSync(tmp, target);
 }
 
-// Adds or removes Noti's hooks. Throws when the app is not installed.
+// Adds or removes Noti's hooks. Throws when the app is not installed. Apps
+// with a file of Noti's own (Grok, Copilot CLI, opencode) get it written or
+// deleted; for the others only Noti's entries in the user's file change.
 export function setHooks(app, connect, {home = os.homedir(), platform = process.platform} = {}) {
     const file = hookFile(app, home);
-    if (!fs.existsSync(path.dirname(file)))
-        throw new Error(`${path.dirname(file)} not found; is ${app} installed?`);
+    const spec = HOOK_APPS[app];
+    if (!fs.existsSync(path.join(home, ...spec.dir)))
+        throw new Error(`${path.join(home, ...spec.dir)} not found; is ${spec.name} installed?`);
+    if (spec.own) {
+        if (connect) {
+            fs.mkdirSync(path.dirname(file), {recursive: true});
+            fs.writeFileSync(file, ownHooksText(app, platform));
+        } else {
+            fs.rmSync(file, {force: true});
+        }
+        return file;
+    }
     const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
     const data = withHooks(text.trim() ? parseJson(text) : {}, app, connect, platform);
     writeKeepingBackup(file, `${JSON.stringify(data, null, 2)}\n`);
@@ -200,9 +212,13 @@ export async function main(argv) {
     if (command === 'connect' || command === 'disconnect') {
         const app = args[0];
         if (!APPS.includes(app))
-            throw new Error(`${command} needs claude or codex`);
+            throw new Error(`${command} needs one of ${APPS.join(', ')}`);
         const file = setHooks(app, command === 'connect');
         console.log(`${command === 'connect' ? 'Connected' : 'Disconnected'} ${app} (${file})`);
+        if (app === 'codex' && command === 'connect')
+            console.log('ChatGPT desktop app sessions report through the same hooks and show in their own row.');
+        if (app === 'cursor' && command === 'connect')
+            console.log('Cursor runs hooks in its terminal agent only in some versions; the IDE agent always does.');
         if (app === 'codex' && command === 'connect')
             console.log('Codex asks you to approve the new hooks the next time it starts.');
         if (app === 'codex' && command === 'connect') {
@@ -218,8 +234,9 @@ export async function main(argv) {
         if (what === 'status') {
             const plan = currentShell();
             console.log(JSON.stringify({
-                claude: {installed: fs.existsSync(path.dirname(hookFile('claude'))), connected: hooksConnected('claude')},
-                codex: {installed: fs.existsSync(path.dirname(hookFile('codex'))), connected: hooksConnected('codex')},
+                ...Object.fromEntries(APPS.map(app => [app, {
+                    installed: fs.existsSync(path.join(os.homedir(), ...HOOK_APPS[app].dir)), connected: hooksConnected(app),
+                }])),
                 shell: {shell: plan?.shell ?? null, file: plan?.file ?? null, installed: shellInstalled(plan)},
             }));
         } else if (what === 'shell' || what === 'no-shell') {

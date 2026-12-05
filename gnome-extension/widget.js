@@ -17,6 +17,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // Logic shared with the Windows and Mac app, inlined here by the build
 // (scripts/inline-core.py), because widget.js cannot import sibling files.
 // @include core/sessions.js
+// @include core/ollama.js
 // @include core/jobs.js
 // @include core/github.js
 // @include core/jenkins.js
@@ -58,7 +59,7 @@ const SHORTCUTS = [
     ['toggle-hidden', 'Show or hide widget'],
     ['toggle-ghost', 'Click through'],
     ['toggle-teams', 'Teams list'],
-    ['toggle-agents', 'Herdr list'],
+    ['toggle-agents', 'Agents list'],
     ['quick', 'Quick list: what is waiting'],
     ['toggle-dnd', 'Do not disturb'],
 ];
@@ -85,6 +86,29 @@ const ICS_POLL_SECONDS = 900;
 // Outlook meetings from the Chrome extension older than this are dropped.
 const WEB_MEETINGS_STALE_SECONDS = 3 * 3600;
 const HOOK_MARK = '127.0.0.1:47821/hook/';
+// Each agent's folder and hooks file under the home folder, as HOOK_APPS in
+// core/hooks.js has them. A test keeps the two in step.
+const HOOK_DIRS = {
+    claude: ['.claude'],
+    codex: ['.codex'],
+    gemini: ['.gemini'],
+    grok: ['.grok'],
+    cursor: ['.cursor'],
+    copilot: ['.copilot'],
+    opencode: ['.config', 'opencode'],
+};
+const HOOK_PATHS = {
+    claude: ['.claude', 'settings.json'],
+    codex: ['.codex', 'hooks.json'],
+    gemini: ['.gemini', 'settings.json'],
+    grok: ['.grok', 'hooks', 'noti.json'],
+    cursor: ['.cursor', 'hooks.json'],
+    copilot: ['.copilot', 'hooks', 'noti.json'],
+    opencode: ['.config', 'opencode', 'plugins', 'noti.js'],
+};
+const HOOK_NAMES = {
+    claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', grok: 'Grok', cursor: 'Cursor', copilot: 'Copilot CLI', opencode: 'opencode',
+};
 // @include core/themes.js
 // @include core/brands.js
 const AUTO_HIDE_DELAY_US = 1200 * 1000;
@@ -264,12 +288,23 @@ export default class NotiWidget {
         this._http = new Soup.Session({timeout: 20});
         this._sessions = this._loadMap('sessions.json');
         this._jobs = this._loadMap('jobs.json');
-        this._hooks = {claude: false, codex: false};
-        this._hooksOutdated = {claude: false, codex: false};
+        this._hooks = Object.fromEntries(Object.keys(HOOK_PATHS).map(app => [app, false]));
+        this._hooksOutdated = {...this._hooks};
+        this._hookApps = {...this._hooks};
+        // Which row each Codex session belongs to, so its rollout file is read once.
+        this._codexApps = new Map();
+        // The models Ollama has loaded, or null while it does not answer.
+        this._ollama = null;
         this._prs = null;
         this._jenkins = null;
         // The forecast for the chosen place, from Open-Meteo.
         this._weather = null;
+        // The details that rotate beside the Weather row, which one shows, and the timer that changes it.
+        this._details = [];
+        this._detailRotate = 0;
+        this._detailIndex = 0;
+        this._detailTimer = 0;
+        this._detailTimerSeconds = 0;
         this._providerData = {};
         // System, read from this computer.
         this._localData = {};
@@ -289,8 +324,14 @@ export default class NotiWidget {
         this._startServer();
         this._packChrome().catch(e => console.error(`noti: cannot pack the Chrome extension: ${e.message}`));
 
+        // An old settings file with both on keeps click through.
+        if (this._settings.get_boolean('ghost') && this._settings.get_boolean('auto-hide'))
+            this._settings.set_boolean('auto-hide', false);
         this._settings.connectObject(
-            'changed::ghost', () => this._applyMode(),
+            'changed::ghost', () => {
+                this._excludeAutoHide('ghost');
+                this._applyMode();
+            },
             'changed::hidden', () => this._applyMode(),
             'changed::show-for-calls', () => this._applyMode(),
             'changed::corner', () => this._reposition(),
@@ -299,6 +340,10 @@ export default class NotiWidget {
             'changed::y', () => this._reposition(),
             'changed::size', () => this._refresh(),
             'changed::theme', () => {
+                this._dropdownSignature = null;
+                this._refresh();
+            },
+            'changed::theme-preview', () => {
                 this._dropdownSignature = null;
                 this._refresh();
             },
@@ -314,13 +359,18 @@ export default class NotiWidget {
                 this._refresh();
                 this._applyMode();
             },
-            'changed::auto-hide', () => this._applyMode(),
+            'changed::auto-hide', () => {
+                this._excludeAutoHide('auto-hide');
+                this._applyMode();
+            },
             'changed::row-order', () => this._refresh(),
             'changed::snoozed', () => this._refresh(),
             'changed::dnd', () => this._syncMenu?.(),
             'changed::shell-request', () => this._shellRequest(),
             this);
         this._migrateSize();
+        // A preview left behind by a settings window that did not close cleanly.
+        this._settings.set_string('theme-preview', '');
 
         // Shortcuts are off while a menu is open, so the tray menu can
         // record a new one without the old one firing.
@@ -367,6 +417,7 @@ export default class NotiWidget {
         for (const id of this._timers)
             GLib.source_remove(id);
         this._timers = [];
+        this._stopDetailTimer();
         if (this._armTimer)
             GLib.source_remove(this._armTimer);
         this._armTimer = 0;
@@ -442,6 +493,67 @@ export default class NotiWidget {
         });
     }
 
+    // Takes the Weather row's details, and shows the one that is current.
+    _setDetails(list, rotate) {
+        const detail = this._rows.weather.detail;
+        this._details = list;
+        this._detailRotate = rotate;
+        if (this._detailIndex >= list.length || rotate === 0)
+            this._detailIndex = 0;
+        detail.box.visible = list.length > 0;
+        this._drawDetail();
+    }
+
+    _drawDetail() {
+        const detail = this._rows.weather?.detail;
+        const entry = this._details[this._detailIndex];
+        if (!detail || !entry)
+            return;
+        detail.icon.gicon = this._iconFile(entry.icon);
+        detail.label.text = entry.text;
+    }
+
+    // Starts or stops the rotation. It runs only while the Weather row is on
+    // screen in the standard rows with more than one detail to show.
+    _syncDetailTimer() {
+        const wanted = this._full.visible && this._visibleRows.has('weather') && this._details.length > 1 && this._detailRotate > 0;
+        if (!wanted) {
+            this._stopDetailTimer();
+            return;
+        }
+        if (this._detailTimer && this._detailTimerSeconds === this._detailRotate)
+            return;
+        this._stopDetailTimer();
+        this._detailTimerSeconds = this._detailRotate;
+        this._detailTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, this._detailRotate, () => {
+            this._stepDetail();
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _stopDetailTimer() {
+        if (this._detailTimer)
+            GLib.source_remove(this._detailTimer);
+        this._detailTimer = 0;
+        this._detailTimerSeconds = 0;
+    }
+
+    // Fades to the next detail.
+    _stepDetail() {
+        const detail = this._rows.weather?.detail;
+        if (!detail || this._details.length < 2)
+            return;
+        detail.box.remove_all_transitions();
+        detail.box.ease({
+            opacity: 0, duration: 150, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onComplete: () => {
+                this._detailIndex = (this._detailIndex + 1) % this._details.length;
+                this._drawDetail();
+                detail.box.ease({opacity: 255, duration: 150, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+            },
+        });
+    }
+
     _iconFile(name) {
         return Gio.FileIcon.new(this.dir.get_child('icons').get_child(`${name}-symbolic.svg`));
     }
@@ -503,9 +615,20 @@ export default class NotiWidget {
             if (chip)
                 row.add_child(chip.box);
             row.add_child(count);
+            // Weather shows a rotating detail, such as the chance of rain, where a count would be.
+            let detail = null;
+            if (key === 'weather') {
+                const box = new St.BoxLayout({style_class: 'noti-detail', y_align: Clutter.ActorAlign.CENTER, visible: false});
+                const detailIcon = this._icon('weather-rain-chance', '', 12);
+                const label = new St.Label({style_class: 'noti-detail-label', text: '', y_align: Clutter.ActorAlign.CENTER});
+                box.add_child(detailIcon);
+                box.add_child(label);
+                row.add_child(box);
+                detail = {box, icon: detailIcon, label};
+            }
             this._hit(row, () => this._onRowClick(key));
             this._full.add_child(row);
-            this._rows[key] = {row, icon, name, count, chip};
+            this._rows[key] = {row, icon, name, count, chip, detail};
 
             const box = new St.BoxLayout({style_class: 'noti-mini-item'});
             const miniIcon = this._icon(iconFor(key, source.icon));
@@ -553,14 +676,14 @@ export default class NotiWidget {
         }
         if (key === 'meeting')
             return this._meetingRow();
-        // Weather shows its temperature as the row's text, with a badge only for severe weather or likely rain.
+        // Weather shows its text as the row's name, with a rotating detail where a count would be.
         if (key === 'weather') {
             const w = this._weather;
             if (!w)
                 return {available: false, count: 0, kind: 'idle'};
             return {
-                available: true, count: 0, kind: w.attention ? 'urgent' : 'info', badge: w.attention ? '!' : undefined,
-                noCount: !w.attention, name: weatherText(w), icon: w.icon, label: `${w.temp}°`,
+                available: true, count: 0, kind: 'info', noCount: true, name: weatherText(w, this._config.weather), icon: w.icon, label: `${w.temp}°`,
+                details: weatherDetails(this._config.weather, w), rotate: weatherRotateSeconds(this._config.weather),
             };
         }
         if (key === 'agents') {
@@ -584,10 +707,15 @@ export default class NotiWidget {
 
     // Data for the integration rows, or null when the row has nothing to show.
     _summary(key) {
-        if (key === 'claude' || key === 'codex') {
+        if (SESSION_APPS[key]) {
+            // Sessions open in herdr are in the Agents row. Without herdr the list is empty and every session shows here.
             const summary = summarizeApp(this._sessions, key, herdrPanes(this._localAgents));
-            return this._hooks[key] || summary.sessions.length > 0 ? summary : null;
+            // The ChatGPT row appears with its first session; it shares Codex's hooks.
+            const connected = key !== 'chatgpt' && this._hooks[hookApp(key)];
+            return connected || summary.sessions.length > 0 ? summary : null;
         }
+        if (key === 'ollama')
+            return summarizeOllama(this._ollama);
         if (key === 'jobs') {
             const summary = summarizeJobs(this._jobs);
             return summary.jobs.length > 0 ? summary : null;
@@ -662,8 +790,23 @@ export default class NotiWidget {
                     STATUS_WORDS[a.status] ?? a.status, a.status, () => this._focusAgent(a))),
             }));
         }
+        case 'ollama': {
+            const summary = this._summary(key);
+            if (!summary)
+                return null;
+            return [{
+                title: summary.models.length > 0 ? null : 'Ollama · no model loaded',
+                items: summary.models.map(m => item(m.name, m.name, m.size > 0 ? modelSize(m.size) : 'running', 'working', () => {})),
+            }];
+        }
         case 'claude':
-        case 'codex': {
+        case 'codex':
+        case 'chatgpt':
+        case 'gemini':
+        case 'copilot':
+        case 'cursor':
+        case 'opencode':
+        case 'grok': {
             const summary = this._summary(key);
             if (!summary)
                 return null;
@@ -729,7 +872,7 @@ export default class NotiWidget {
             return [{
                 title: this._config.weather.place,
                 items: [
-                    item('detail', 'Today', weatherDetail(this._weather), this._weather.attention ? 'waiting' : 'idle', open, this._weather.icon),
+                    item('detail', 'Today', weatherDetail(this._weather), 'idle', open, this._weather.icon),
                     item('open', 'Open forecast', '', 'idle', open, 'weather'),
                 ],
             }];
@@ -762,7 +905,7 @@ export default class NotiWidget {
     }
 
     _rebuildDropdown() {
-        const theme = JSON.stringify([this._settings.get_string('theme'), this._look()]);
+        const theme = JSON.stringify([this._themeId(), this._look()]);
         const groups = this._listFor(this._openList) ?? [];
         const signature = JSON.stringify([this._openList, theme, groups.map(g =>
             [g.title, g.items.map(i => [i.id, i.text, i.note, i.status, i.icon])])]);
@@ -916,6 +1059,14 @@ export default class NotiWidget {
         const [x, y] = this._shownPosition();
         const [w] = this._actor.get_size();
         this._actor.set_position(this._slideGoal === 1 && this._settings.get_boolean('auto-hide') ? this._awayX(x, w).x : x, y);
+    }
+
+    // Auto hide and click through cannot both be on: the one switched on last wins.
+    // Setting the other to false changes nothing when it is already off, so this does not loop.
+    _excludeAutoHide(key) {
+        if (!this._settings.get_boolean(key))
+            return;
+        this._settings.set_boolean(key === 'ghost' ? 'auto-hide' : 'ghost', false);
     }
 
     _toggle(key) {
@@ -1270,6 +1421,8 @@ export default class NotiWidget {
             const number = n > 99 ? '99+' : `${n}`;
             count.text = state.closed ? '–' : state.badge ?? (state.noCount ? '' : number);
             count.visible = !state.noCount || Boolean(state.badge);
+            if (this._rows[key].detail)
+                this._setDetails(state.details ?? [], state.rotate ?? 0);
             // A row with a label, such as Weather's temperature, shows it in place of a count in small layouts.
             mini.count.visible = !state.closed && (state.badge || state.label ? true : n > 0);
             mini.count.text = state.badge ?? (state.label || number);
@@ -1327,6 +1480,7 @@ export default class NotiWidget {
         this._dropdown.visible = Boolean(this._openList);
         this._watchCollapse();
 
+        this._syncDetailTimer();
         this._paint();
         this._indicatorLabel.text = total > 0 ? `${total}` : '';
         this._syncMenu?.();
@@ -1362,8 +1516,13 @@ export default class NotiWidget {
         };
     }
 
+    // The theme shown: the one being previewed in the settings window, or the saved one.
+    _themeId() {
+        return this._settings.get_string('theme-preview') || this._settings.get_string('theme');
+    }
+
     _palette() {
-        return paletteFor(this._settings.get_string('theme'), this._look());
+        return paletteFor(this._themeId(), this._look());
     }
 
     // Colours are set inline from the theme, so the stylesheet only has layout.
@@ -1410,6 +1569,11 @@ export default class NotiWidget {
             const decoration = look.strike ? 'line-through' : (this._state[key].open ? 'underline' : '');
             name.style = `color: ${look.name};${decoration ? ` text-decoration: ${decoration};` : ''}`;
             count.style = badge;
+            const detail = this._rows[key].detail;
+            if (detail) {
+                detail.icon.style = `color: ${look.name};`;
+                detail.label.style = `color: ${look.name};`;
+            }
             this._minis[key].icon.style = `color: ${iconColor};`;
             this._minis[key].count.style = this._layout === 'strip' ? stripBadge : badge;
             this._minis[key].box.style = this._state[key].open ? `border-bottom: 2px solid ${t.accent};` : '';
@@ -1962,6 +2126,7 @@ export default class NotiWidget {
             this._every(provider.poll, () => this._pollProvider(provider.key));
         this._every(TICKTICK_POLL_SECONDS, () => this._pollTickTick());
         this._every(60, () => this._pollSystem());
+        this._every(OLLAMA_POLL_SECONDS, () => this._pollOllama());
         this._every(WEATHER_POLL_SECONDS, () => this._pollWeather());
         this._every(300, () => this._pollMsTodo());
         this._every(ICS_POLL_SECONDS, () => this._pollCalendars());
@@ -2103,17 +2268,25 @@ export default class NotiWidget {
         return true;
     }
 
-    // Claude Code and Codex hooks: POST /hook/claude or /hook/codex with the
-    // hook's own JSON. Installed by "noti connect".
+    // Coding agent hooks: POST /hook/APP with the hook's own JSON, or
+    // /hook/APP/EVENT for agents whose payload does not name the event.
+    // Installed by "noti connect". Codex hooks are filed under Codex or
+    // ChatGPT by the session's rollout file.
 
     _onHook(msg, path) {
         if (!this._allowed(msg))
             return;
-        const app = path.split('/')[2];
+        const [, , route, event = ''] = path.split('/');
         const headers = msg.get_request_headers();
         const pane = hookPane(headers.get_one('X-Herdr-Pane'), headers.get_one('X-Herdr-Socket'), herdrSocketPath());
         try {
-            if (applyHookEvent(this._sessions, app, this._readBody(msg), Date.now(), pane)) {
+            const payload = this._readBody(msg);
+            if (!HOOK_ROUTES.includes(route) || !payload || typeof payload !== 'object') {
+                this._reply(msg, 404);
+                return;
+            }
+            const app = route === 'codex' ? resolveCodexApp(this._codexApps, this._sessions, payload, p => this._readCodexMeta(p)) : route;
+            if (applyHookEvent(this._sessions, app, payload, Date.now(), pane, event)) {
                 this._seeHerdrSessions();
                 this._saveLater('sessions.json', this._sessions);
                 this._refresh();
@@ -2124,12 +2297,40 @@ export default class NotiWidget {
         }
     }
 
+    // The session_meta of the session a Codex hook reports, from its rollout
+    // file: the payload's transcript_path inside ~/.codex, or the file found by
+    // session id in the last days' folders. Null when it cannot be read yet.
+    _readCodexMeta(payload) {
+        const codexDir = GLib.build_filenamev([GLib.get_home_dir(), '.codex']);
+        let path = null;
+        const given = payload.transcript_path;
+        if (typeof given === 'string' && given.startsWith(`${codexDir}/`) && !given.includes('/../') && /^rollout-.+\.jsonl$/.test(GLib.path_get_basename(given)))
+            path = given;
+        const id = String(payload.session_id ?? payload.sessionId ?? '');
+        for (let back = 0; !path && back < 7 && /^[\w-]{8,100}$/.test(id); back++) {
+            const day = new Date(Date.now() - back * 86400000);
+            const pad = n => String(n).padStart(2, '0');
+            const dir = GLib.build_filenamev([codexDir, 'sessions', String(day.getFullYear()), pad(day.getMonth() + 1), pad(day.getDate())]);
+            const name = this._listDir(dir).find(f => f.startsWith('rollout-') && f.endsWith(`-${id}.jsonl`));
+            if (name)
+                path = GLib.build_filenamev([dir, name]);
+        }
+        if (!path)
+            return null;
+        try {
+            // The first line holds Codex's long instructions; read up to 256 KB of it.
+            const stream = Gio.File.new_for_path(path).read(null);
+            const bytes = stream.read_bytes(256 * 1024, null);
+            stream.close(null);
+            return parseSessionMeta(new TextDecoder().decode(bytes.get_data() ?? new Uint8Array()));
+        } catch (_e) {
+            return null;
+        }
+    }
+
     _hookFiles() {
         const home = GLib.get_home_dir();
-        return {
-            claude: GLib.build_filenamev([home, '.claude', 'settings.json']),
-            codex: GLib.build_filenamev([home, '.codex', 'hooks.json']),
-        };
+        return Object.fromEntries(Object.entries(HOOK_PATHS).map(([app, parts]) => [app, GLib.build_filenamev([home, ...parts])]));
     }
 
     // Whether each app's settings send hooks to Noti, and whether the app is there.
@@ -2146,10 +2347,8 @@ export default class NotiWidget {
             this._hooksOutdated[app] = this._hooks[app] && !text.includes('X-Herdr-Pane');
         }
         const home = GLib.get_home_dir();
-        this._hookApps = {
-            claude: GLib.file_test(GLib.build_filenamev([home, '.claude']), GLib.FileTest.IS_DIR),
-            codex: GLib.file_test(GLib.build_filenamev([home, '.codex']), GLib.FileTest.IS_DIR),
-        };
+        for (const [app, parts] of Object.entries(HOOK_DIRS))
+            this._hookApps[app] = GLib.file_test(GLib.build_filenamev([home, ...parts]), GLib.FileTest.IS_DIR);
     }
 
     _cliArgv(...args) {
@@ -2159,7 +2358,7 @@ export default class NotiWidget {
     // Outdated hooks are written again, so a session open in herdr is not
     // shown twice.
     async _updateHooks() {
-        for (const app of ['claude', 'codex']) {
+        for (const app of Object.keys(HOOK_PATHS)) {
             if (!this._hooksOutdated[app])
                 continue;
             try {
@@ -2183,12 +2382,12 @@ export default class NotiWidget {
         try {
             await run(this._cliArgv('connect', app), this._cancellable, 20);
             this._checkHooks();
-            const name = SESSION_APPS[app].name;
+            const name = HOOK_NAMES[app];
             this._notify(`${name} connected`, app === 'codex'
-                ? 'Codex asks you to approve the new hook the next time it starts.'
+                ? 'Codex asks you to approve the new hook the next time it starts. The ChatGPT app reports through the same hooks.'
                 : `New ${name} sessions report to Noti.`);
         } catch (e) {
-            this._notify(`Could not connect ${SESSION_APPS[app].name}`, e.message);
+            this._notify(`Could not connect ${HOOK_NAMES[app]}`, e.message);
         }
         this._refresh();
     }
@@ -2304,7 +2503,9 @@ export default class NotiWidget {
         const item = (key, name, hint, state, ask = false) => ({key, name, hint, state, ask});
         return [
             item('claude', 'Claude Code', 'Sessions report to Noti, so you see which need you.', hook(status.claude)),
-            item('codex', 'Codex', 'Sessions report to Noti. Codex asks you to approve the hook once.', hook(status.codex)),
+            item('codex', 'Codex', 'Sessions report to Noti, also those of the ChatGPT app. Codex asks you to approve the hook once.', hook(status.codex)),
+            ...Object.keys(HOOK_PATHS).filter(app => app !== 'claude' && app !== 'codex').map(app =>
+                item(app, HOOK_NAMES[app], 'Sessions report to Noti, so you see which need you.', hook(status[app]))),
             item('shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs.',
                 !status.shell?.shell ? 'unavailable' : (status.shell.installed ? 'done' : 'todo')),
             item('github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
@@ -2317,7 +2518,7 @@ export default class NotiWidget {
     async _welcomeSetup(key, on) {
         this._welcomeError = '';
         try {
-            if (key === 'claude' || key === 'codex')
+            if (key in HOOK_PATHS)
                 await run(this._cliArgv(on ? 'connect' : 'disconnect', key), this._cancellable, 20);
             else if (key === 'shell')
                 await run(this._cliArgv('setup', on ? 'shell' : 'no-shell'), this._cancellable, 20);
@@ -2346,7 +2547,7 @@ export default class NotiWidget {
         this._stopTourWatch();
         panel.destroy_all_children();
         const t = this._palette();
-        const solid = (THEMES[this._settings.get_string('theme')] ?? THEMES.dark).bg;
+        const solid = (THEMES[this._themeId()] ?? THEMES.dark).bg;
         panel.style = `background-color: ${solid}; border-color: ${t.border};`;
         const label = (text, styleClass, color = t.text) => {
             const widget = new St.Label({text, style_class: styleClass, style: `color: ${color};`, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
@@ -2383,7 +2584,7 @@ export default class NotiWidget {
                 for (const item of done) {
                     panel.add_child(row(new St.Label({text: '✓', style_class: 'noti-welcome-check', style: `color: ${t.ok};`, y_align: Clutter.ActorAlign.CENTER}),
                         label(item.name, 'noti-welcome-name'),
-                        ['claude', 'codex', 'shell'].includes(item.key) ? button('Undo', () => this._welcomeSetup(item.key, false)) : null));
+                        [...Object.keys(HOOK_PATHS), 'shell'].includes(item.key) ? button('Undo', () => this._welcomeSetup(item.key, false)) : null));
                 }
             }
             panel.add_child(label(todo.length > 0 ? 'A FEW THINGS NEED YOU' : 'NOTHING ELSE NEEDS YOU', 'noti-welcome-heading', t.dim));
@@ -2704,6 +2905,16 @@ export default class NotiWidget {
                 throw new Error('no forecast for this place');
             this._weather = weather;
         });
+    }
+
+    // The models Ollama has loaded. Ollama not running is normal, not an error.
+    async _pollOllama() {
+        try {
+            this._ollama = parseOllama(JSON.parse(await this._fetch(OLLAMA_URL)));
+        } catch (_e) {
+            this._ollama = null;
+        }
+        this._refresh();
     }
 
     // One token based service, described in core/providers/.

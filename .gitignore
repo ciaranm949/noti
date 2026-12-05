@@ -1,3 +1,5 @@
 dist/
 gnome-extension/schemas/gschemas.compiled
 __pycache__/
+site/install.sh
+site/install.ps1

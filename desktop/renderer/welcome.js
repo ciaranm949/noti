@@ -34,7 +34,7 @@ function button(text, onclick, primary = false) {
 function drawSetup() {
     const done = data.setup.filter(i => i.state === 'done');
     const todo = data.setup.filter(i => i.state === 'todo');
-    const undoable = ['claude', 'codex', 'shell', 'menu'];
+    const undoable = ['claude', 'codex', 'gemini', 'copilot', 'cursor', 'opencode', 'grok', 'shell', 'menu'];
     const rows = todo.map(item => {
         const result = el('span', {class: 'result'});
         const control = el('div', {class: 'row-actions', style: 'padding:0'}, result,

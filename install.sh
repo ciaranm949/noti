@@ -2,7 +2,7 @@
 # Installs Noti for the current user.
 #
 #   ./install.sh              install or update
-#   ./install.sh --yes        install without questions (also installs herdr if missing)
+#   ./install.sh --yes        install without questions (herdr is never installed this way)
 #   ./install.sh --uninstall  remove Noti, its Chrome policy and its data
 set -euo pipefail
 
@@ -101,8 +101,31 @@ reload_widget() {
 
 cli_bin="$HOME/.local/bin/noti"
 
+# The coding agents Noti connects to, and the folder and hooks file of each.
+agents="claude codex gemini copilot cursor opencode grok"
+
+hook_dir() {
+    case "$1" in
+        claude) echo "$HOME/.claude" ;;
+        codex) echo "$HOME/.codex" ;;
+        gemini) echo "$HOME/.gemini" ;;
+        copilot) echo "$HOME/.copilot" ;;
+        cursor) echo "$HOME/.cursor" ;;
+        opencode) echo "$HOME/.config/opencode" ;;
+        grok) echo "$HOME/.grok" ;;
+    esac
+}
+
 hook_file() {
-    if [ "$1" = claude ]; then echo "$HOME/.claude/settings.json"; else echo "$HOME/.codex/hooks.json"; fi
+    case "$1" in
+        claude) echo "$HOME/.claude/settings.json" ;;
+        codex) echo "$HOME/.codex/hooks.json" ;;
+        gemini) echo "$HOME/.gemini/settings.json" ;;
+        copilot) echo "$HOME/.copilot/hooks/noti.json" ;;
+        cursor) echo "$HOME/.cursor/hooks.json" ;;
+        opencode) echo "$HOME/.config/opencode/plugins/noti.js" ;;
+        grok) echo "$HOME/.grok/hooks/noti.json" ;;
+    esac
 }
 
 # Prints the extension ID, building the signed Chrome package if needed.
@@ -122,7 +145,7 @@ if $uninstall; then
         say "Removing the Chrome policy, which uninstalls Noti for Chrome (needs sudo)"
         sudo sh "$root/gnome-extension/chrome-policy.sh" remove
     fi
-    for app in claude codex; do
+    for app in $agents; do
         if grep -qs "127.0.0.1:47821/hook/$app" "$(hook_file "$app")"; then
             say "Disconnecting $app from Noti"
             python3 "$root/gnome-extension/noti-cli.py" disconnect "$app" > /dev/null
@@ -262,10 +285,11 @@ case ":$PATH:" in
     *) warn "$HOME/.local/bin is not on your PATH, so run it as $cli_bin" ;;
 esac
 
-for app in claude codex; do
-    name="Claude Code"
+for app in $agents; do
+    name="$app"
+    [ "$app" = claude ] && name="Claude Code"
     [ "$app" = codex ] && name="Codex"
-    if [ ! -d "$(dirname "$(hook_file "$app")")" ]; then
+    if [ ! -d "$(hook_dir "$app")" ]; then
         continue
     elif grep -qs "127.0.0.1:47821/hook/$app" "$(hook_file "$app")"; then
         say "$name reports to Noti"
@@ -276,15 +300,15 @@ for app in claude codex; do
     fi
 done
 
-if [ -z "$(find_herdr)" ]; then
-    say "herdr is optional. It adds a list of every agent across your machines."
+if [ -n "$(find_herdr)" ]; then
+    say "herdr found at $(find_herdr): its agents show in the Agents row"
+elif ! $assume_yes && [ -t 0 ]; then
+    say "herdr is optional. If you use it, an Agents row lists its agents across your machines."
     if ask "Install herdr now with: $herdr_install ?"; then
         sh -c "$herdr_install"
     else
         say "Skipped. Install it later from the tray menu or with: $herdr_install"
     fi
-else
-    say "herdr found at $(find_herdr)"
 fi
 
 if command -v google-chrome > /dev/null || command -v chromium > /dev/null || command -v chromium-browser > /dev/null; then

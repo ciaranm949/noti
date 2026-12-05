@@ -20,7 +20,7 @@ Noti reloads the file when you save it. It is readable only by you, as it can ho
 
 Noti sets up what it can on its own, the first time it runs, wherever nothing needs a decision from you:
 
-- connects Claude Code and Codex when they are installed (your own hooks are left alone, and a backup is kept),
+- connects the coding agents it finds (Claude Code, Codex, Gemini CLI and others) when they are installed (your own hooks are left alone, and a backup is kept),
 - adds the terminal hook to your shell's startup file (zsh, bash, fish or PowerShell, where it reports commands that took over ten seconds when they finish) inside a marked block, and puts its own `noti` command on the path without a password,
 - takes the GitHub token from the GitHub CLI when it is signed in (`gh auth login`), so you do not make one.
 
@@ -38,7 +38,9 @@ The **Weather** row shows the temperature and a word for the sky, such as "12° 
 
 Open **Integrations, Weather** in Settings, search for your city, choose the match and pick Celsius or Fahrenheit. The row shows once a place is set, and **Show Weather** hides it again. Noti has no location lookup: you choose the place.
 
-The data comes from [Open-Meteo](https://open-meteo.com), which is free and needs no key or account. Only the coordinates of the place you choose are sent, and what you type in the search box to find it. Nothing else about you or your computer is sent. Noti refreshes every 15 minutes. The row gets a badge only for thunderstorms, heavy snow, freezing rain, or a chance of rain of 70 percent or more today.
+Where other rows show a count, the Weather row shows one small detail with a mini icon: the chance of rain, the high or the low, and optionally what it feels like and the wind. It changes every 3, 5 or 10 seconds, or stays on the first detail with **Do not rotate**. The same page chooses what the row's text shows (temperature, condition, place name) and which details rotate. Compact and strip layouts show only the temperature.
+
+The data comes from [Open-Meteo](https://open-meteo.com), which is free and needs no key or account. Only the coordinates of the place you choose are sent, and what you type in the search box to find it. Nothing else about you or your computer is sent. Noti refreshes every 15 minutes. The row never shows an alert badge.
 
 ## Microsoft To Do
 
@@ -73,9 +75,30 @@ Settings also covers how the widget looks and where it sits:
 - The open list's app is underlined, with a heading, so you can tell what it belongs to.
 - Teams and Outlook prefer the desktop app when both it and the browser tab are open, and clicking a row brings the existing app or tab forward instead of opening a new one.
 
-## Claude Code and Codex
+## Coding agents
 
-Each gets one row: running while it works, waiting when it asks for permission, and done when it finishes, until you click the session in its list. Connecting adds hooks to `~/.claude/settings.json` or `~/.codex/hooks.json` that send each event to Noti with `curl`. Your other hooks are kept, the first change keeps a `.noti-backup` copy, and `noti disconnect claude` takes them out again. Codex asks you to approve new hooks the next time it starts. herdr is not needed for these rows.
+Every agent gets one row, whether or not you use herdr: running while it works, waiting when it asks for permission, and done when it finishes, until you click the session in its list. Settings, Agents has a Connect button for each agent that is installed, and `noti connect APP` does the same from a terminal (`noti disconnect APP` removes it). Your other hooks are kept, and the first change to a settings file keeps a `.noti-backup` copy. Start a new session after connecting; sessions already running are not reported.
+
+| Row | Connect with | What Noti writes | How the hooks were checked |
+|---|---|---|---|
+| Claude | `noti connect claude` | hooks in `~/.claude/settings.json` | Claude Code docs |
+| Codex | `noti connect codex` | hooks in `~/.codex/hooks.json`, and `hooks = true` under `[features]` in `config.toml` | Codex docs and its hook payload fields (`session_id`, `transcript_path`, `hook_event_name`) |
+| ChatGPT | `noti connect codex` | nothing more: it uses the Codex hooks | Rollout files and the ChatGPT app itself, see below |
+| Gemini | `noti connect gemini` | hooks in `~/.gemini/settings.json` (events `SessionStart`, `BeforeAgent`, `BeforeTool`, `AfterTool`, `AfterAgent`, `Notification`, `SessionEnd`) | Gemini CLI hooks docs |
+| Copilot | `noti connect copilot` | `~/.copilot/hooks/noti.json` (version 1, camelCase events; the event name goes in the URL because the payload has none) | GitHub Copilot CLI hooks docs |
+| Cursor | `noti connect cursor` | hooks in `~/.cursor/hooks.json` (`sessionStart`, `beforeSubmitPrompt`, `postToolUse`, `stop`, `sessionEnd`) | Cursor docs. Its terminal agent has run hooks only partly in some versions, so the row can stay quiet there. |
+| opencode | `noti connect opencode` | a plugin, `~/.config/opencode/plugins/noti.js`, that posts session events | The plugin folder is from the opencode docs. The event names (`session.status`, `session.idle`, `permission.asked`, `session.deleted`) are from memory and not checked against a running opencode. |
+| Grok | `noti connect grok` | `~/.grok/hooks/noti.json` (Claude style events, camelCase payload) | Grok Build hooks docs. Grok also reads `~/.claude/settings.json`, so with Claude connected a Grok session may show in both rows. |
+
+Each hook is one `curl` that posts the event to Noti and never holds the agent up, so a closed Noti does not break anything.
+
+**Codex and ChatGPT.** The Codex CLI and the ChatGPT desktop app both run Codex and use the same hooks, so both report to `/hook/codex`. Noti tells them apart per session by reading the first line of the session's rollout file (`~/.codex/sessions/YYYY/MM/DD/rollout-...jsonl`, found from the hook's `transcript_path` or the session id). Its `originator` is `Codex Desktop` for the ChatGPT app (its bundle `com.openai.codex`, found in the app's code), `codex-tui` for the terminal and `codex_vscode` for the editor extension. The `source` field is not used, as the app and the extension both write `vscode`. Terminal and editor sessions show in the Codex row, app sessions in the ChatGPT row, which appears with its first session. If the file cannot be found yet, a session counts as Codex until its next event.
+
+**Without hooks.** For tools with no hooks, such as Aider and Amp, wrap the command: `noti run aider -- aider` shows it in Jobs while it runs, then done or failed. Aider can also report each time it waits for you: `aider --notifications-command "noti set aider --title Aider --status done"` (not tried with Aider here).
+
+**Ollama.** Ollama is a model server, not an agent, so it has no hooks and nothing to connect. Noti asks `http://127.0.0.1:11434/api/ps` every 10 seconds, and the Ollama row lists the models loaded in memory as working. It shows only while Ollama answers.
+
+**herdr.** herdr is optional. If you use it, an Agents row lists the agents in its panes, on this computer and your saved machines, and a session open in a herdr pane shows there instead of in its own row. Without herdr that row never shows and nothing else changes.
 
 ## The noti command
 

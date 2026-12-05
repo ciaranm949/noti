@@ -16,7 +16,7 @@ export const MAX_LIST_ITEMS = 12;
 
 // Teams and Outlook counts come from the Chrome extension, or from the
 // desktop apps. Rows other than Teams and Outlook only show once their
-// source has something: herdr installed, hooks connected, a token set up.
+// source has something: herdr running, hooks connected, a token set up.
 export const SOURCES = {
     // Weather comes first by default, and can be moved like any row.
     weather: {name: 'Weather', icon: 'weather'},
@@ -27,9 +27,20 @@ export const SOURCES = {
     imessage: {name: 'Messages', icon: 'chat', mac: true},
     facetime: {name: 'FaceTime', icon: 'call', mac: true},
     meeting: {name: 'Meetings', icon: 'meeting'},
-    agents: {name: 'Herdr', icon: 'agents'},
+    // Agents running in herdr. Without herdr this row never shows, and each
+    // agent has a row of its own.
+    agents: {name: 'Agents', icon: 'agents'},
     claude: {name: 'Claude', icon: 'claude'},
+    // Codex in the terminal and editors, and the ChatGPT desktop app, which runs Codex.
     codex: {name: 'Codex', icon: 'codex'},
+    chatgpt: {name: 'ChatGPT', icon: 'chatgpt'},
+    gemini: {name: 'Gemini', icon: 'agents'},
+    copilot: {name: 'Copilot', icon: 'agents'},
+    cursor: {name: 'Cursor', icon: 'agents'},
+    opencode: {name: 'opencode', icon: 'agents'},
+    grok: {name: 'Grok', icon: 'grok'},
+    // The models Ollama has loaded, while it runs.
+    ollama: {name: 'Ollama', icon: 'agents'},
     jobs: {name: 'Jobs', icon: 'jobs'},
     prs: {name: 'GitHub', icon: 'prs'},
     jenkins: {name: 'Jenkins', icon: 'jenkins'},
@@ -45,7 +56,7 @@ export const SOURCES = {
     ...Object.fromEntries(PROVIDER_LIST.map(p => [p.key, {name: p.name, icon: p.icon, provider: true}])),
 };
 // Rows with a chip counting things in progress.
-export const CHIP_ROWS = new Set(['agents', 'claude', 'codex', 'jobs', 'prs', 'jenkins']);
+export const CHIP_ROWS = new Set(['agents', 'claude', 'codex', 'chatgpt', 'gemini', 'copilot', 'cursor', 'opencode', 'grok', 'ollama', 'jobs', 'prs', 'jenkins']);
 export const WEB_KEYS = ['teams', 'outlook'];
 export const WEB_APP_KEYS = Object.keys(WEB_APPS);
 

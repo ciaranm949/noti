@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""noti: report jobs to the Noti widget, and connect Claude Code and Codex.
+"""noti: report jobs to the Noti widget, and connect coding agents.
 
   noti set ID [--title T] [--status S] [--detail D] [--url U] [--ttl SECONDS]
   noti run ID [--title T] -- COMMAND [ARGS...]
   noti clear ID
   noti list
-  noti connect claude|codex
-  noti disconnect claude|codex
+  noti connect claude|codex|gemini|copilot|cursor|opencode|grok
+  noti disconnect claude|codex|gemini|copilot|cursor|opencode|grok
   noti shell-hook bash|zsh|fish|powershell   (prints a script that reports long commands)
   noti setup [status|run|shell|no-shell]   (sets Noti up: hooks, terminal hook, GitHub token)
-  noti hook claude|codex          (used by the hooks; reads the event on stdin)
+  noti hook APP [EVENT]           (used by the hooks; reads the event on stdin)
 
 Statuses: working, waiting, done, failed, idle. A done or failed job shows
 in Noti until you click it, and clears itself after a day.
@@ -30,18 +30,75 @@ PORT = 47821
 BASE = f'http://127.0.0.1:{PORT}'
 HOOK_MARK = f'127.0.0.1:{PORT}/hook/'
 
-# The hook events each app sends to Noti.
+# The hook events each app sends to Noti. Keep in step with core/hooks.js.
+CLAUDE_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest',
+                 'Notification', 'Stop', 'StopFailure', 'SessionEnd']
 HOOK_EVENTS = {
-    'claude': ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest',
-               'Notification', 'Stop', 'StopFailure', 'SessionEnd'],
+    'claude': CLAUDE_EVENTS,
     'codex': ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest',
               'Stop', 'Interrupt'],
+    'gemini': ['SessionStart', 'BeforeAgent', 'BeforeTool', 'AfterTool', 'AfterAgent', 'Notification', 'SessionEnd'],
+    'grok': ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'StopFailure', 'SessionEnd'],
+    'cursor': ['sessionStart', 'beforeSubmitPrompt', 'postToolUse', 'stop', 'sessionEnd'],
+    'copilot': ['sessionStart', 'userPromptSubmitted', 'preToolUse', 'postToolUse', 'permissionRequest', 'agentStop', 'sessionEnd'],
+    'opencode': [],
 }
+
+# Where each app keeps its folder and hooks, under the home folder, and how
+# Noti writes them. own: the file is Noti's alone. Keep in step with HOOK_APPS
+# in core/hooks.js.
+HOOK_APPS = {
+    'claude': {'name': 'Claude Code', 'dir': ('.claude',), 'file': ('.claude', 'settings.json'), 'style': 'groups'},
+    'codex': {'name': 'Codex', 'dir': ('.codex',), 'file': ('.codex', 'hooks.json'), 'style': 'groups'},
+    'gemini': {'name': 'Gemini CLI', 'dir': ('.gemini',), 'file': ('.gemini', 'settings.json'), 'style': 'groups'},
+    'grok': {'name': 'Grok', 'dir': ('.grok',), 'file': ('.grok', 'hooks', 'noti.json'), 'style': 'groups', 'own': True},
+    'cursor': {'name': 'Cursor', 'dir': ('.cursor',), 'file': ('.cursor', 'hooks.json'), 'style': 'flat'},
+    'copilot': {'name': 'Copilot CLI', 'dir': ('.copilot',), 'file': ('.copilot', 'hooks', 'noti.json'), 'style': 'copilot', 'own': True},
+    'opencode': {'name': 'opencode', 'dir': ('.config', 'opencode'), 'file': ('.config', 'opencode', 'plugins', 'noti.js'),
+                 'style': 'plugin', 'own': True},
+}
+
+OPENCODE_PLUGIN = """// Reports opencode sessions to Noti. Written by Noti; "noti disconnect opencode" removes it.
+export const NotiPlugin = async ({directory}) => {
+    const send = (sessionId, event) => {
+        if (!sessionId || !event)
+            return;
+        fetch('http://%(mark)sopencode', {
+            method: 'POST',
+            headers: {
+                'X-Noti': '1',
+                'Content-Type': 'application/json',
+                'X-Herdr-Pane': process.env.HERDR_PANE_ID ?? '',
+                'X-Herdr-Socket': process.env.HERDR_SOCKET_PATH ?? '',
+            },
+            body: JSON.stringify({session_id: sessionId, cwd: directory, hook_event_name: event}),
+            signal: AbortSignal.timeout(2000),
+        }).catch(() => {});
+    };
+    return {
+        event: async ({event}) => {
+            const p = event.properties ?? {};
+            const id = p.sessionID ?? p.info?.id;
+            if (event.type === 'session.created')
+                send(id, 'SessionStart');
+            else if (event.type === 'session.status')
+                send(id, p.status?.type === 'idle' ? 'Stop' : 'UserPromptSubmit');
+            else if (event.type === 'session.idle' || event.type === 'session.error')
+                send(id, 'Stop');
+            else if (event.type === 'permission.asked' || event.type === 'permission.updated')
+                send(id, 'PermissionRequest');
+            else if (event.type === 'permission.replied')
+                send(id, 'UserPromptSubmit');
+            else if (event.type === 'session.deleted')
+                send(id, 'SessionEnd');
+        },
+    };
+};
+""" % {'mark': HOOK_MARK}
 
 
 def hook_file(app):
-    home = pathlib.Path.home()
-    return home / '.claude' / 'settings.json' if app == 'claude' else home / '.codex' / 'hooks.json'
+    return pathlib.Path.home().joinpath(*HOOK_APPS[app]['file'])
 
 
 def request(method, path, body=None, timeout=3, headers=None):
@@ -68,15 +125,20 @@ def send_job(job):
     return False
 
 
-def hook_command(app):
-    """The shell command a hook runs: post the event, never fail the agent."""
+def hook_command(app, event=''):
+    """The shell command a hook runs: post the event, never fail the agent.
+    event goes in the URL for agents whose payload does not name it (Copilot CLI)."""
+    target = f'{app}/{event}' if event else app
     curl = shutil.which('curl')
     if curl:
         # The herdr pane, so a session open in herdr is shown once, in herdr's row.
-        return (f"curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' "
+        post = (f"curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' "
                 f'-H "X-Herdr-Pane: $HERDR_PANE_ID" -H "X-Herdr-Socket: $HERDR_SOCKET_PATH" '
-                f"--data-binary @- http://{HOOK_MARK}{app} >/dev/null 2>&1 || true")
-    return f"python3 {pathlib.Path(__file__).resolve()} hook {app} >/dev/null 2>&1 || true"
+                f"--data-binary @- http://{HOOK_MARK}{target} >/dev/null 2>&1 || true")
+    else:
+        post = f"python3 {pathlib.Path(__file__).resolve()} hook {app} {event} >/dev/null 2>&1 || true"
+    # Cursor reads a JSON answer from the hook, so it gets an empty one.
+    return f"{post}; echo '{{}}'" if app == 'cursor' else post
 
 
 def is_noti(entry):
@@ -86,6 +148,9 @@ def is_noti(entry):
 
 def without_noti_hooks(entry):
     """The hook group without Noti's commands, or None when nothing else is left in it."""
+    # A flat entry, as Cursor writes them, holds the command itself.
+    if isinstance(entry, dict) and isinstance(entry.get('command'), str):
+        return None if HOOK_MARK in entry['command'] else entry
     if not isinstance(entry, dict) or not isinstance(entry.get('hooks'), list):
         return entry
     rest = [h for h in entry['hooks'] if not (isinstance(h, dict) and (
@@ -108,14 +173,22 @@ def write_json(path, data):
     os.replace(tmp, path)
 
 
-def set_hooks(app, connect):
-    path = hook_file(app)
-    if not path.parent.is_dir():
-        sys.exit(f'noti: {path.parent} not found; is {app} installed?')
-    data = json.loads(path.read_text()) if path.exists() and path.read_text().strip() else {}
-    if not isinstance(data, dict) or not isinstance(data.get('hooks', {}), dict) or \
-            not all(isinstance(v, list) for v in data.get('hooks', {}).values()):
-        sys.exit(f'noti: {path} does not look like {app} settings; fix it by hand first')
+def hook_entry(app, event):
+    """The hook entry for one event, in the app's format."""
+    style = HOOK_APPS[app]['style']
+    command = hook_command(app, event if style == 'copilot' else '')
+    if style == 'flat':
+        return {'command': command, 'timeout': 5}
+    if style == 'copilot':
+        return {'type': 'command', 'bash': command, 'powershell': command, 'timeoutSec': 5}
+    # Gemini CLI wants a matcher and a timeout in milliseconds.
+    if app == 'gemini':
+        return {'matcher': '*', 'hooks': [{'type': 'command', 'command': command, 'timeout': 5000}]}
+    return {'hooks': [{'type': 'command', 'command': command, 'timeout': 5}]}
+
+
+def hooks_data(data, app, connect):
+    """The settings with Noti's hooks removed, and added again when connecting."""
     hooks = data.setdefault('hooks', {})
     for event in list(hooks):
         hooks[event] = [g for g in (without_noti_hooks(e) for e in hooks[event]) if g is not None]
@@ -123,11 +196,36 @@ def set_hooks(app, connect):
             del hooks[event]
     if connect:
         for event in HOOK_EVENTS[app]:
-            hooks.setdefault(event, []).append(
-                {'hooks': [{'type': 'command', 'command': hook_command(app), 'timeout': 5}]})
+            hooks.setdefault(event, []).append(hook_entry(app, event))
+        if HOOK_APPS[app]['style'] in ('flat', 'copilot'):
+            data['version'] = 1
     if not hooks:
         del data['hooks']
-    write_json(path, data)
+    return data
+
+
+def set_hooks(app, connect):
+    spec = HOOK_APPS[app]
+    path = hook_file(app)
+    folder = pathlib.Path.home().joinpath(*spec['dir'])
+    if not folder.is_dir():
+        sys.exit(f"noti: {folder} not found; is {spec['name']} installed?")
+    if spec.get('own'):
+        # The file is Noti's alone: written on connect, deleted on disconnect.
+        if connect:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if spec['style'] == 'plugin':
+                path.write_text(OPENCODE_PLUGIN)
+            else:
+                path.write_text(json.dumps(hooks_data({}, app, True), indent=2) + '\n')
+        elif path.exists():
+            path.unlink()
+        return
+    data = json.loads(path.read_text()) if path.exists() and path.read_text().strip() else {}
+    if not isinstance(data, dict) or not isinstance(data.get('hooks', {}), dict) or \
+            not all(isinstance(v, list) for v in data.get('hooks', {}).values()):
+        sys.exit(f'noti: {path} does not look like {app} settings; fix it by hand first')
+    write_json(path, hooks_data(data, app, connect))
     if app == 'codex' and connect:
         enable_codex_hooks()
 
@@ -220,8 +318,8 @@ def hooks_connected(app):
 def setup_status():
     plan = shell_plan()
     return {
-        'claude': {'installed': hook_file('claude').parent.is_dir(), 'connected': hooks_connected('claude')},
-        'codex': {'installed': hook_file('codex').parent.is_dir(), 'connected': hooks_connected('codex')},
+        **{app: {'installed': pathlib.Path.home().joinpath(*spec['dir']).is_dir(), 'connected': hooks_connected(app)}
+           for app, spec in HOOK_APPS.items()},
         'shell': {'shell': plan[0] if plan else None, 'file': str(plan[1]) if plan else None, 'installed': shell_installed()},
         'gh': {'available': shutil.which('gh') is not None},
     }
@@ -269,7 +367,7 @@ def setup_run():
     """Does every setup step that can be done without asking. Prints what it did."""
     done = []
     status = setup_status()
-    for app in ('claude', 'codex'):
+    for app in HOOK_APPS:
         if status[app]['installed'] and not status[app]['connected']:
             set_hooks(app, True)
             done.append(f'connected {app}')
@@ -301,7 +399,10 @@ def main():
     sub.add_parser('shell-hook').add_argument('shell', choices=['bash', 'zsh', 'fish', 'powershell'])
     sub.add_parser('setup').add_argument('what', nargs='?', default='status', choices=['status', 'run', 'shell', 'no-shell', 'github'])
     for name in ('connect', 'disconnect', 'hook'):
-        sub.add_parser(name).add_argument('app', choices=['claude', 'codex'])
+        p = sub.add_parser(name)
+        p.add_argument('app', choices=list(HOOK_APPS))
+        if name == 'hook':
+            p.add_argument('event', nargs='?', default='')
     # Everything after -- is the command for run, even words that look like options.
     raw = sys.argv[1:]
     trailing = []
@@ -363,13 +464,14 @@ def main():
         print(f"{'Connected' if args.command == 'connect' else 'Disconnected'} {args.app} ({path})")
         if args.app == 'codex' and args.command == 'connect':
             print('Codex asks you to approve the new hooks the next time it starts.')
+            print('ChatGPT desktop app sessions report through the same hooks and show in their own row.')
         return 0
     if args.command == 'hook':
         try:
             payload = json.loads(sys.stdin.read() or '{}')
             herdr = {'X-Herdr-Pane': os.environ.get('HERDR_PANE_ID', ''),
                      'X-Herdr-Socket': os.environ.get('HERDR_SOCKET_PATH', '')}
-            request('POST', f'/hook/{args.app}', payload, timeout=2, headers=herdr)
+            request('POST', f'/hook/{args.app}' + (f'/{args.event}' if args.event else ''), payload, timeout=2, headers=herdr)
         except (ValueError, urllib.error.URLError, OSError):
             pass
         return 0

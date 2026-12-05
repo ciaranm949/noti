@@ -1,10 +1,86 @@
-// Claude Code and Codex sessions, tracked from the hook events both apps
-// send to Noti. Each app becomes one row: running, waiting or done.
+// Coding agent sessions, tracked from the hook events each agent sends to
+// Noti. Each agent becomes one row: running, waiting or done. Codex hooks
+// feed two rows: Codex (the terminal and editor extensions) and ChatGPT
+// (the ChatGPT desktop app, which runs Codex), told apart per session.
 
 export const SESSION_APPS = {
     claude: {name: 'Claude', icon: 'claude'},
     codex: {name: 'Codex', icon: 'codex'},
+    chatgpt: {name: 'ChatGPT', icon: 'chatgpt'},
+    gemini: {name: 'Gemini', icon: 'agents'},
+    copilot: {name: 'Copilot', icon: 'agents'},
+    cursor: {name: 'Cursor', icon: 'agents'},
+    opencode: {name: 'opencode', icon: 'agents'},
+    grok: {name: 'Grok', icon: 'grok'},
 };
+
+// The names after /hook/ that Noti accepts. Codex hooks arrive as codex and
+// are filed under codex or chatgpt; every other route is its own row.
+export const HOOK_ROUTES = ['claude', 'codex', 'gemini', 'copilot', 'cursor', 'opencode', 'grok'];
+
+// The hook settings an app's row belongs to: ChatGPT shares Codex's hooks.
+export function hookApp(app) {
+    return app === 'chatgpt' ? 'codex' : app;
+}
+
+// The first line of a Codex rollout file is a session_meta record. Its
+// originator names the program that started the session: the Codex CLI
+// writes codex-tui, the editor extension codex_vscode and the ChatGPT
+// desktop app (bundle com.openai.codex) "Codex Desktop". Returns the
+// originator and source, or null when the text is not a session_meta line.
+export function parseSessionMeta(text) {
+    const line = String(text ?? '').split('\n')[0];
+    try {
+        const record = JSON.parse(line);
+        const meta = record?.payload ?? record;
+        if (record?.type === 'session_meta' && typeof meta?.originator === 'string')
+            return {originator: meta.originator, source: typeof meta.source === 'string' ? meta.source : ''};
+    } catch (_e) {
+        // A very long first line may have been cut short: read the fields from the text.
+    }
+    if (!/"type"\s*:\s*"session_meta"/.test(line))
+        return null;
+    const originator = /"originator"\s*:\s*"([^"]*)"/.exec(line)?.[1];
+    if (originator === undefined)
+        return null;
+    return {originator, source: /"source"\s*:\s*"([^"]*)"/.exec(line)?.[1] ?? ''};
+}
+
+// The row for a Codex session, from its session_meta: chatgpt for the
+// ChatGPT desktop app, codex for everything else. The source is not used,
+// as the desktop app and editor extensions both write "vscode".
+export function codexAppFromMeta(meta) {
+    return /^codex[ _]desktop$/i.test(String(meta?.originator ?? '').trim()) ? 'chatgpt' : 'codex';
+}
+
+// The row a Codex hook belongs to. known maps session ids to rows, so a
+// session is read once. readMeta(payload) returns the session_meta of the
+// session's rollout file, or null when it cannot be found yet; the session
+// then counts as codex for now and is looked at again by its next event.
+// A session already filed under the other row moves with it.
+export function resolveCodexApp(known, sessions, payload, readMeta) {
+    const id = String(payload?.session_id ?? payload?.sessionId ?? '').slice(0, 100);
+    if (!id)
+        return 'codex';
+    let app = known.get(id);
+    if (!app) {
+        const meta = readMeta(payload);
+        if (!meta)
+            return 'codex';
+        app = codexAppFromMeta(meta);
+        known.set(id, app);
+        // Keep the cache small: forget the oldest ids.
+        if (known.size > 500)
+            known.delete(known.keys().next().value);
+    }
+    const other = app === 'chatgpt' ? 'codex' : 'chatgpt';
+    const moved = sessions.get(`${other}|${id}`);
+    if (moved) {
+        sessions.delete(`${other}|${id}`);
+        sessions.set(`${app}|${id}`, {...moved, app});
+    }
+    return app;
+}
 
 // A session that sends nothing for this long is forgotten, for example one
 // whose terminal was closed without a SessionEnd event.
@@ -21,19 +97,54 @@ const EVENT_STATUS = {
     Stop: 'done',
     StopFailure: 'done',
     Interrupt: 'idle',
+    // Gemini CLI.
+    BeforeAgent: 'working',
+    BeforeTool: 'working',
+    AfterTool: 'working',
+    AfterAgent: 'done',
+    // Copilot CLI and Cursor.
+    sessionStart: 'idle',
+    userPromptSubmitted: 'working',
+    beforeSubmitPrompt: 'working',
+    preToolUse: 'working',
+    postToolUse: 'working',
+    permissionRequest: 'blocked',
+    agentStop: 'done',
+    stop: 'done',
 };
+
+// The hook event name in a payload: Claude Code, Codex and Gemini send
+// hook_event_name, Grok hookEventName. Hooks that send none (Copilot) name
+// the event in the URL, which the receiver passes as fallback.
+function eventName(payload, fallback) {
+    return String(payload.hook_event_name ?? payload.hookEventName ?? fallback ?? '');
+}
+
+function isSessionEnd(event) {
+    return event === 'SessionEnd' || event === 'sessionEnd';
+}
+
+// The folder a session works in: cwd, or the workspace Grok and Cursor name.
+function payloadCwd(payload) {
+    for (const value of [payload.cwd, payload.workspaceRoot, payload.workspace_roots?.[0]]) {
+        if (typeof value === 'string' && value)
+            return value;
+    }
+    return null;
+}
 
 function baseName(path) {
     const parts = String(path ?? '').split(/[\\/]+/).filter(Boolean);
     return parts[parts.length - 1] ?? '';
 }
 
-function statusFor(payload) {
-    const event = payload.hook_event_name;
+function statusFor(payload, fallbackEvent) {
+    const event = eventName(payload, fallbackEvent);
     if (event === 'Notification') {
         // Claude Code also notifies when it has waited a while for input,
         // which is not a new need for attention.
-        const permission = payload.notification_type === 'permission_prompt' ||
+        // Gemini CLI sends ToolPermission when it asks to run a tool.
+        const permission = payload.notification_type === 'permission_prompt' || payload.notification_type === 'ToolPermission' ||
             /permission/i.test(String(payload.message ?? ''));
         return permission ? 'blocked' : null;
     }
@@ -50,20 +161,20 @@ export function hookPane(pane, socket, herdrSocket) {
 }
 
 // Applies one hook event to the sessions map, keyed by app and session id.
-// pane is the herdr pane the session runs in, or ''. Returns true when
-// something changed.
-export function applyHookEvent(sessions, app, payload, now, pane = '') {
+// pane is the herdr pane the session runs in, or ''. event names the hook
+// event for hooks whose payload does not. Returns true when something changed.
+export function applyHookEvent(sessions, app, payload, now, pane = '', event = '') {
     if (!SESSION_APPS[app] || !payload || typeof payload !== 'object')
         return false;
-    const id = String(payload.session_id ?? payload.sessionId ?? '').slice(0, 100);
+    const id = String(payload.session_id ?? payload.sessionId ?? payload.conversation_id ?? '').slice(0, 100);
     if (!id)
         return false;
     const key = `${app}|${id}`;
-    if (payload.hook_event_name === 'SessionEnd')
+    if (isSessionEnd(eventName(payload, event)))
         return sessions.delete(key);
     const before = sessions.get(key);
-    const status = statusFor(payload) ?? before?.status ?? 'idle';
-    const cwd = typeof payload.cwd === 'string' ? payload.cwd : before?.cwd ?? '';
+    const status = statusFor(payload, event) ?? before?.status ?? 'idle';
+    const cwd = payloadCwd(payload) ?? before?.cwd ?? '';
     const session = {
         app,
         id,

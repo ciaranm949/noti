@@ -52,6 +52,13 @@ function readConfigStrict() {
 }
 
 // For showing settings: an unreadable file looks empty.
+// The coding agents Noti connects to, by the name of their row. The ChatGPT
+// app reports through Codex's hooks, so it has no hooks of its own.
+const AGENT_NAMES = {
+    claude: 'Claude Code', codex: 'Codex', chatgpt: 'ChatGPT app', gemini: 'Gemini CLI', grok: 'Grok', cursor: 'Cursor', copilot: 'Copilot CLI',
+    opencode: 'opencode',
+};
+
 // The herdr installer puts it in ~/.local/bin, which PATH may lack.
 function herdrInstalled() {
     const local = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'herdr']);
@@ -74,6 +81,43 @@ function saveConfig(section, values) {
     GLib.mkdir_with_parents(GLib.path_get_dirname(CONFIG_FILE()), 0o700);
     GLib.file_set_contents(CONFIG_FILE(), `${JSON.stringify(raw, null, 2)}\n`);
     GLib.chmod(CONFIG_FILE(), 0o600);
+}
+
+// Saved sign ins live in Noti's data folder, as the widget writes them.
+function savedSignIn(name) {
+    try {
+        const [, bytes] = GLib.file_get_contents(GLib.build_filenamev([GLib.get_user_data_dir(), 'noti', name]));
+        return JSON.parse(new TextDecoder().decode(bytes));
+    } catch (_e) {
+        return null;
+    }
+}
+
+function saveSignIn(name, value) {
+    const path = GLib.build_filenamev([GLib.get_user_data_dir(), 'noti', name]);
+    GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o700);
+    GLib.file_set_contents(path, JSON.stringify(value));
+    GLib.chmod(path, 0o600);
+}
+
+// Encrypts or decrypts export bytes with the openssl command, which writes the
+// format the desktop app uses. The password reaches it in the environment of
+// the new process only, never on the command line.
+function opensslExport(decrypt, password, input) {
+    const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE});
+    launcher.setenv(EXPORT_PASSWORD_VAR, password, true);
+    let proc;
+    try {
+        proc = launcher.spawnv(['openssl', 'enc', decrypt ? '-d' : '-e', ...EXPORT_OPENSSL_ARGS]);
+    } catch (_e) {
+        throw new Error('Export and import need the openssl command, which is not installed. Install the openssl package and try again.');
+    }
+    const [, out, err] = proc.communicate(new GLib.Bytes(input), null);
+    if (proc.get_successful())
+        return out.get_data();
+    if (/unknown option|invalid command|unrecognized/i.test(new TextDecoder().decode(err?.get_data() ?? new Uint8Array())))
+        throw new Error('The openssl on this computer is too old. Export and import need OpenSSL 1.1.1 or newer.');
+    throw new Error(decrypt ? WRONG_PASSWORD : 'openssl could not encrypt the file.');
 }
 
 function hexOf(rgba) {
@@ -107,6 +151,12 @@ export default class NotiPreferences extends ExtensionPreferences {
         this._window = window;
         this._config = mergeConfig(readConfig());
         window.set_default_size(760, 700);
+        // No preview is left on the widget when this window closes.
+        this._settings.set_string('theme-preview', '');
+        window.connect('close-request', () => {
+            this._settings.set_string('theme-preview', '');
+            return false;
+        });
         window.set_search_enabled(true);
 
         // Each integration's page opens on top of the Integrations page.
@@ -240,8 +290,9 @@ export default class NotiPreferences extends ExtensionPreferences {
     // the settings file and the setup status say.
     _integrationOn(key, status) {
         const config = this._config;
-        if (key === 'claude' || key === 'codex')
-            return status[key]?.connected ? 'Connected' : '';
+        // The ChatGPT app reports through Codex's hooks.
+        if (key in AGENT_NAMES)
+            return status[key === 'chatgpt' ? 'codex' : key]?.connected ? 'Connected' : '';
         if (key === 'terminal')
             return status.shell?.installed ? 'Connected' : '';
         if (key === 'herdr')
@@ -359,20 +410,68 @@ export default class NotiPreferences extends ExtensionPreferences {
         group.add(row);
     }
 
+    // A grid of themes with swatches. Pointing at or focusing one previews it
+    // on the widget through the theme-preview key; leaving it, clicking it or
+    // closing this window clears the preview.
+    _themeGroup() {
+        const group = new Adw.PreferencesGroup({title: 'Theme', description: 'Point at a theme to preview it. Click to keep it.'});
+        const flow = new Gtk.FlowBox({selection_mode: Gtk.SelectionMode.NONE, homogeneous: true, min_children_per_line: 2,
+            max_children_per_line: 4, column_spacing: 8, row_spacing: 8});
+        const preview = id => this._settings.set_string('theme-preview', id);
+        const saved = this._settings.get_string('theme');
+        let first = null;
+        for (const [id, theme] of Object.entries(THEMES)) {
+            const button = new Gtk.ToggleButton({tooltip_text: theme.name});
+            if (first)
+                button.set_group(first);
+            else
+                first = button;
+            button.set_active(id === saved);
+            const content = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 6, margin_top: 4, margin_bottom: 4});
+            const swatches = new Gtk.Box({orientation: Gtk.Orientation.HORIZONTAL, spacing: 4, halign: Gtk.Align.CENTER});
+            for (const hex of [theme.bg, theme.text, theme.accent]) {
+                const color = new Gdk.RGBA();
+                color.parse(hex);
+                const dot = new Gtk.DrawingArea({content_width: 18, content_height: 18});
+                dot.set_draw_func((_area, cr, w, h) => {
+                    cr.setSourceRGBA(color.red, color.green, color.blue, 1);
+                    cr.arc(w / 2, h / 2, Math.min(w, h) / 2 - 1, 0, 2 * Math.PI);
+                    cr.fill();
+                });
+                swatches.append(dot);
+            }
+            content.append(swatches);
+            content.append(new Gtk.Label({label: theme.name, ellipsize: 3}));
+            button.set_child(content);
+            button.connect('clicked', () => {
+                this._settings.set_string('theme', id);
+                preview('');
+            });
+            const motion = new Gtk.EventControllerMotion();
+            motion.connect('enter', () => preview(id));
+            motion.connect('leave', () => preview(''));
+            button.add_controller(motion);
+            const focus = new Gtk.EventControllerFocus();
+            focus.connect('enter', () => preview(id));
+            focus.connect('leave', () => preview(''));
+            button.add_controller(focus);
+            flow.append(button);
+        }
+        group.add(flow);
+        return group;
+    }
+
     // Pages
 
     _appearancePage() {
         const page = this._page('appearance', 'Appearance', 'applications-graphics-symbolic');
         const look = new Adw.PreferencesGroup({title: 'Look'});
-        const themeIds = Object.keys(THEMES);
-        this._combo(look, 'Theme', null, themeIds.map(id => THEMES[id].name), Math.max(0, themeIds.indexOf(this._settings.get_string('theme'))),
-            i => this._settings.set_string('theme', themeIds[i]));
         this._setting(look, 'Colour icons', 'Show each app in its own brand colour. Off keeps the icons in the theme\'s text colour.', 'color-icons');
         const layoutIds = Object.keys(LAYOUTS);
         this._combo(look, 'Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle in the colour of the most urgent thing; click it to open the rows. System tray keeps Noti in the top bar: its icon blinks when something new arrives, a click opens the rows under it, and a call opens them by itself.',
             layoutIds.map(id => LAYOUTS[id]), Math.max(0, layoutIds.indexOf(this._settings.get_string('layout'))),
             i => this._settings.set_string('layout', layoutIds[i]));
-        this._setting(look, 'Auto hide at the screen edge', 'The widget slides to the side of the screen and comes back when the pointer touches it. When something new arrives, that edge glows softly.', 'auto-hide');
+        const autoHideRow = this._setting(look, 'Auto hide at the screen edge', 'The widget slides to the side of the screen and comes back when the pointer touches it. When something new arrives, that edge glows softly. Turns off click through.', 'auto-hide');
 
         const opacity = new Adw.ActionRow({title: 'Background opacity', subtitle: 'How see through the widget is.'});
         const current = this._settings.get_double('opacity');
@@ -403,9 +502,13 @@ export default class NotiPreferences extends ExtensionPreferences {
         look.add(opacity);
 
         this._colour(look, 'Border colour', 'The widget\'s outline.', 'border-color', '#808080');
-        this._setting(look, 'Click through', 'Clicks pass through the widget to what is under it, and it fades away while the pointer is over it. The border turns to the locked colour. Leave it with the keyboard shortcut or the tray menu.', 'ghost');
+        const ghostRow = this._setting(look, 'Click through', 'Clicks pass through the widget to what is under it, and it fades away while the pointer is over it. The border turns to the locked colour. Leave it with the keyboard shortcut or the tray menu. Turns off auto hide.', 'ghost');
+        // The two switches exclude each other, also when the shell or a shortcut changes one.
+        this._settings.connect('changed::auto-hide', () => autoHideRow.set_active(this._settings.get_boolean('auto-hide')));
+        this._settings.connect('changed::ghost', () => ghostRow.set_active(this._settings.get_boolean('ghost')));
         this._colour(look, 'Locked border colour', 'The outline while the widget is click through, so you can tell it is locked.', 'locked-border-color', '#5ac8fa');
         this._setting(look, 'Show for incoming calls', 'A hidden widget appears while a Teams call rings.', 'show-for-calls');
+        page.add(this._themeGroup());
         page.add(look);
 
         const position = new Adw.PreferencesGroup({title: 'Position', description: 'You can also drag the widget onto another screen.'});
@@ -526,9 +629,13 @@ export default class NotiPreferences extends ExtensionPreferences {
             status = {};
         }
         const hasToken = Boolean(this._config?.github?.token) || Boolean(mergeConfig(readConfig()).github.token);
+        // Agents other than Claude Code and Codex are listed only when they are installed.
+        const others = Object.entries(AGENT_NAMES).filter(([key]) => key !== 'claude' && key !== 'codex' && key !== 'chatgpt' && status[key]?.installed)
+            .map(([key, name]) => [key, name, 'Sessions report to Noti, so you see which need you.', status[key], `${name} is not installed.`]);
         const items = [
             ['claude', 'Claude Code', 'Sessions report to Noti, so you see which need you.', status.claude, 'Claude Code is not installed.'],
-            ['codex', 'Codex', 'Sessions report to Noti. Codex asks you to approve the hook once.', status.codex, 'Codex is not installed.'],
+            ['codex', 'Codex', 'Sessions report to Noti, also those of the ChatGPT app. Codex asks you to approve the hook once.', status.codex, 'Codex is not installed.'],
+            ...others,
             ['shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs, then turn done or failed.',
                 status.shell?.shell ? {installed: true, connected: status.shell.installed} : null, 'Your shell is not zsh, bash or fish.'],
             ['github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
@@ -562,7 +669,7 @@ export default class NotiPreferences extends ExtensionPreferences {
                     row.add_prefix(new Gtk.Image({icon_name: 'emblem-ok-symbolic', css_classes: ['success']}));
                 button.connect('clicked', () => {
                     const on = !info.connected;
-                    if (key === 'claude' || key === 'codex')
+                    if (key in AGENT_NAMES)
                         this._cli(on ? 'connect' : 'disconnect', key);
                     else if (key === 'shell')
                         this._cli('setup', on ? 'shell' : 'no-shell');
@@ -576,11 +683,11 @@ export default class NotiPreferences extends ExtensionPreferences {
             group.add(row);
         }
         if (herdrInstalled()) {
-            const row = new Adw.ActionRow({title: 'herdr', subtitle: 'Installed. The Herdr row shows agents in herdr, on this computer and your other machines.'});
+            const row = new Adw.ActionRow({title: 'herdr', subtitle: 'Installed. If you use herdr, the Agents row shows its agents, on this computer and your other machines.'});
             row.add_prefix(new Gtk.Image({icon_name: 'emblem-ok-symbolic', css_classes: ['success']}));
             group.add(row);
         } else {
-            this._shellButton(group, 'herdr', 'Runs coding agents in panes. Once it is installed, the Herdr row appears by itself.', 'Install…', 'herdr');
+            this._shellButton(group, 'herdr', 'Optional. If you use herdr, which runs coding agents in panes, an Agents row shows them. Noti works without it.', 'Install…', 'herdr');
         }
         this._setupGroups = [head, group];
         page.add(head);
@@ -678,7 +785,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         const page = this._page('weather', 'Weather', 'weather-clear-symbolic');
         const config = this._config.weather;
         const about = new Adw.PreferencesGroup({
-            description: 'The temperature and today\'s forecast where you choose, at the top of the widget. Move it on the Rows page. It shows a badge only for storms, heavy snow, freezing rain or a rain chance of 70 percent or more.',
+            description: 'The temperature and today\'s forecast where you choose, at the top of the widget. Move it on the Rows page. Beside it, a small detail such as the chance of rain, the high or the low changes every few seconds. Choose what it shows below.',
         });
         const show = new Adw.SwitchRow({title: 'Show Weather', subtitle: 'Its row, once a place is chosen.'});
         show.set_active(!this._settings.get_strv('hidden-rows').includes('weather'));
@@ -689,6 +796,23 @@ export default class NotiPreferences extends ExtensionPreferences {
         this._combo(about, 'Units', null, ['Celsius', 'Fahrenheit'], config.units === 'fahrenheit' ? 1 : 0,
             i => saveConfig('weather', {units: i === 1 ? 'fahrenheit' : 'celsius'}));
         page.add(about);
+
+        const text = new Adw.PreferencesGroup({title: 'Row text'});
+        this._configSwitch(text, 'weather', 'showTemp', 'Temperature', 'For example 12°.');
+        this._configSwitch(text, 'weather', 'showCondition', 'Condition', 'For example Partly cloudy.');
+        this._configSwitch(text, 'weather', 'showPlace', 'Place name', 'The city you chose.');
+        page.add(text);
+
+        const rotating = new Adw.PreferencesGroup({title: 'Rotating detail'});
+        this._configSwitch(rotating, 'weather', 'detailRain', 'Chance of rain', 'Today\'s highest chance.');
+        this._configSwitch(rotating, 'weather', 'detailHigh', 'High', 'Today\'s highest temperature.');
+        this._configSwitch(rotating, 'weather', 'detailLow', 'Low', 'Today\'s lowest temperature.');
+        this._configSwitch(rotating, 'weather', 'detailFeels', 'Feels like', 'The temperature it feels like now.');
+        this._configSwitch(rotating, 'weather', 'detailWind', 'Wind', 'The wind speed now.');
+        this._combo(rotating, 'Change every', 'Choose Do not rotate to keep showing the first detail you turned on.',
+            ['3 seconds', '5 seconds', '10 seconds', 'Do not rotate'], Math.max(0, WEATHER_ROTATE_CHOICES.indexOf(config.rotateSeconds)),
+            i => saveConfig('weather', {rotateSeconds: WEATHER_ROTATE_CHOICES[i]}));
+        page.add(rotating);
 
         const find = new Adw.PreferencesGroup({title: 'Search for a place', description: 'Press Enter. Only the place you choose, as coordinates, is sent for the forecast.'});
         const entry = new Adw.EntryRow({title: 'A city, for example London'});
@@ -739,7 +863,7 @@ export default class NotiPreferences extends ExtensionPreferences {
             test.set_subtitle('Checking…');
             this._weatherGet(url, (error, json) => {
                 const weather = error ? null : parseWeather(json);
-                test.set_subtitle(weather ? `${saved.place}: ${weatherText(weather)}. ${weatherDetail(weather)}` : `Could not read the forecast${error ? `: ${error}` : ''}.`);
+                test.set_subtitle(weather ? `${saved.place}: ${weatherText(weather, saved)}. ${weatherDetail(weather)}` : `Could not read the forecast${error ? `: ${error}` : ''}.`);
             });
         });
         test.add_suffix(button);
@@ -897,29 +1021,58 @@ export default class NotiPreferences extends ExtensionPreferences {
 
     _backupPage() {
         const page = this._page('backup', 'Export and import', 'document-save-symbolic');
-        this._guide(page, 'Credentials stay put', [
-            'Tokens, client secrets and calendar links are never exported.',
-            'Importing keeps the credentials this computer already has. Enter them again on a new computer.',
+        this._guide(page, 'Passwords and tokens', [
+            'With Include passwords and tokens off, the file has none, and an import keeps the ones this computer already has.',
+            'Turn it on to also save every token, client secret, calendar link and saved sign in. Anyone with the file and its password can use them, so store it safely.',
+            'The file is always encrypted with the password you choose. Noti cannot recover a lost password. The same file imports on macOS, Windows and GNOME. This page needs the openssl command.',
         ]);
-        const group = new Adw.PreferencesGroup({title: 'Settings file', description: 'How the widget looks and which integrations are set up.'});
-        const exportRow = new Adw.ActionRow({title: 'Export…', subtitle: 'Save your settings to a file.', activatable: true});
-        const importRow = new Adw.ActionRow({title: 'Import…', subtitle: 'Load settings from a file.', activatable: true});
-        exportRow.connect('activated', () => this._exportSettings(exportRow));
-        importRow.connect('activated', () => this._importSettings(importRow));
-        group.add(exportRow);
-        group.add(importRow);
+        const group = new Adw.PreferencesGroup({title: 'Export', description: 'How the widget looks and which integrations are set up, in an encrypted file.'});
+        const password = new Adw.PasswordEntryRow({title: 'Password (at least 8 characters)'});
+        const again = new Adw.PasswordEntryRow({title: 'Type the password again'});
+        const credentials = new Adw.SwitchRow({title: 'Include passwords and tokens', subtitle: 'Off by default.'});
+        const exportRow = new Adw.ActionRow({title: 'Export…', subtitle: 'Save the encrypted file.', activatable: true});
+        exportRow.connect('activated', () => this._exportSettings(exportRow, password.get_text(), again.get_text(), credentials.get_active()));
+        for (const row of [password, again, credentials, exportRow])
+            group.add(row);
         page.add(group);
+        const importGroup = new Adw.PreferencesGroup({title: 'Import', description: 'Older plain files import without a password.'});
+        const unlock = new Adw.PasswordEntryRow({title: 'Password of the file'});
+        const importRow = new Adw.ActionRow({title: 'Import…', subtitle: 'Choose a file to restore from.', activatable: true});
+        importRow.connect('activated', () => this._importSettings(importRow, unlock.get_text()));
+        importGroup.add(unlock);
+        importGroup.add(importRow);
+        page.add(importGroup);
+        this._restoreGroup = new Adw.PreferencesGroup({title: 'This file will restore', visible: false});
+        this._restoreRow = new Adw.ActionRow({title: 'Restore', activatable: true});
+        const cancelRow = new Adw.ActionRow({title: 'Cancel', activatable: true});
+        this._restoreRow.connect('activated', () => this._applyImport(importRow));
+        cancelRow.connect('activated', () => {
+            this._pendingImport = null;
+            this._restoreGroup.set_visible(false);
+        });
+        this._restoreGroup.add(this._restoreRow);
+        this._restoreGroup.add(cancelRow);
+        page.add(this._restoreGroup);
         return page;
     }
 
-    _exportSettings(row) {
-        const dialog = new Gtk.FileDialog({title: 'Export Noti settings', initial_name: 'noti-settings.json'});
+    _exportSettings(row, password, again, withCredentials) {
+        const problem = passwordProblem(password, again);
+        if (problem) {
+            row.set_subtitle(problem);
+            return;
+        }
+        const dialog = new Gtk.FileDialog({title: 'Export Noti settings', initial_name: `noti-settings.${EXPORT_EXTENSION}`});
         dialog.save(this._window, null, (_d, result) => {
             try {
                 const file = dialog.save_finish(result);
-                const bundle = makeBundle(this._readLooks(), mergeConfig(readConfig()), this.metadata?.['version-name'] ?? '');
-                file.replace_contents(new TextEncoder().encode(`${JSON.stringify(bundle, null, 2)}\n`), null, false, Gio.FileCreateFlags.NONE, null);
-                row.set_subtitle('Exported. Credentials are not included.');
+                const files = withCredentials ? Object.fromEntries(CREDENTIAL_FILE_NAMES.map(name => [name, savedSignIn(name)])) : null;
+                const bundle = makeBundle(this._readLooks(), mergeConfig(readConfig()), this.metadata?.['version-name'] ?? '', files);
+                const bytes = opensslExport(false, password, new TextEncoder().encode(`${JSON.stringify(bundle)}\n`));
+                file.replace_contents(bytes, null, false, Gio.FileCreateFlags.NONE, null);
+                if (file.get_path())
+                    GLib.chmod(file.get_path(), 0o600);
+                row.set_subtitle(`Exported to an encrypted file${withCredentials ? ', with passwords and tokens' : ''}. Keep the password: it cannot be recovered.`);
             } catch (e) {
                 if (!e.matches?.(Gtk.DialogError, Gtk.DialogError.DISMISSED))
                     row.set_subtitle(`Could not export: ${e.message}`);
@@ -927,22 +1080,49 @@ export default class NotiPreferences extends ExtensionPreferences {
         });
     }
 
-    _importSettings(row) {
+    // Reads and decrypts the chosen file, then shows what it holds. Nothing
+    // changes until Restore.
+    _importSettings(row, password) {
+        this._pendingImport = null;
+        this._restoreGroup.set_visible(false);
         const dialog = new Gtk.FileDialog({title: 'Import Noti settings'});
         dialog.open(this._window, null, (_d, result) => {
             try {
                 const file = dialog.open_finish(result);
-                const text = new TextDecoder().decode(file.load_contents(null)[1]);
-                const {settings, config, skipped} = readBundle(text);
-                this._writeLooks(settings);
-                for (const [section, values] of Object.entries(config))
-                    saveConfig(section, values);
-                row.set_subtitle(`Imported${skipped ? `, ${skipped} unknown or invalid values skipped` : ''}. Close and reopen this window to see them.`);
+                const bytes = file.load_contents(null)[1];
+                if (isEncryptedExport(bytes)) {
+                    if (!password)
+                        throw new Error('Type the password for this file first.');
+                    this._pendingImport = readExport(new TextDecoder().decode(opensslExport(true, password, bytes)));
+                } else {
+                    this._pendingImport = readBundle(new TextDecoder().decode(bytes));
+                }
+                this._restoreGroup.set_description(GLib.markup_escape_text(describeImport(this._pendingImport).join('\n'), -1));
+                this._restoreGroup.set_visible(true);
+                row.set_subtitle('Choose a file to restore from.');
             } catch (e) {
                 if (!e.matches?.(Gtk.DialogError, Gtk.DialogError.DISMISSED))
                     row.set_subtitle(e.message);
             }
         });
+    }
+
+    _applyImport(row) {
+        const pending = this._pendingImport;
+        this._pendingImport = null;
+        this._restoreGroup.set_visible(false);
+        if (!pending)
+            return;
+        try {
+            this._writeLooks(pending.settings);
+            for (const [section, values] of Object.entries(pending.config))
+                saveConfig(section, values);
+            for (const [name, value] of Object.entries(pending.files))
+                saveSignIn(name, value);
+            row.set_subtitle(`Imported${pending.skipped ? `, ${pending.skipped} unknown or invalid values skipped` : ''}.${pending.hasCredentials ? '' : ' Your passwords and tokens are unchanged.'} Close and reopen this window to see them.`);
+        } catch (e) {
+            row.set_subtitle(`Could not import: ${e.message}`);
+        }
     }
 
     // Pango markup for a guide step written with `code` and [links](https://...).

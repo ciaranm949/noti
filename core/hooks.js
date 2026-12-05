@@ -1,17 +1,43 @@
-// Connecting Claude Code and Codex to Noti: their hook settings send each
-// event to Noti's local server. Used by the Windows and Mac app and its noti
-// command; gnome-extension/noti-cli.py does the same on Linux.
+// Connecting coding agents to Noti: their hook settings send each event to
+// Noti's local server. Used by the Windows and Mac app and its noti command;
+// gnome-extension/noti-cli.py does the same on Linux.
 
 export const HOOK_PORT = 47821;
 export const HOOK_MARK = `127.0.0.1:${HOOK_PORT}/hook/`;
 
+const CLAUDE_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest',
+    'Notification', 'Stop', 'StopFailure', 'SessionEnd'];
+
 // The hook events each app sends to Noti.
 export const HOOK_EVENTS = {
-    claude: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest',
-        'Notification', 'Stop', 'StopFailure', 'SessionEnd'],
+    claude: CLAUDE_EVENTS,
     codex: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest',
         'Stop', 'Interrupt'],
+    gemini: ['SessionStart', 'BeforeAgent', 'BeforeTool', 'AfterTool', 'AfterAgent', 'Notification', 'SessionEnd'],
+    // Grok reads the Claude Code event names; it has no PermissionRequest.
+    grok: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'StopFailure', 'SessionEnd'],
+    // Cursor events are camelCase and its hooks file is flat, not grouped.
+    cursor: ['sessionStart', 'beforeSubmitPrompt', 'postToolUse', 'stop', 'sessionEnd'],
+    copilot: ['sessionStart', 'userPromptSubmitted', 'preToolUse', 'postToolUse', 'permissionRequest', 'agentStop', 'sessionEnd'],
+    // opencode has plugins, not hook commands: Noti writes one plugin file.
+    opencode: [],
 };
+
+// Where each app keeps its hooks, under the home folder, and how Noti writes
+// them. own: the file is Noti's alone, written on connect and deleted on
+// disconnect. Other files are the user's, and only Noti's entries change.
+// style: groups ({hooks: [command]}, Claude Code and its relatives), flat
+// (Cursor) or the Copilot and opencode formats.
+export const HOOK_APPS = {
+    claude: {name: 'Claude Code', dir: ['.claude'], file: ['.claude', 'settings.json'], style: 'groups'},
+    codex: {name: 'Codex', dir: ['.codex'], file: ['.codex', 'hooks.json'], style: 'groups'},
+    gemini: {name: 'Gemini CLI', dir: ['.gemini'], file: ['.gemini', 'settings.json'], style: 'groups'},
+    grok: {name: 'Grok', dir: ['.grok'], file: ['.grok', 'hooks', 'noti.json'], style: 'groups', own: true},
+    cursor: {name: 'Cursor', dir: ['.cursor'], file: ['.cursor', 'hooks.json'], style: 'flat'},
+    copilot: {name: 'Copilot CLI', dir: ['.copilot'], file: ['.copilot', 'hooks', 'noti.json'], style: 'copilot', own: true},
+    opencode: {name: 'opencode', dir: ['.config', 'opencode'], file: ['.config', 'opencode', 'plugins', 'noti.js'], style: 'plugin', own: true},
+};
+export const HOOK_APP_KEYS = Object.keys(HOOK_APPS);
 
 // Hooks also send the herdr pane they run in, so a session open in herdr
 // is shown once, in herdr's row. Empty outside herdr.
@@ -22,17 +48,27 @@ export const HERDR_HEADERS = `-H "X-Herdr-Pane: $HERDR_PANE_ID" -H "X-Herdr-Sock
 // double quotes work in cmd, PowerShell and Git Bash alike. herdr does not
 // run on Windows. exit 0 after a failed post, such as when Noti is gone,
 // keeps the user's tool call from failing; cmd, PowerShell 7 and Git Bash
-// all understand it.
-export function hookCommand(app, platform) {
-    if (platform === 'win32')
-        return `curl.exe -s -m 2 -o NUL -H "X-Noti: 1" -H "Content-Type: application/json" --data-binary @- http://${HOOK_MARK}${app} || exit 0`;
-    return `curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' ${HERDR_HEADERS} --data-binary @- http://${HOOK_MARK}${app} >/dev/null 2>&1 || true`;
+// all understand it. event is added to the URL for agents whose payload does
+// not name the event (Copilot CLI). Cursor reads a JSON answer from the
+// hook, so it gets an empty one.
+export function hookCommand(app, platform, event = '') {
+    const path = event ? `${app}/${event}` : app;
+    const cursor = app === 'cursor';
+    if (platform === 'win32') {
+        const post = `curl.exe -s -m 2 -o NUL -H "X-Noti: 1" -H "Content-Type: application/json" --data-binary @- http://${HOOK_MARK}${path}`;
+        return cursor ? `${post} & echo {}` : `${post} || exit 0`;
+    }
+    const post = `curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' ${HERDR_HEADERS} --data-binary @- http://${HOOK_MARK}${path} >/dev/null 2>&1 || true`;
+    return cursor ? `${post}; echo '{}'` : post;
 }
 
 const isNotiCommand = h => String(h?.command ?? '').includes(HOOK_MARK) || String(h?.command ?? '').includes('noti-cli.py hook');
 
 // A hook group without Noti's commands, or null when nothing else is left in it.
 function withoutNotiHooks(entry) {
+    // A flat entry, as Cursor writes them, holds the command itself.
+    if (typeof entry?.command === 'string')
+        return isNotiCommand(entry) ? null : entry;
     if (!Array.isArray(entry?.hooks))
         return entry;
     const rest = entry.hooks.filter(h => !isNotiCommand(h));
@@ -44,8 +80,22 @@ function isNoti(entry) {
         String(h?.command ?? '').includes(HOOK_MARK) || String(h?.command ?? '').includes('noti-cli.py hook'));
 }
 
+// The hook entry for one event, in the app's format.
+function hookEntry(app, event, platform) {
+    const command = hookCommand(app, platform, HOOK_APPS[app].style === 'copilot' ? event : '');
+    if (HOOK_APPS[app].style === 'flat')
+        return {command, timeout: 5};
+    if (HOOK_APPS[app].style === 'copilot')
+        return {type: 'command', bash: command, powershell: command, timeoutSec: 5};
+    // Gemini CLI wants a matcher and a timeout in milliseconds.
+    if (app === 'gemini')
+        return {matcher: '*', hooks: [{type: 'command', command, timeout: 5000}]};
+    return {hooks: [{type: 'command', command, timeout: 5}]};
+}
+
 // Returns the settings with Noti's hooks removed, and added again when
-// connecting. Other hooks are kept as they are.
+// connecting. Other hooks are kept as they are. For apps with a file of
+// Noti's own, settings is empty and the result is the whole file.
 export function withHooks(settings, app, connect, platform) {
     const data = {...(settings ?? {})};
     const hooks = {};
@@ -55,16 +105,67 @@ export function withHooks(settings, app, connect, platform) {
             hooks[event] = kept;
     }
     if (connect) {
-        for (const event of HOOK_EVENTS[app]) {
-            hooks[event] = [...(hooks[event] ?? []),
-                {hooks: [{type: 'command', command: hookCommand(app, platform), timeout: 5}]}];
-        }
+        for (const event of HOOK_EVENTS[app])
+            hooks[event] = [...(hooks[event] ?? []), hookEntry(app, event, platform)];
+        // Cursor and Copilot CLI files carry a version number.
+        if (HOOK_APPS[app]?.style === 'flat' || HOOK_APPS[app]?.style === 'copilot')
+            data.version = 1;
     }
     if (Object.keys(hooks).length > 0)
         data.hooks = hooks;
     else
         delete data.hooks;
     return data;
+}
+
+// The opencode plugin Noti writes: it posts each session event to Noti,
+// named as the Claude Code hook events the receiver knows. opencode loads
+// every file in its plugins folder at start.
+export function opencodePlugin() {
+    return `// Reports opencode sessions to Noti. Written by Noti; "noti disconnect opencode" removes it.
+export const NotiPlugin = async ({directory}) => {
+    const send = (sessionId, event) => {
+        if (!sessionId || !event)
+            return;
+        fetch('http://${HOOK_MARK}opencode', {
+            method: 'POST',
+            headers: {
+                'X-Noti': '1',
+                'Content-Type': 'application/json',
+                'X-Herdr-Pane': process.env.HERDR_PANE_ID ?? '',
+                'X-Herdr-Socket': process.env.HERDR_SOCKET_PATH ?? '',
+            },
+            body: JSON.stringify({session_id: sessionId, cwd: directory, hook_event_name: event}),
+            signal: AbortSignal.timeout(2000),
+        }).catch(() => {});
+    };
+    return {
+        event: async ({event}) => {
+            const p = event.properties ?? {};
+            const id = p.sessionID ?? p.info?.id;
+            if (event.type === 'session.created')
+                send(id, 'SessionStart');
+            else if (event.type === 'session.status')
+                send(id, p.status?.type === 'idle' ? 'Stop' : 'UserPromptSubmit');
+            else if (event.type === 'session.idle' || event.type === 'session.error')
+                send(id, 'Stop');
+            else if (event.type === 'permission.asked' || event.type === 'permission.updated')
+                send(id, 'PermissionRequest');
+            else if (event.type === 'permission.replied')
+                send(id, 'UserPromptSubmit');
+            else if (event.type === 'session.deleted')
+                send(id, 'SessionEnd');
+        },
+    };
+};
+`;
+}
+
+// The whole file for an app whose hooks file is Noti's own.
+export function ownHooksText(app, platform) {
+    if (HOOK_APPS[app].style === 'plugin')
+        return opencodePlugin();
+    return `${JSON.stringify(withHooks({}, app, true, platform), null, 2)}\n`;
 }
 
 export function hasHooks(text, app) {

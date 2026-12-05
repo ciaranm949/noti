@@ -10,7 +10,7 @@ export const SHORTCUTS = [
     ['toggle-hidden', 'Show or hide widget'],
     ['toggle-ghost', 'Click through'],
     ['toggle-teams', 'Teams list'],
-    ['toggle-agents', 'Herdr list'],
+    ['toggle-agents', 'Agents list'],
     ['quick', 'Quick list: what is waiting'],
     ['toggle-dnd', 'Do not disturb'],
 ];

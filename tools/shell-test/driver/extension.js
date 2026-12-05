@@ -89,7 +89,7 @@ export default class ShotsDriver extends Extension {
         await sleep(600);
         report(`rows test: ${await this._rowsTest(ext)}`);
 
-        // Click the Herdr row through the real input path.
+        // Click the Agents row through the real input path.
         const seat = Clutter.get_default_backend().get_default_seat();
         const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
         const now = () => GLib.get_monotonic_time();
@@ -522,6 +522,18 @@ export default class ShotsDriver extends Extension {
         // Click through always watches the pointer, to fade away under it.
         const fades = Boolean(ext._hoverTimer);
         s.set_boolean('ghost', false);
+        // Auto hide and click through exclude each other, whichever is turned on last.
+        s.set_boolean('auto-hide', true);
+        s.set_boolean('ghost', true);
+        const ghostWins = s.get_boolean('ghost') && !s.get_boolean('auto-hide');
+        s.set_boolean('auto-hide', true);
+        const autoHideWins = s.get_boolean('auto-hide') && !s.get_boolean('ghost');
+        s.set_boolean('auto-hide', false);
+        // A previewed theme is used while it is set, and the saved one comes back when it is cleared.
+        s.set_string('theme-preview', 'light');
+        const previewed = ext._themeId() === 'light';
+        s.set_string('theme-preview', '');
+        const unpreviewed = ext._themeId() === s.get_string('theme');
         s.set_string('locked-border-color', '');
         s.set_double('opacity', 0.5);
         await sleep(100);
@@ -548,8 +560,8 @@ export default class ShotsDriver extends Extension {
         const underlined = ext._rows.prs.name.style.includes('underline');
         ext._openList = null;
         ext._refresh();
-        const ok = solid && border && fades && translucent && hidden && shown && onScreen && heading && underlined;
-        return `${ok ? 'PASS' : 'FAIL'} (solid=${solid}, locked border=${border}, fades under the pointer=${fades}, opacity=${translucent}, hide empty=${hidden}/${shown}, bad monitor=${onScreen}, heading=${heading}, underline=${underlined})`;
+        const ok = ghostWins && autoHideWins && previewed && unpreviewed && solid && border && fades && translucent && hidden && shown && onScreen && heading && underlined;
+        return `${ok ? 'PASS' : 'FAIL'} (click through turns auto hide off=${ghostWins}, auto hide turns click through off=${autoHideWins}, preview=${previewed}/${unpreviewed}, solid=${solid}, locked border=${border}, fades under the pointer=${fades}, opacity=${translucent}, hide empty=${hidden}/${shown}, bad monitor=${onScreen}, heading=${heading}, underline=${underlined})`;
     }
 
     // A WhatsApp Web call rings the WhatsApp row, with the caller's name, only

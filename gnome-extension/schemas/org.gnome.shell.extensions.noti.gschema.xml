@@ -136,6 +136,10 @@
       <default>'dark'</default>
       <summary>Colour theme id</summary>
     </key>
+    <key name="theme-preview" type="s">
+      <default>''</default>
+      <summary>A theme shown while the pointer is over it in the settings window, or empty</summary>
+    </key>
     <key name="hidden-rows" type="as">
       <default>['whatsapp']</default>
       <summary>Rows to hide, such as teams or whatsapp. WhatsApp is off until switched on</summary>

@@ -3,10 +3,18 @@
 // coordinates are sent. Pure parsing, so both widgets share it; each
 // fetches the data its own way.
 
-export const WEATHER_DEFAULTS = {enabled: true, place: '', latitude: null, longitude: null, units: 'celsius'};
+// What the row's text shows (showTemp, showCondition, showPlace), which
+// details rotate beside it (the detail keys), and how often they change.
+// A rotateSeconds of 0 shows the first chosen detail and does not rotate.
+export const WEATHER_DEFAULTS = {
+    enabled: true, place: '', latitude: null, longitude: null, units: 'celsius',
+    showTemp: true, showCondition: true, showPlace: false,
+    detailRain: true, detailHigh: true, detailLow: true, detailFeels: false, detailWind: false,
+    rotateSeconds: 5,
+};
 export const WEATHER_POLL_SECONDS = 900;
-// A chance of rain at or above this percent today puts a badge on the row.
-export const WEATHER_RAIN_ALERT = 70;
+// The rotation intervals the settings offer, in seconds.
+export const WEATHER_ROTATE_CHOICES = [3, 5, 10, 0];
 
 const FORECAST = 'https://api.open-meteo.com/v1/forecast';
 const GEOCODE = 'https://geocoding-api.open-meteo.com/v1/search';
@@ -36,17 +44,9 @@ const CODES = [
     [[96, 99], 'Thunderstorm with hail', 'weather-storm'],
 ];
 
-// Codes that always put a badge on the row: thunderstorms, heavy snow and
-// freezing rain.
-const SEVERE_CODES = [66, 67, 75, 86, 95, 96, 99];
-
 export function weatherWords(code) {
     const found = CODES.find(entry => entry[0].includes(code));
     return found ? {summary: found[1], icon: found[2]} : {summary: 'Unknown', icon: 'weather'};
-}
-
-export function weatherIsSevere(code) {
-    return SEVERE_CODES.includes(code);
 }
 
 // Whether a place is set: a name and coordinates that are on the map.
@@ -61,12 +61,12 @@ export function weatherUrl(config) {
         return '';
     const params = [
         `latitude=${config.latitude}`, `longitude=${config.longitude}`,
-        'current=temperature_2m,weather_code,is_day',
+        'current=temperature_2m,apparent_temperature,wind_speed_10m,weather_code,is_day',
         'daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code',
         'timezone=auto', 'forecast_days=2',
     ];
     if (config.units === 'fahrenheit')
-        params.push('temperature_unit=fahrenheit');
+        params.push('temperature_unit=fahrenheit', 'wind_speed_unit=mph');
     return `${FORECAST}?${params.join('&')}`;
 }
 
@@ -87,21 +87,60 @@ export function parseWeather(json) {
         return null;
     const daily = json.daily ?? {};
     const code = Number.isFinite(current.weather_code) ? current.weather_code : -1;
-    const todayCode = Number.isFinite(daily.weather_code?.[0]) ? daily.weather_code[0] : code;
     const rain = whole(daily.precipitation_probability_max?.[0]);
     const words = weatherWords(code);
-    const severe = weatherIsSevere(code) || weatherIsSevere(todayCode);
     return {
         temp: whole(current.temperature_2m), code, isDay: current.is_day !== 0,
         high: whole(daily.temperature_2m_max?.[0]), low: whole(daily.temperature_2m_min?.[0]), rain,
-        summary: words.summary, icon: words.icon, severe,
-        attention: severe || (rain ?? 0) >= WEATHER_RAIN_ALERT,
+        feels: whole(current.apparent_temperature), wind: whole(current.wind_speed_10m),
+        summary: words.summary, icon: words.icon,
     };
 }
 
-// The row's text, such as "12° Partly cloudy".
-export function weatherText(weather) {
-    return `${weather.temp}° ${weather.summary}`;
+// The row's text, such as "12° Partly cloudy" or "12° · London", from the
+// parts the config asks for. With none chosen it is the temperature.
+export function weatherText(weather, config) {
+    const options = {...WEATHER_DEFAULTS, ...config};
+    const words = [];
+    if (options.showTemp)
+        words.push(`${weather.temp}°`);
+    if (options.showCondition)
+        words.push(weather.summary);
+    const place = String(options.place ?? '').split(',')[0].trim();
+    const head = words.join(' ');
+    if (options.showPlace && place)
+        return head ? `${head} · ${place}` : place;
+    return head || `${weather.temp}°`;
+}
+
+// The details that rotate beside the row's text, as [{icon, text}] in a fixed
+// order: chance of rain, high, low, feels like, wind. Only the ones the
+// config turns on and the reading has are listed.
+export function weatherDetails(config, weather) {
+    const options = {...WEATHER_DEFAULTS, ...config};
+    const speed = options.units === 'fahrenheit' ? 'mph' : 'km/h';
+    const all = [
+        [options.detailRain, weather.rain, 'weather-rain-chance', `${weather.rain}%`],
+        [options.detailHigh, weather.high, 'weather-high', `${weather.high}°`],
+        [options.detailLow, weather.low, 'weather-low', `${weather.low}°`],
+        [options.detailFeels, weather.feels, 'weather-feels', `${weather.feels}°`],
+        [options.detailWind, weather.wind, 'weather-wind', `${weather.wind} ${speed}`],
+    ];
+    return all.filter(([on, value]) => on === true && value !== null && value !== undefined).map(([, , icon, text]) => ({icon, text}));
+}
+
+// How many seconds each detail stays: one of the choices, else 5. 0 means
+// the first detail stays.
+export function weatherRotateSeconds(config) {
+    const seconds = config?.rotateSeconds;
+    return WEATHER_ROTATE_CHOICES.includes(seconds) ? seconds : WEATHER_DEFAULTS.rotateSeconds;
+}
+
+// Which of count details shows at a time, so every part of the widget agrees.
+export function weatherDetailIndex(count, seconds, nowMs) {
+    if (count <= 1 || seconds <= 0)
+        return 0;
+    return Math.floor(nowMs / (seconds * 1000)) % count;
 }
 
 // The second line, such as "High 15° · Low 8° · Rain 40%".

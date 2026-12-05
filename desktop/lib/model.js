@@ -20,7 +20,7 @@ import {WEB_APPS, parseWebAppEntry} from '../shared/core/webapps.js';
 import {PROVIDER_LIST, PROVIDERS, parseProvider, providerConfigured, providerError} from '../shared/core/providers.js';
 import {expireJobs, parseJob, seeJob, setJob, summarizeJobs} from '../shared/core/jobs.js';
 import {MEETING_REMIND_MINUTES, MEETING_SOON_MINUTES, meetingWhen, upcomingMeetings} from '../shared/core/meetings.js';
-import {SESSION_APPS, applyHookEvent, forgetOldSessions, markSessionSeen, summarizeApp} from '../shared/core/sessions.js';
+import {SESSION_APPS, applyHookEvent, forgetOldSessions, herdrPanes, hookPane, markSessionSeen, seeSessionsInHerdr, summarizeApp} from '../shared/core/sessions.js';
 import {
     digestDue, digestText, dndActive, isSnoozed, mayAlert, mostUrgent, orderRows, pruneSnoozed, quietActive, snoozeEnd, waitingRows,
 } from '../shared/core/qol.js';
@@ -104,7 +104,10 @@ export class Model extends EventEmitter {
     start() {
         this.checkHooks();
         this.watchConfig();
-        this.herdr.on('changed', () => this.changed());
+        this.herdr.on('changed', () => {
+            this.seeHerdrSessions();
+            this.changed();
+        });
         this.desktop.on('changed', () => this.changed());
         this.settings.on('changed', () => this.changed());
         if (!this.offline) {
@@ -352,14 +355,22 @@ export class Model extends EventEmitter {
         }
     }
 
-    onHook(app, payload) {
+    // herdr is the HERDR_PANE_ID and HERDR_SOCKET_PATH the hook ran with.
+    onHook(app, payload, herdr = {}) {
         if (!SESSION_APPS[app])
             return false;
-        if (applyHookEvent(this.sessions, app, payload, Date.now())) {
+        const pane = hookPane(herdr.pane, herdr.socket, this.herdr.socketPath());
+        if (applyHookEvent(this.sessions, app, payload, Date.now(), pane)) {
+            this.seeHerdrSessions();
             this.saveLater('sessions.json', this.sessions);
             this.changed();
         }
         return true;
+    }
+
+    seeHerdrSessions() {
+        if (seeSessionsInHerdr(this.sessions, herdrPanes(this.herdr.local)))
+            this.saveLater('sessions.json', this.sessions);
     }
 
     seeSession(session) {
@@ -769,7 +780,7 @@ export class Model extends EventEmitter {
 
     summary(key) {
         if (key === 'claude' || key === 'codex') {
-            const summary = summarizeApp(this.sessions, key);
+            const summary = summarizeApp(this.sessions, key, herdrPanes(this.herdr.local));
             return this.hooks[key] || summary.sessions.length > 0 ? summary : null;
         }
         if (key === 'jobs') {

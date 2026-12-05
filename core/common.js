@@ -107,6 +107,7 @@ export function parseAgents(agentOut, workspaceOut, machine) {
     return (JSON.parse(agentOut).result.agents ?? []).map(a => ({
         machine,
         pane: a.pane_id,
+        agent: String(a.agent ?? ''),
         status: a.agent_status,
         completion: a.completion_seq ?? null,
         focused: Boolean(a.focused),

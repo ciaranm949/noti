@@ -151,7 +151,8 @@ export class Server {
             if (!this.allowed(req, res))
                 return;
             try {
-                this.reply(res, this.model.onHook(parts[1], await this.body(req) ?? {}) ? 204 : 404);
+                const herdr = {pane: req.headers['x-herdr-pane'], socket: req.headers['x-herdr-socket']};
+                this.reply(res, this.model.onHook(parts[1], await this.body(req) ?? {}, herdr) ? 204 : 404);
             } catch (_e) {
                 this.reply(res, 400);
             }

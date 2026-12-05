@@ -44,10 +44,10 @@ def hook_file(app):
     return home / '.claude' / 'settings.json' if app == 'claude' else home / '.codex' / 'hooks.json'
 
 
-def request(method, path, body=None, timeout=3):
+def request(method, path, body=None, timeout=3, headers=None):
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(f'{BASE}{path}', data=data, method=method,
-                                 headers={'X-Noti': '1', 'Content-Type': 'application/json'})
+                                 headers={'X-Noti': '1', 'Content-Type': 'application/json', **(headers or {})})
     with urllib.request.urlopen(req, timeout=timeout) as response:
         text = response.read().decode() or 'null'
         return json.loads(text)
@@ -72,7 +72,9 @@ def hook_command(app):
     """The shell command a hook runs: post the event, never fail the agent."""
     curl = shutil.which('curl')
     if curl:
+        # The herdr pane, so a session open in herdr is shown once, in herdr's row.
         return (f"curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' "
+                f'-H "X-Herdr-Pane: $HERDR_PANE_ID" -H "X-Herdr-Socket: $HERDR_SOCKET_PATH" '
                 f"--data-binary @- http://{HOOK_MARK}{app} >/dev/null 2>&1 || true")
     return f"python3 {pathlib.Path(__file__).resolve()} hook {app} >/dev/null 2>&1 || true"
 
@@ -365,7 +367,9 @@ def main():
     if args.command == 'hook':
         try:
             payload = json.loads(sys.stdin.read() or '{}')
-            request('POST', f'/hook/{args.app}', payload, timeout=2)
+            herdr = {'X-Herdr-Pane': os.environ.get('HERDR_PANE_ID', ''),
+                     'X-Herdr-Socket': os.environ.get('HERDR_SOCKET_PATH', '')}
+            request('POST', f'/hook/{args.app}', payload, timeout=2, headers=herdr)
         except (ValueError, urllib.error.URLError, OSError):
             pass
         return 0

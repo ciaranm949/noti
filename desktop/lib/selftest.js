@@ -315,6 +315,28 @@ export async function selfTest(noti, dir) {
         report('endpoints', ok, `403=${noHeader} job=${created} listed=${listed.length} hook=${hook} unknown=${unknown} rebound=${rebound} teams=${model.counts.teams} web=${model.web.teams.count}`);
     });
 
+    // A session open in a herdr pane shows once, in herdr's row.
+    await attempt('herdr sessions', async () => {
+        const herdrBefore = model.herdr.local;
+        model.herdr.local = [...herdrBefore, {machine: null, pane: 'w9:p1', agent: 'claude', status: 'done', completion: null, focused: false, workspace: 'noti'}];
+        const post = (id, headers) => fetch(`${base}/hook/claude`, {
+            method: 'POST', headers: {'Content-Type': 'application/json', 'X-Noti': '1', ...headers},
+            body: JSON.stringify({hook_event_name: 'Stop', session_id: id, cwd: '/tmp/selftest'}),
+        });
+        await post('in-herdr', {'X-Herdr-Pane': 'w9:p1', 'X-Herdr-Socket': model.herdr.socketPath()});
+        await post('other-session', {'X-Herdr-Pane': 'w9:p1', 'X-Herdr-Socket': '/tmp/other-herdr.sock'});
+        await post('plain', {'X-Herdr-Pane': '', 'X-Herdr-Socket': ''});
+        const shown = model.summary('claude').sessions.map(sn => sn.id);
+        const hidden = !shown.includes('in-herdr') && shown.includes('other-session') && shown.includes('plain');
+        const seen = model.sessions.get('claude|in-herdr').seen === true;
+        // Once the pane closes, the session is back in its own row, as seen.
+        model.herdr.local = herdrBefore;
+        const back = model.summary('claude').sessions.find(sn => sn.id === 'in-herdr')?.shown === 'idle';
+        for (const id of ['in-herdr', 'other-session', 'plain'])
+            model.sessions.delete(`claude|${id}`);
+        report('herdr sessions', hidden && seen && back, `shown=${shown.join(',') || 'none'} hidden=${hidden} seen=${seen} back=${back}`);
+    });
+
     await attempt('socket', async () => {
         const open = origin => new Promise(resolve => {
             const ws = new WebSocket(`ws://127.0.0.1:${port}/events`, {origin});

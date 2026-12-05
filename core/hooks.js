@@ -13,14 +13,19 @@ export const HOOK_EVENTS = {
         'Stop', 'Interrupt'],
 };
 
+// Hooks also send the herdr pane they run in, so a session open in herdr
+// is shown once, in herdr's row. Empty outside herdr.
+export const HERDR_HEADERS = `-H "X-Herdr-Pane: $HERDR_PANE_ID" -H "X-Herdr-Socket: $HERDR_SOCKET_PATH"`;
+
 // The command a hook runs: post the event and never hold the agent up.
 // Windows ships curl.exe; naming the .exe skips PowerShell's curl alias, and
-// double quotes work in cmd, PowerShell and Git Bash alike. A failed post
-// exits with an error code, which both apps ignore for these events.
+// double quotes work in cmd, PowerShell and Git Bash alike. herdr does not
+// run on Windows. A failed post exits with an error code, which both apps
+// ignore for these events.
 export function hookCommand(app, platform) {
     if (platform === 'win32')
         return `curl.exe -s -m 2 -o NUL -H "X-Noti: 1" -H "Content-Type: application/json" --data-binary @- http://${HOOK_MARK}${app}`;
-    return `curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' --data-binary @- http://${HOOK_MARK}${app} >/dev/null 2>&1 || true`;
+    return `curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' ${HERDR_HEADERS} --data-binary @- http://${HOOK_MARK}${app} >/dev/null 2>&1 || true`;
 }
 
 const isNotiCommand = h => String(h?.command ?? '').includes(HOOK_MARK) || String(h?.command ?? '').includes('noti-cli.py hook');
@@ -63,6 +68,11 @@ export function withHooks(settings, app, connect, platform) {
 
 export function hasHooks(text, app) {
     return String(text ?? '').includes(`${HOOK_MARK}${app}`);
+}
+
+// Hooks written by a version before the herdr pane was sent.
+export function hooksOutdated(text, app, platform) {
+    return platform !== 'win32' && hasHooks(text, app) && !String(text).includes('X-Herdr-Pane');
 }
 
 // Codex runs hooks only with the hooks feature on in config.toml. Returns

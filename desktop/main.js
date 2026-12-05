@@ -10,7 +10,7 @@ import {
     BrowserWindow, Menu, Notification, clipboard, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen, shell,
 } from 'electron';
 
-import {setHooks} from './cli.js';
+import {hookFile, setHooks} from './cli.js';
 import {desktopReader} from './lib/desktop/index.js';
 import {Herdr} from './lib/herdr.js';
 import {currentShell, ghToken, profileBlocked, setShell, shellInstalled} from './lib/setup.js';
@@ -19,6 +19,7 @@ import {Server} from './lib/server.js';
 import {DEFAULT_SETTINGS, SHORTCUTS, Settings} from './lib/settings.js';
 import {run, which, writePrivate} from './lib/util.js';
 import {DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
+import {hooksOutdated} from './shared/core/hooks.js';
 import {PROVIDER_LIST} from './shared/core/providers.js';
 import {ALERT_RULES, LAYOUTS, SNOOZES, isSnoozed, orderRows} from './shared/core/qol.js';
 import {SESSION_APPS} from './shared/core/sessions.js';
@@ -1031,10 +1032,34 @@ class NotiApp {
         // Earlier versions added the hook even where PowerShell cannot run it.
         if (this.profileBlocked && shellInstalled())
             setShell(false);
+        this.updateHooks();
         if (!this.settings.get('autoSetup')) {
             this.settings.set('autoSetup', app.getVersion());
             await this.autoSetup();
         }
+    }
+
+    // Hooks from before they sent the herdr pane are written again, so a
+    // session open in herdr is not shown twice.
+    updateHooks() {
+        for (const key of ['claude', 'codex']) {
+            let text = '';
+            try {
+                text = fs.readFileSync(hookFile(key), 'utf8');
+            } catch (_e) {
+                continue;
+            }
+            if (!hooksOutdated(text, key, process.platform))
+                continue;
+            try {
+                setHooks(key, true);
+                if (key === 'codex')
+                    this.notify('Noti updated its Codex hook', 'Codex asks you to approve it the next time it starts.');
+            } catch (e) {
+                console.error(`noti: updating the ${key} hook: ${e.message}`);
+            }
+        }
+        this.model.checkHooks();
     }
 
     async autoSetup({announce = false} = {}) {

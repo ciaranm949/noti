@@ -264,6 +264,7 @@ export default class NotiWidget {
         this._sessions = this._loadMap('sessions.json');
         this._jobs = this._loadMap('jobs.json');
         this._hooks = {claude: false, codex: false};
+        this._hooksOutdated = {claude: false, codex: false};
         this._prs = null;
         this._jenkins = null;
         this._providerData = {};
@@ -556,7 +557,7 @@ export default class NotiWidget {
     // Data for the integration rows, or null when the row has nothing to show.
     _summary(key) {
         if (key === 'claude' || key === 'codex') {
-            const summary = summarizeApp(this._sessions, key);
+            const summary = summarizeApp(this._sessions, key, herdrPanes(this._localAgents));
             return this._hooks[key] || summary.sessions.length > 0 ? summary : null;
         }
         if (key === 'jobs') {
@@ -1872,6 +1873,7 @@ export default class NotiWidget {
 
     _startIntegrations() {
         this._checkHooks();
+        this._updateHooks();
         this._watchConfig();
         this._watchBadges();
         this._every(GITHUB_POLL_SECONDS, () => this._pollGitHub());
@@ -2026,8 +2028,11 @@ export default class NotiWidget {
         if (!this._allowed(msg))
             return;
         const app = path.split('/')[2];
+        const headers = msg.get_request_headers();
+        const pane = hookPane(headers.get_one('X-Herdr-Pane'), headers.get_one('X-Herdr-Socket'), herdrSocketPath());
         try {
-            if (applyHookEvent(this._sessions, app, this._readBody(msg), Date.now())) {
+            if (applyHookEvent(this._sessions, app, this._readBody(msg), Date.now(), pane)) {
+                this._seeHerdrSessions();
                 this._saveLater('sessions.json', this._sessions);
                 this._refresh();
             }
@@ -2055,6 +2060,8 @@ export default class NotiWidget {
                 // Not set up yet.
             }
             this._hooks[app] = text.includes(`${HOOK_MARK}${app}`);
+            // Hooks from before they sent the herdr pane.
+            this._hooksOutdated[app] = this._hooks[app] && !text.includes('X-Herdr-Pane');
         }
         const home = GLib.get_home_dir();
         this._hookApps = {
@@ -2065,6 +2072,28 @@ export default class NotiWidget {
 
     _cliArgv(...args) {
         return ['python3', this.dir.get_child('noti-cli.py').get_path(), ...args];
+    }
+
+    // Outdated hooks are written again, so a session open in herdr is not
+    // shown twice.
+    async _updateHooks() {
+        for (const app of ['claude', 'codex']) {
+            if (!this._hooksOutdated[app])
+                continue;
+            try {
+                await run(this._cliArgv('connect', app), this._cancellable, 20);
+                if (app === 'codex')
+                    this._notify('Noti updated its Codex hook', 'Codex asks you to approve it the next time it starts.');
+            } catch (e) {
+                console.error(`noti: updating the ${app} hook: ${e.message}`);
+            }
+        }
+        this._checkHooks();
+    }
+
+    _seeHerdrSessions() {
+        if (seeSessionsInHerdr(this._sessions, herdrPanes(this._localAgents)))
+            this._saveLater('sessions.json', this._sessions);
     }
 
     async _connectHooks(app) {
@@ -2998,6 +3027,7 @@ export default class NotiWidget {
 
     // Combines this computer's agents with those of every saved machine.
     _mergeAgents() {
+        this._seeHerdrSessions();
         const all = [...this._localAgents];
         for (const label of this._machines)
             all.push(...(this._remotes.get(label)?.agents ?? []));

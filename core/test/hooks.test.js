@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {HOOK_EVENTS, hasHooks, hookCommand, withCodexHooksFeature, withHooks} from '../hooks.js';
+import {HOOK_EVENTS, hasHooks, hookCommand, hooksOutdated, withCodexHooksFeature, withHooks} from '../hooks.js';
 
 test('connecting adds one hook per event and keeps other hooks', () => {
     const own = {hooks: [{type: 'command', command: 'echo mine'}]};
@@ -59,4 +59,18 @@ test('disconnecting removes only Noti commands from a group that also holds othe
     const out = withHooks(connected, 'claude', false, 'linux');
     assert.equal(out.hooks.Stop.length, 1);
     assert.deepEqual(out.hooks.Stop[0].hooks.map(h => h.command), ['echo mine']);
+});
+
+test('hooks send the herdr pane, and older hooks are found to be outdated', () => {
+    const command = hookCommand('claude', 'darwin');
+    assert.match(command, /-H "X-Herdr-Pane: \$HERDR_PANE_ID" -H "X-Herdr-Socket: \$HERDR_SOCKET_PATH"/);
+    const written = JSON.stringify(withHooks({}, 'claude', true, 'darwin'), null, 2);
+    assert.equal(hooksOutdated(written, 'claude', 'darwin'), false);
+    const old = JSON.stringify({hooks: {Stop: [{hooks: [{type: 'command', timeout: 5, command:
+        "curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:47821/hook/claude >/dev/null 2>&1 || true"}]}]}});
+    assert.equal(hasHooks(old, 'claude'), true);
+    assert.equal(hooksOutdated(old, 'claude', 'darwin'), true);
+    assert.equal(hooksOutdated('', 'claude', 'darwin'), false);
+    // herdr does not run on Windows, so its hook stays as it is.
+    assert.equal(hooksOutdated(JSON.stringify(withHooks({}, 'claude', true, 'win32')), 'claude', 'win32'), false);
 });

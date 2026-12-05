@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {applyHookEvent, forgetOldSessions, markSessionSeen, summarizeApp, SESSION_FORGET_MS} from '../sessions.js';
+import {applyHookEvent, forgetOldSessions, herdrPanes, hookPane, markSessionSeen, seeSessionsInHerdr, summarizeApp, SESSION_FORGET_MS} from '../sessions.js';
 
 const event = (name, extra = {}) => ({hook_event_name: name, session_id: 's1', cwd: '/home/u/src/api', ...extra});
 
@@ -69,4 +69,42 @@ test('an unrelated hook event does not make a seen done session unseen again', (
     markSessionSeen(sessions, 'claude|s');
     applyHookEvent(sessions, 'claude', {hook_event_name: 'Notification', notification_type: 'idle_prompt', session_id: 's', cwd: '/x'}, 2);
     assert.equal(sessions.get('claude|s').seen, true);
+});
+
+test('the herdr pane counts only from the herdr session Noti watches', () => {
+    const watched = '/home/u/.config/herdr/herdr.sock';
+    assert.equal(hookPane('w1:p1', watched, watched), 'w1:p1');
+    assert.equal(hookPane('w1:p1', '', watched), 'w1:p1');
+    assert.equal(hookPane('w1:p1', '/tmp/other.sock', watched), '');
+    assert.equal(hookPane('', watched, watched), '');
+    assert.equal(hookPane(undefined, undefined, watched), '');
+});
+
+test('a session open in herdr is left out of its row, and shown again once its pane is gone', () => {
+    const sessions = new Map();
+    applyHookEvent(sessions, 'claude', event('Stop'), 1, 'w1:p1');
+    applyHookEvent(sessions, 'claude', event('Stop', {session_id: 's2'}), 1);
+    applyHookEvent(sessions, 'codex', event('Stop', {session_id: 's3'}), 1, 'w1:p1');
+    const open = herdrPanes([
+        {machine: null, pane: 'w1:p1', agent: 'claude'},
+        {machine: 'server', pane: 'w2:p1', agent: 'claude'},
+        {machine: null, pane: 'w3:p1', agent: 'pi'},
+    ]);
+    assert.deepEqual([...open], ['claude|w1:p1']);
+    const claude = summarizeApp(sessions, 'claude', open);
+    assert.deepEqual(claude.sessions.map(s => s.id), ['s2']);
+    assert.equal(claude.attention, 1);
+    // A Codex session in the same pane is not the agent herdr shows there.
+    assert.equal(summarizeApp(sessions, 'codex', open).sessions.length, 1);
+    assert.equal(seeSessionsInHerdr(sessions, open), true);
+    assert.equal(seeSessionsInHerdr(sessions, open), false);
+    const back = summarizeApp(sessions, 'claude', new Set());
+    assert.deepEqual(back.sessions.map(s => [s.id, s.shown]).sort(), [['s1', 'idle'], ['s2', 'done']]);
+});
+
+test('a session resumed outside herdr loses its pane', () => {
+    const sessions = new Map();
+    applyHookEvent(sessions, 'claude', event('UserPromptSubmit'), 1, 'w1:p1');
+    assert.equal(applyHookEvent(sessions, 'claude', event('UserPromptSubmit'), 2), true);
+    assert.equal(sessions.get('claude|s1').pane, '');
 });

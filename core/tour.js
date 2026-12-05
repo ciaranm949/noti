@@ -62,11 +62,11 @@ export const TOUR_STEPS = [
     },
     {
         title: 'The menu',
-        text: 'Click {tray} for what you change often: show or hide the widget, click through, do not disturb and snooze. Everything else, from themes to integrations, is in Settings, at the top of that menu.',
+        text: 'Click {tray} for what you change often: do not disturb, snooze and updates, and, unless you use the System tray layout, show or hide the widget and click through. Everything else, from themes to integrations, is in Settings, at the top of that menu.',
     },
     {
         title: 'You are set',
-        text: 'Connect more in Settings, under Integrations: search for what you use, and each one has a page with a guide and a Test button. You can take this tour again {again}.',
+        text: 'Connect more in Settings, under Integrations: search for what you use. Each one opens a page that shows how to set it up and whether it works. You can take this tour again {again}.',
         action: 'settings',
     },
 ];
@@ -86,9 +86,12 @@ export function trayName(platform) {
 export function shortcutLabel(accelerator, platform) {
     if (!accelerator)
         return 'its shortcut (none is set)';
-    if (platform !== 'darwin')
-        return accelerator.replace(/Control/g, 'Ctrl');
-    return accelerator.replace(/Command/g, '⌘').replace(/Control/g, '⌃').replace(/Alt/g, '⌥').replace(/Shift/g, '⇧').replace(/\+/g, '');
+    // CommandOrControl and CmdOrCtrl come first, so the shorter names inside them stay whole.
+    const mac = platform === 'darwin';
+    const main = accelerator.replace(/CommandOrControl|CmdOrCtrl/g, mac ? '⌘' : 'Ctrl');
+    if (!mac)
+        return main.replace(/Control/g, 'Ctrl');
+    return main.replace(/Command/g, '⌘').replace(/Control/g, '⌃').replace(/Alt/g, '⌥').replace(/Shift/g, '⇧').replace(/\+/g, '');
 }
 
 // Where the tour can be taken again: Settings on the desktop app, and the

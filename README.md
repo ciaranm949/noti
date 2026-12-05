@@ -87,7 +87,7 @@ The app needs a system tray (KDE, XFCE, Cinnamon, MATE and most others have one)
 | **Compact.** A row of icons, with the same lists and call alert. | <img src="docs/screenshots/widget-compact-agents.png" alt="Compact layout"> |
 | **Strip and dot.** Even smaller layouts. | <img src="docs/screenshots/widget-strip.png" alt="Strip layout"> <img src="docs/screenshots/widget-dot.png" alt="Dot layout"> |
 | **Click through.** A coloured border shows that clicks pass to the window underneath. | <img src="docs/screenshots/widget-click-through.png" alt="Click through mode"> |
-| **Tray menu.** What you change often: show or hide, click through, do not disturb and snooze. Everything else is in Settings. | <img src="docs/screenshots/tray-shortcuts.png" alt="Tray menu"> |
+| **Tray menu.** What you change often: do not disturb, snooze and updates, and, outside the System tray layout, show or hide and click through. Everything else is in Settings. | <img src="docs/screenshots/tray-shortcuts.png" alt="Tray menu"> |
 
 ![All 16 themes](docs/screenshots/themes.png)
 

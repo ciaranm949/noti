@@ -37,7 +37,7 @@ function draw() {
         span.textContent = text;
         const button = document.createElement('button');
         button.textContent = recording === name ? 'Press keys…' : label(info.values[name]);
-        button.className = recording === name ? 'recording' : '';
+        button.className = recording === name ? 'action recording' : 'action';
         button.addEventListener('click', () => {
             recording = name;
             draw();
@@ -49,8 +49,11 @@ function draw() {
 }
 
 window.addEventListener('keydown', async event => {
-    if (!recording)
+    if (!recording) {
+        if (event.key === 'Escape')
+            window.close();
         return;
+    }
     event.preventDefault();
     const mods = [];
     if (event.ctrlKey)

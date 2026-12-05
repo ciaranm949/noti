@@ -41,7 +41,7 @@ export const CATALOG = [
     {key: 'github', page: 'github', name: 'GitHub', icon: 'prs', category: 'developer',
         about: 'Pull requests with failing checks, reviews asked of you and failed Actions runs.', words: 'git pull requests pr code review actions ci'},
     {key: 'gitlab', page: 'gitlab', name: 'GitLab', icon: 'prs', category: 'developer',
-        about: 'Merge requests that need your review, and failed pipelines.', words: 'git merge requests mr pipelines ci'},
+        about: 'Merge requests that need your review, and ones with conflicts.', words: 'git merge requests mr pipelines ci'},
     {key: 'jenkins', page: 'jenkins', name: 'Jenkins', icon: 'jenkins', category: 'developer',
         about: 'Failed and running builds.', words: 'ci builds jobs pipelines'},
     {key: 'sentry', page: 'sentry', name: 'Sentry', icon: 'bug', category: 'developer',

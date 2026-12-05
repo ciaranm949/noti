@@ -38,7 +38,7 @@ function drawSetup() {
     const rows = todo.map(item => {
         const result = el('span', {class: 'result'});
         const control = el('div', {class: 'row-actions', style: 'padding:0'}, result,
-            button(item.ask ? 'Allow' : 'Set up', async event => {
+            button(`${item.ask ? 'Allow' : 'Set up'}${['chrome', 'accessibility', 'command'].includes(item.key) ? '…' : ''}`, async event => {
                 event.target.disabled = true;
                 const reply = await act('setup', {key: item.key, on: true});
                 if (reply.error) {
@@ -141,7 +141,7 @@ function drawStep() {
         parts.push(el('div', {class: 'row-actions'}, toggle));
     }
     if (s.action === 'settings')
-        parts.push(el('div', {class: 'row-actions'}, button('Open Settings', () => act('settings'))));
+        parts.push(el('div', {class: 'row-actions'}, button('Open Settings…', () => act('settings'))));
     page.replaceChildren(...parts);
     // replaceChildren would write a missing button as the text null.
     footer.replaceChildren(...[
@@ -173,6 +173,12 @@ async function finish() {
     clearInterval(watch);
     await act('close');
 }
+
+// Escape skips the setup page or ends the tour.
+window.addEventListener('keydown', event => {
+    if (event.key === 'Escape')
+        finish();
+});
 
 window.noti.invoke('welcome:get').then(async value => {
     data = value;

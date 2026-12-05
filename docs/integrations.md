@@ -59,7 +59,7 @@ Do not disturb does not follow TickTick focus sessions yet, because TickTick's o
 
 Settings also covers how the widget looks and where it sits:
 
-- **Hide when empty** for each row separately, plus the tray's Rows menu.
+- **Hide when empty** for each row separately, on the Rows page in Settings.
 - **Display:** pick the monitor, or drag the widget onto another one and it stays there.
 - **Border colour** (normal and click through) and **opacity**.
 - The open list's app is underlined, with a heading, so you can tell what it belongs to.

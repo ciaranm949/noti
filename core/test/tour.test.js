@@ -5,6 +5,10 @@ import {TOUR_LISTS, TOUR_ROWS, TOUR_STEPS, shortcutLabel, stepText, tourTried} f
 test('shortcuts are written the way each system writes them', () => {
     assert.equal(shortcutLabel('Control+Alt+H', 'darwin'), '⌃⌥H');
     assert.equal(shortcutLabel('Control+Alt+H', 'win32'), 'Ctrl+Alt+H');
+    assert.equal(shortcutLabel('CommandOrControl+Alt+H', 'darwin'), '⌘⌥H');
+    assert.equal(shortcutLabel('CmdOrCtrl+Shift+H', 'darwin'), '⌘⇧H');
+    assert.equal(shortcutLabel('CommandOrControl+Alt+H', 'win32'), 'Ctrl+Alt+H');
+    assert.equal(shortcutLabel('CmdOrCtrl+Alt+H', 'linux'), 'Ctrl+Alt+H');
     assert.equal(shortcutLabel('', 'linux'), 'its shortcut (none is set)');
 });
 

@@ -10,10 +10,10 @@ const page = document.getElementById('page');
 
 const GITHUB_TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=repo,read:user&description=Noti';
 
-// Text with `code` and [link](url) pieces, built without innerHTML.
+// Text with `code`, **bold** and [link](url) pieces, built without innerHTML.
 function rich(text) {
     const fragment = document.createDocumentFragment();
-    const pattern = /`([^`]+)`|\[([^\]]+)\]\((https:[^)]+)\)/g;
+    const pattern = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https:[^)]+)\)/g;
     let last = 0;
     for (const match of text.matchAll(pattern)) {
         fragment.append(text.slice(last, match.index));
@@ -21,13 +21,17 @@ function rich(text) {
             const code = document.createElement('code');
             code.textContent = match[1];
             fragment.append(code);
+        } else if (match[2]) {
+            const strong = document.createElement('strong');
+            strong.textContent = match[2];
+            fragment.append(strong);
         } else {
             const link = document.createElement('a');
             link.href = '#';
-            link.textContent = match[2];
+            link.textContent = match[3];
             link.addEventListener('click', event => {
                 event.preventDefault();
-                act('open-url', match[3]);
+                act('open-url', match[4]);
             });
             fragment.append(link);
         }
@@ -65,6 +69,36 @@ async function setConfig(section, values) {
     drawNav();
 }
 
+// Reads the state again a few times, for actions that finish later: a sign in
+// in the browser, an app opening or a permission. The page is redrawn only if
+// the user is still on it and something changed, so a message or a typed
+// value is not wiped for nothing.
+function refreshLater() {
+    const start = current;
+    for (const delay of [1000, 3000, 8000]) {
+        setTimeout(async () => {
+            const before = JSON.stringify(data);
+            data = await window.noti.invoke('settings:get');
+            drawNav();
+            if (current === start && JSON.stringify(data) !== before)
+                show(current);
+        }, delay);
+    }
+}
+
+// The reply of a Setup step is the new state, or {error, data} when it failed.
+// Shows the error next to the button and returns whether the step worked.
+function takeSetupReply(reply, result) {
+    if (reply?.error) {
+        data = reply.data;
+        result.className = 'result bad';
+        result.textContent = reply.error;
+        return false;
+    }
+    data = reply;
+    return true;
+}
+
 function field(label, hint, control, stack = false) {
     return el('div', {class: `field${stack ? ' stack' : ''}`},
         el('div', {class: 'label'}, label, hint ? el('small', {}, rich(hint)) : null), control);
@@ -97,11 +131,10 @@ function configList(section, key, label, hint, placeholder) {
     return field(label, hint, area, true);
 }
 
-// A colour that can also be "the theme's own".
 // A colour that follows the theme until it is changed. Reset goes back.
 function colorField(label, hint, key, fallback) {
     const value = data.settings[key];
-    const input = el('input', {type: 'color', value: value || fallback, onchange: async () => {
+    const input = el('input', {type: 'color', value: value || fallback, class: value ? '' : 'unset', title: value ? '' : 'Choose a colour to replace the theme\'s own', onchange: async () => {
         await setSetting(key, input.value);
         show(current);
     }});
@@ -132,6 +165,9 @@ function testButton(name, label = 'Test connection') {
     return el('div', {class: 'row-actions'}, button, result);
 }
 
+// Pills and sidebar tags start with a capital, whatever the status string says.
+const capital = text => (text ? text[0].toUpperCase() + text.slice(1) : text);
+
 // What a card's status pill says for each kind of status.
 const KIND_LABELS = {todo: 'Set up', off: 'Off'};
 
@@ -146,7 +182,7 @@ function integrationCard(item) {
     return el('button', {class: `integration ${item.kind}`, onclick: () => show(item.page)},
         el('span', {class: 'icon'}, glyph),
         el('span', {class: 'body'},
-            el('span', {class: 'title'}, el('span', {}, item.name), el('span', {class: `pill ${item.kind}`}, KIND_LABELS[item.kind] ?? item.text)),
+            el('span', {class: 'title'}, el('span', {}, item.name), el('span', {class: `pill ${item.kind}`}, capital(KIND_LABELS[item.kind] ?? item.text))),
             el('span', {class: 'about'}, item.about)));
 }
 
@@ -200,7 +236,7 @@ function integrationsPage() {
     setTimeout(() => search.focus(), 0);
     return [
         el('h1', {}, 'Integrations'),
-        el('p', {class: 'lead'}, 'Connect what you use. Each one opens a page with a short guide and a Test button.'),
+        el('p', {class: 'lead'}, 'Connect what you use. Each one opens a page that shows how to set it up and whether it works.'),
         search, chips, results,
     ];
 }
@@ -228,8 +264,9 @@ const SECTIONS = {
                     (() => {
                         const value = data.settings.opacity;
                         const shown = el('span', {class: 'result dim', style: 'min-width:60px;text-align:right'}, value === null ? 'Theme\'s own' : `${Math.round(value * 100)}%`);
-                        const range = el('input', {type: 'range', min: 20, max: 100, value: Math.round((value ?? 0.95) * 100),
+                        const range = el('input', {type: 'range', min: 20, max: 100, value: Math.round((value ?? 0.95) * 100), class: value === null ? 'unset' : '',
                             oninput: () => {
+                                range.className = '';
                                 shown.textContent = `${range.value}%`;
                             },
                             onchange: async () => {
@@ -311,27 +348,36 @@ const SECTIONS = {
             const refresh = async () => {
                 // Some steps finish a moment later, such as a browser or a hook check.
                 data = await window.noti.invoke('settings:get');
-                drawNav();
-                show('setup');
+                // The user may have moved on while this waited.
+                if (current === 'setup')
+                    show('setup');
+                else
+                    drawNav();
             };
             // Steps that need a decision are left to their own button.
             const todo = data.setup.filter(i => i.state === 'todo' && !i.ask).length;
+            const everything = el('span', {class: 'result'});
             const rows = data.setup.map(item => {
                 let control;
                 if (item.state === 'unavailable') {
                     control = el('span', {class: 'result'}, item.reason);
                 } else if (item.state === 'done') {
                     const undo = ['claude', 'codex', 'shell', 'menu'].includes(item.key);
-                    control = el('div', {class: 'row-actions', style: 'padding:0'}, el('span', {class: 'result ok'}, 'Done'),
+                    const result = el('span', {class: 'result ok'}, 'Done');
+                    control = el('div', {class: 'row-actions', style: 'padding:0'}, result,
                         undo ? el('button', {class: 'action', textContent: 'Undo', onclick: async () => {
-                            data = await act('setup', {key: item.key, on: false});
-                            setTimeout(refresh, 600);
+                            if (takeSetupReply(await act('setup', {key: item.key, on: false}), result))
+                                setTimeout(refresh, 600);
                         }}) : null);
                 } else {
-                    control = el('button', {class: 'action primary', textContent: item.ask ? 'Allow' : 'Set up', onclick: async () => {
-                        data = await act('setup', {key: item.key, on: true});
-                        setTimeout(refresh, 600);
-                    }});
+                    const result = el('span', {class: 'result'});
+                    // Steps that open a window or ask the system for a permission end in an ellipsis.
+                    const opens = ['chrome', 'accessibility', 'command'].includes(item.key);
+                    control = el('div', {class: 'row-actions', style: 'padding:0'}, result,
+                        el('button', {class: 'action primary', textContent: `${item.ask ? 'Allow' : 'Set up'}${opens ? '…' : ''}`, onclick: async () => {
+                            if (takeSetupReply(await act('setup', {key: item.key, on: true}), result))
+                                setTimeout(refresh, 600);
+                        }}));
                 }
                 return field(item.name, item.hint, control);
             });
@@ -339,10 +385,11 @@ const SECTIONS = {
                 el('h1', {}, 'Setup'),
                 el('p', {class: 'lead'}, 'Noti sets itself up the first time it runs, wherever it needs no decision from you. Here is what is done, and what you can still do with one click.'),
                 el('div', {class: 'card'}, field('Set everything up', todo > 0 ? `${todo} thing${todo === 1 ? '' : 's'} left that Noti can do.` : 'Nothing left to do.',
-                    el('button', {class: 'action primary', textContent: 'Set up everything', disabled: todo === 0, onclick: async () => {
-                        data = await act('setup', {key: 'all'});
-                        setTimeout(refresh, 800);
-                    }}))),
+                    el('div', {class: 'row-actions', style: 'padding:0'}, everything,
+                        el('button', {class: 'action primary', textContent: 'Set up everything', disabled: todo === 0, onclick: async () => {
+                            if (takeSetupReply(await act('setup', {key: 'all'}), everything))
+                                setTimeout(refresh, 800);
+                        }})))),
                 el('div', {class: 'card'}, ...rows),
                 el('div', {class: 'card'}, field('The tour', 'A short walk through the widget, its lists, shortcuts and menu.',
                     el('button', {class: 'action', textContent: 'Take the tour', onclick: () => act('tour')}))),
@@ -353,20 +400,20 @@ const SECTIONS = {
         name: 'Alerts',
         build: () => {
             const part = (key, patch) => setSetting(key, {...data.settings[key], ...patch});
-            const time = (key, name, label) => el('input', {type: 'time', value: data.settings[key][name], onchange: e => e.target.value && part(key, {[name]: e.target.value})});
+            const time = (key, name, enabled) => el('input', {type: 'time', value: data.settings[key][name], disabled: !enabled, onchange: e => e.target.value && part(key, {[name]: e.target.value})});
             return [
                 el('h1', {}, 'Alerts'),
                 el('p', {class: 'lead'}, 'When Noti may flash, notify and make a sound. Rows still count while alerts are held back.'),
                 el('div', {class: 'card'},
-                    field('Do not disturb', 'No flashes, glow or notifications. Rows still update. Also in the tray menu, and Control+Alt+D.',
+                    field('Do not disturb', 'No flashes, glow or notifications. Rows still update. Also in the tray menu, and as a keyboard shortcut (see Keyboard shortcuts on the Appearance page).',
                         toggle(data.settings.dnd.on, v => part('dnd', {on: v}))),
-                    field('Do not disturb on a schedule', 'For example during lunch or a focus block.', toggle(data.settings.dnd.schedule, v => part('dnd', {schedule: v}))),
-                    field('From', null, time('dnd', 'from')),
-                    field('Until', null, time('dnd', 'to'))),
+                    field('Do not disturb on a schedule', 'For example during lunch or a focus block.', toggle(data.settings.dnd.schedule, v => part('dnd', {schedule: v}).then(() => show(current)))),
+                    field('From', null, time('dnd', 'from', data.settings.dnd.schedule)),
+                    field('Until', null, time('dnd', 'to', data.settings.dnd.schedule))),
                 el('div', {class: 'card'},
-                    field('Quiet hours', 'Notifications arrive silently, and the widget still shows new things. An end time before the start runs overnight.', toggle(data.settings.quiet.on, v => part('quiet', {on: v}))),
-                    field('From', null, time('quiet', 'from')),
-                    field('Until', null, time('quiet', 'to'))),
+                    field('Quiet hours', 'Notifications arrive silently, and the widget still shows new things. An end time before the start runs overnight.', toggle(data.settings.quiet.on, v => part('quiet', {on: v}).then(() => show(current)))),
+                    field('From', null, time('quiet', 'from', data.settings.quiet.on)),
+                    field('Until', null, time('quiet', 'to', data.settings.quiet.on))),
                 el('div', {class: 'card'},
                     field('Daily summary', 'One notification a day with what came in.', toggle(data.settings.digest.on, v => part('digest', {on: v}))),
                     field('Hour', 'Sent once, after this hour.', select(Array.from({length: 24}, (_, h) => [h, `${String(h).padStart(2, '0')}:00`]), data.settings.digest.hour, v => part('digest', {hour: Number(v)})))),
@@ -375,13 +422,16 @@ const SECTIONS = {
         },
     },
     system: {
-        name: 'System and Reminders',
+        // Read when drawn, because the platform is known only after the data arrives.
+        get name() {
+            return data.platform === 'darwin' ? 'System and Reminders' : 'System';
+        },
         status: () => (data.platform === 'darwin' ? statusTag('reminders') : ['', false]),
         build: () => {
             const number = (section, key, label, hint, min, max) => field(label, hint, el('input', {type: 'number', min, max, value: data.config[section][key], style: 'width:70px',
                 onchange: e => setConfig(section, {[key]: Math.min(max, Math.max(min, Number(e.target.value) || min))})}));
             return [
-                el('h1', {}, 'System and Reminders'),
+                el('h1', {}, SECTIONS.system.name),
                 el('p', {class: 'lead'}, 'The System row appears only when something needs a look. Nothing to set up: it is on already.'),
                 el('div', {class: 'card'},
                     configToggle('system', 'enabled', 'Show System', null),
@@ -406,7 +456,7 @@ const SECTIONS = {
                 `[Create a token](${GITHUB_TOKEN_URL}) on GitHub. The page opens with the right access already ticked: \`repo\` and \`read:user\`.`,
                 'Choose an expiry, click **Generate token** and copy it.',
                 'Paste it below. It is saved on this computer only, and sent only to GitHub.',
-            ].map(t => t.replace(/\*\*/g, ''))),
+            ]),
             el('div', {class: 'card'},
                 configToggle('github', 'enabled', 'Show GitHub', null),
                 configText('github', 'token', 'Access token', 'Starts with ghp_ or github_pat_.', {secret: true, placeholder: 'Paste your token'}),
@@ -428,7 +478,7 @@ const SECTIONS = {
                 'Enter your Jenkins address, for example `https://jenkins.example.com`.',
                 'To see private jobs, open your Jenkins user page, then **Configure**, then **Add new Token**, and paste it below with your user name.',
                 'Leave Jobs empty to show every job, or list the ones you want, one per line. Use `folder/job` for jobs inside folders.',
-            ].map(t => t.replace(/\*\*/g, ''))),
+            ]),
             el('div', {class: 'card'},
                 configText('jenkins', 'url', 'Jenkins address', null, {placeholder: 'https://jenkins.example.com'}),
                 configText('jenkins', 'user', 'User name', 'Only needed for private jobs.'),
@@ -447,7 +497,7 @@ const SECTIONS = {
                 'Outlook on the web needs nothing more than the Chrome extension: it reads your calendar while an Outlook tab is open.',
                 'For any other calendar, find its secret iCal link. In Google Calendar: Settings, your calendar, **Secret address in iCal format**. In Outlook: Calendar, Share, Publish, then copy the **ICS** link.',
                 'Paste the links below, one per line.',
-            ].map(t => t.replace(/\*\*/g, ''))),
+            ]),
             el('div', {class: 'card'},
                 configToggle('calendar', 'outlook', 'Outlook on the web', 'Use the meetings the Chrome extension reads from Outlook.'),
                 configList('calendar', 'ics', 'Calendar links', 'Treat these links like passwords: anyone with one can read your calendar.', 'https://calendar.google.com/calendar/ical/.../basic.ics'),
@@ -465,13 +515,16 @@ const SECTIONS = {
                 'Set its **OAuth redirect URL** to the address below, exactly, and save.',
                 'Copy the app\'s client ID and client secret into the fields below.',
                 'Click **Sign in to TickTick** and approve access in your browser. Noti only asks to read tasks.',
-            ].map(t => t.replace(/\*\*/g, ''))),
+            ]),
             el('div', {class: 'card'},
                 field('Redirect URL', 'Copy this into your TickTick app.', el('code', {textContent: data.redirect})),
                 configText('ticktick', 'clientId', 'Client ID', null),
                 configText('ticktick', 'clientSecret', 'Client secret', null, {secret: true}),
                 field('Account', data.ticktickSignedIn ? 'Signed in.' : 'Not signed in.',
-                    el('button', {class: 'action primary', textContent: data.ticktickSignedIn ? 'Sign in again' : 'Sign in to TickTick', onclick: () => act('ticktick-sign-in')})),
+                    el('button', {class: 'action primary', textContent: data.ticktickSignedIn ? 'Sign in again…' : 'Sign in to TickTick…', onclick: async () => {
+                        await act('ticktick-sign-in');
+                        refreshLater();
+                    }})),
                 testButton('ticktick', 'Check tasks')),
         ],
     },
@@ -488,16 +541,18 @@ const SECTIONS = {
                     'Open **Authentication**, scroll to **Advanced settings**, set **Allow public client flows** to Yes and save.',
                     'Open **API permissions**, click **Add a permission**, choose **Microsoft Graph**, **Delegated**, and tick **Tasks.Read**.',
                     'Copy the **Application (client) ID** from the Overview page into the field below, then click **Sign in**. Noti shows a short code, opens Microsoft\'s page and copies the code. Paste it there and approve.',
-                ].map(t => t.replace(/\*\*/g, ''))),
+                ]),
                 el('div', {class: 'card'},
                     configText('mstodo', 'clientId', 'Application (client) ID', 'Not a secret. A long id with dashes.'),
                     field('Account', data.mstodoSignedIn ? 'Signed in.' : 'Not signed in.',
-                        el('button', {class: 'action primary', textContent: data.mstodoSignedIn ? 'Sign in again' : 'Sign in', onclick: async () => {
+                        el('button', {class: 'action primary', textContent: data.mstodoSignedIn ? 'Sign in again…' : 'Sign in…', onclick: async () => {
                             result.className = 'result';
                             result.textContent = 'Asking Microsoft…';
                             const reply = await act('mstodo-sign-in');
                             result.className = `result ${reply.error ? 'bad' : 'ok'}`;
                             result.textContent = reply.error ? reply.error : `Enter ${reply.userCode} on the Microsoft page that opened (the code is copied).`;
+                            if (!reply.error)
+                                refreshLater();
                         }})),
                     el('div', {class: 'row-actions'}, result),
                     testButton('mstodo', 'Check tasks')),
@@ -547,7 +602,7 @@ const SECTIONS = {
                 'Click **Connect** for the app. Noti adds hooks to its settings file, keeping a backup of the original and leaving your own hooks alone.',
                 'Start a new session. Sessions already running are not reported.',
                 'Codex asks you to approve the new hooks the first time it starts. Disconnect removes only Noti\'s hooks.',
-            ].map(t => t.replace(/\*\*/g, ''))),
+            ]),
             el('div', {class: 'card'}, ...['claude', 'codex'].map(key => {
                 const info = data.hooks[key];
                 const name = key === 'claude' ? 'Claude Code' : 'Codex';
@@ -573,7 +628,7 @@ const SECTIONS = {
         status: () => statusTag('apps'),
         build: () => [
             el('h1', {}, 'App badges'),
-            el('p', {class: 'lead'}, `Unread badges other apps show on their ${data.platform === 'darwin' ? 'Dock' : 'taskbar'} icons, such as Slack or Signal.`),
+            el('p', {class: 'lead'}, `Unread badges other apps show on their ${{darwin: 'Dock', linux: 'launcher'}[data.platform] ?? 'taskbar'} icons, such as Signal or a mail app.`),
             el('div', {class: 'card'},
                 configToggle('appBadges', 'enabled', 'Show the Apps row', null),
                 configList('appBadges', 'ignore', 'Ignore these apps', 'One per line, by name.', 'Slack')),
@@ -655,7 +710,7 @@ function addAppSections() {
             name: item.name,
             status: () => {
                 const card = data.integrations.find(i => i.key === key);
-                return [card.kind === 'todo' ? 'set up' : card.text, card.kind === 'on'];
+                return [card.kind === 'todo' ? 'Set up' : card.text, card.kind === 'on'];
             },
             build: () => {
                 const status = data.apps[key];
@@ -677,11 +732,13 @@ function addAppSections() {
                 if (desktop) {
                     const steps = [];
                     if (mac) {
+                        const result = el('span', {class: 'result'});
                         steps.push(step('Allow Accessibility', 'Noti reads Dock badges and call banners through it. macOS asks once.',
-                            data.accessibility, el('button', {class: 'action primary', textContent: 'Allow…', onclick: async () => {
-                                data = await act('setup', {key: 'accessibility'});
-                                show(current);
-                            }})));
+                            data.accessibility, el('div', {class: 'row-actions', style: 'padding:0'}, result,
+                                el('button', {class: 'action primary', textContent: 'Allow…', onclick: async () => {
+                                    if (takeSetupReply(await act('setup', {key: 'accessibility'}), result))
+                                        refreshLater();
+                                }}))));
                     }
                     if (key === 'facetime' || (key === 'whatsapp' && mac)) {
                         steps.push(field('Call banners', `Keep notifications for ${spec.app} on, as banners or alerts. Calls are read from them.`,
@@ -692,7 +749,10 @@ function addAppSections() {
                     }
                     if (key !== 'facetime') {
                         steps.push(step(`Open ${spec.app}`, status.installed || key === 'imessage' ? null : `${spec.app} does not look installed.`,
-                            status.running, el('button', {class: 'action', textContent: `Open ${spec.app}`, onclick: () => act('open-app', key)})));
+                            status.running, el('button', {class: 'action', textContent: `Open ${spec.app}`, onclick: async () => {
+                                await act('open-app', key);
+                                refreshLater();
+                            }})));
                     }
                     if (!mac && key !== 'imessage')
                         steps.push(field('Notifications', `Keep notifications for ${spec.app} on in Windows settings: the badge${spec.calls ? ' and calls come' : ' comes'} from them.`, null));
@@ -701,9 +761,12 @@ function addAppSections() {
                 if (spec.web) {
                     parts.push(el('h2', {}, desktop ? 'Or in Chrome' : 'Set up'), el('div', {class: 'card'},
                         step('Connect Noti for Chrome', 'Reads the tab, so you need no account or token.', status.chrome,
-                            el('button', {class: 'action primary', textContent: 'Set up…', onclick: () => act('chrome')})),
+                            el('button', {class: 'action primary', textContent: 'Set up…', onclick: async () => {
+                                await act('chrome');
+                                refreshLater();
+                            }})),
                         step(`Open ${item.name} in Chrome`, desktop ? `Used when the ${spec.app} app is closed.` : null, status.tab,
-                            el('button', {class: 'action', textContent: `Open ${item.name}`, onclick: () => act('open-url', spec.web)}))));
+                            el('button', {class: 'action', textContent: 'Open in Chrome', onclick: () => act('open-url', spec.web)}))));
                 }
                 return parts;
             },
@@ -751,8 +814,8 @@ function drawNav() {
         const problem = connected.includes(key) && data.integrations.some(i => i.page === key && i.kind === 'problem');
         if (problem)
             text = 'needs a look';
-        return el('button', {class: key === lit ? 'current' : '', onclick: () => show(key)},
-            el('span', {}, section.name), el('span', {class: `tag${problem ? ' bad' : (ok ? ' ok' : '')}`}, text));
+        return el('button', {class: key === lit ? 'current' : '', onclick: () => openPage(key)},
+            el('span', {}, section.name), el('span', {class: `tag${problem ? ' bad' : (ok ? ' ok' : '')}`}, capital(text)));
     };
     for (const [title, keys] of GROUPS) {
         nav.append(el('h3', {}, title));
@@ -764,6 +827,16 @@ function drawNav() {
         for (const key of connected)
             nav.append(button(key));
     }
+}
+
+// A page opened from the sidebar or by the app starts fresh: the integrations
+// page forgets its search. Only the back button keeps it.
+function openPage(key) {
+    if (key === 'integrations') {
+        browse.query = '';
+        browse.category = 'all';
+    }
+    show(key);
 }
 
 function show(key) {
@@ -778,7 +851,13 @@ function show(key) {
 }
 
 window.noti.on('section', key => {
-    show(key);
+    openPage(key);
+});
+
+// Escape on an integration page goes back to All integrations.
+window.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.defaultPrevented && data && integrationPages().has(current))
+        show('integrations');
 });
 
 window.noti.invoke('settings:get').then(value => {

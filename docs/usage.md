@@ -17,7 +17,7 @@ You can also click a row to open its list, click an item to open it, and drag th
 
 ## Click through
 
-In click through mode the widget ignores the mouse and shows a solid look with a coloured border. Use the shortcut or the tray menu to leave it. The Teams and agent shortcuts still open their lists, and show the widget if it is hidden. **Show for incoming calls** in Settings controls whether a hidden widget appears while a call rings.
+In click through mode the widget ignores the mouse and shows a solid look with a coloured border. Use the shortcut to leave it, or the tray menu outside the System tray layout. The Teams and agent shortcuts still open their lists, and show the widget if it is hidden. **Show for incoming calls** in Settings controls whether a hidden widget appears while a call rings.
 
 ## Layouts
 

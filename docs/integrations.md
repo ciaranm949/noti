@@ -1,6 +1,6 @@
 # Integrations
 
-Open **Settings…** in the tray menu. Each integration has a page with a short setup guide, masked fields for credentials and a **Test** button, so you never edit a file by hand. **Integrations** in the tray menu shows each one's state and opens the matching page. Claude Code, Codex and TickTick connect from there.
+Open **Settings…** in the tray menu. Each integration has a page with a short setup guide, masked fields for credentials and a **Test** button, so you never edit a file by hand. **Integrations** lists them in categories with a search, shows which are on, and opens each one's page.
 
 The settings are saved in `~/.config/noti/config.json` (on the desktop app, in the app data folder), as in this example:
 
@@ -34,7 +34,7 @@ It tells you what it did. **Settings, Setup** lists each step with Undo, and a *
 
 ## Microsoft To Do
 
-Tasks due today and overdue, from a personal or work Microsoft account. The Settings page walks you through registering a small app once (about two minutes, and free) and pasting its client ID. After that, **Sign in** shows a short code, opens Microsoft's page and copies the code for you; there is no password in Noti and no secret. On GNOME the same sign in is in the tray menu under Integrations.
+Tasks due today and overdue, from a personal or work Microsoft account. The Settings page walks you through registering a small app once (about two minutes, and free) and pasting its client ID. After that, **Sign in** shows a short code, opens Microsoft's page and copies the code for you; there is no password in Noti and no secret.
 
 Google Tasks is not included: Google only allows apps in testing to sign in for seven days at a time, and a published app needs Google's review. For Google Calendar use its secret iCal link. Todoist, TickTick, Asana and Microsoft To Do cover tasks.
 
@@ -130,7 +130,7 @@ TickTick needs an app registration, once:
 1. Go to [developer.ticktick.com](https://developer.ticktick.com), sign in and create an app.
 2. Set its redirect URL to `http://127.0.0.1:47821/ticktick/callback`.
 3. Enter its client ID and secret in Settings, TickTick.
-4. Choose **Integrations**, **TickTick** in the tray menu and approve access in the browser.
+4. Click **Sign in** on the same page and approve access in the browser.
 
 Noti only asks to read tasks, and checks every 5 minutes.
 

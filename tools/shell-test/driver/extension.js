@@ -249,7 +249,15 @@ export default class ShotsDriver extends Extension {
         ext._shortcutMenu.setSubmenuShown(true);
         await shot('tray-shortcuts', ext._indicator.menu.actor, 12);
         ext._shortcutMenu.setSubmenuShown(false);
+        // The menu keeps to what is used often; integrations are in Settings.
+        const labels = ext._indicator.menu._getMenuItems().filter(i => i.visible && i.label).map(i => i.label.text);
         ext._indicator.menu.close(false);
+        const essentials = ['Settings…', 'Show widget', 'Click through', 'Do not disturb', 'Snooze a row', 'Keyboard shortcuts']
+            .every(l => labels.includes(l));
+        const trimmed = !labels.some(l => /Integrations|Theme|Rows|Layout|herdr|Install Chrome/.test(l));
+        report(`menu test: ${essentials && trimmed ? 'PASS' : 'FAIL'} (${labels.join(', ')})`);
+
+        await this._seenTest(ext);
 
         // The widget packs a signed copy of the Chrome extension at start.
         for (let i = 0; i < 50 && !/^[a-p]{32}$/.test(ext._chromeId ?? ''); i++)
@@ -257,6 +265,40 @@ export default class ShotsDriver extends Extension {
         report(`chrome pack test: ${/^[a-p]{32}$/.test(ext._chromeId ?? '') ? 'PASS' : 'FAIL'} (id=${ext._chromeId})`);
 
         await this._reloadTest();
+    }
+
+    // A row with a list counts only what is new: opening the list takes the
+    // count away but keeps the row and its items, and a new item counts.
+    async _seenTest(ext) {
+        const pr = (id, status) => ({id, title: id, repo: 'a/b', number: 1, url: `https://github.com/a/b/pull/${id}`, status, note: status});
+        const set = items => {
+            ext._prs = {items, login: 'me', working: 0, attention: items.filter(i => i.status === 'failed' || i.status === 'waiting').length};
+            ext._refresh();
+        };
+        set([pr('1', 'failed'), pr('2', 'done')]);
+        const before = ext._counts.prs;
+        ext._openList = 'prs';
+        ext._refresh();
+        await sleep(100);
+        ext._openList = null;
+        ext._refresh();
+        const after = ext._counts.prs;
+        const kept = ext._rows.prs.row.visible && ext._listFor('prs')[0].items.length === 2;
+        set([pr('1', 'failed'), pr('2', 'done'), pr('3', 'waiting')]);
+        const fresh = ext._counts.prs;
+        // Passing and then failing again is new.
+        set([pr('1', 'done'), pr('2', 'done')]);
+        set([pr('1', 'failed'), pr('2', 'done')]);
+        const again = ext._counts.prs;
+        // The settings window asks the shell through a setting, which is cleared.
+        ext._settings.set_string('shell-request', `nothing ${Date.now()}`);
+        await sleep(100);
+        const cleared = ext._settings.get_string('shell-request') === '';
+        ext._prs = null;
+        ext._seenItems = {};
+        ext._refresh();
+        const ok = before === 1 && after === 0 && kept && fresh === 1 && again === 1 && cleared;
+        report(`seen test: ${ok ? 'PASS' : 'FAIL'} (before=${before}, after=${after}, kept=${kept}, new=${fresh}, failed again=${again}, request cleared=${cleared})`);
     }
 
     // The welcome panel opens by itself on the first run. Its tour shows
@@ -389,13 +431,10 @@ export default class ShotsDriver extends Extension {
         ext._localData.system = null;
         ext._refresh();
         const systemHidden = !ext._rows.system.row.visible;
-        ext._config.mstodo.clientId = 'x';
-        const todoStatus = ext._integrationStatus('mstodo')[0];
         ext._localData.mstodo = {items: [{id: 't', title: 'Pay rent', list: 'Home', due: Date.now() - 1000, status: 'failed', url: 'https://to-do.live.com/tasks/'}], attention: 1, overdue: 1, working: 0};
         ext._refresh();
-        const todoShown = ext._rows.mstodo.row.visible && ext._listFor('mstodo')[0].items[0].note === 'overdue' && todoStatus === 'sign in';
+        const todoShown = ext._rows.mstodo.row.visible && ext._listFor('mstodo')[0].items[0].note === 'overdue';
         ext._localData.mstodo = null;
-        ext._config.mstodo.clientId = '';
         ext._refresh();
         const systemOk = systemShown && systemHidden && todoShown && !ext._rows.mstodo.row.visible;
         // The row appearing is a new item, so it pulsed; start the auto hide check calm.

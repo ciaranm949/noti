@@ -33,6 +33,7 @@ import {
 import {paletteFor} from '../shared/core/themes.js';
 import {TICKTICK_API, TICKTICK_AUTHORIZE, TICKTICK_TOKEN, dueTasks} from '../shared/core/ticktick.js';
 import {TOUR_LISTS, TOUR_ROWS} from '../shared/core/tour.js';
+import {countsNew, newOnly, seenMarks} from '../shared/core/unseen.js';
 import {clock, endOfToday, fetchText, readJson, run, which, writePrivate} from './util.js';
 
 export const PORT = 47821;
@@ -67,6 +68,9 @@ export class Model extends EventEmitter {
         this.chromeVersion = null;
         this.chromeCommand = null;
         this.sessions = this.loadMap('sessions.json');
+        // Items seen in each row's list, so its badge counts only new ones.
+        const seenItems = this.readData('seen-items.json');
+        this.seenItems = seenItems && typeof seenItems === 'object' && !Array.isArray(seenItems) ? seenItems : {};
         this.jobs = this.loadMap('jobs.json');
         this.hooks = {claude: false, codex: false};
         this.hookApps = {claude: false, codex: false};
@@ -826,14 +830,16 @@ export class Model extends EventEmitter {
                 kind: n > 0 ? 'urgent' : (this.herdr.working > 0 ? 'running' : 'idle'),
             };
         }
-        const summary = this.summary(key);
+        const raw = this.summary(key);
+        const summary = countsNew(key) ? newOnly(raw, this.seenItems[key]) : raw;
         if (!summary)
             return {available: false, count: 0, kind: 'idle'};
         const n = summary.attention;
         let kind = summary.working > 0 ? 'running' : 'idle';
         if (n > 0)
             kind = key === 'apps' || ((key === 'tasks' || key === 'reminders' || key === 'mstodo') && summary.overdue === 0) ? 'active' : 'urgent';
-        return {available: true, count: n, kind, running: summary.working};
+        // seen: things still in the list that were already looked at.
+        return {available: true, count: n, kind, running: summary.working, seen: raw.attention - n};
     }
 
     // The list shown under the rows for a row, as groups of items, or null
@@ -960,7 +966,28 @@ export class Model extends EventEmitter {
         }
     }
 
+    // An open list marks what it shows as seen, and items that went away
+    // are forgotten. Rows without data yet keep what they had.
+    updateSeen() {
+        let changed = false;
+        for (const key of Object.keys(SOURCES)) {
+            const items = countsNew(key) ? this.summary(key)?.items : null;
+            if (!Array.isArray(items))
+                continue;
+            const before = this.seenItems[key] ?? [];
+            const after = seenMarks(before, items, this.openList === key);
+            if (after.length !== before.length || after.some((mark, i) => mark !== before[i])) {
+                this.seenItems[key] = after;
+                changed = true;
+            }
+        }
+        if (changed)
+            this.writeData('seen-items.json', this.seenItems);
+    }
+
     refresh() {
+        if (!this.tour)
+            this.updateSeen();
         const hiddenRows = this.settings.get('hiddenRows');
         const hideEmpty = this.settings.get('hideEmpty');
         const snoozed = pruneSnoozed(this.settings.get('snoozed'), Date.now());
@@ -1274,7 +1301,7 @@ export class Model extends EventEmitter {
         }
     }
 
-    // One line per integration for the tray menu: [status, action or null].
+    // One line per integration for Settings: [status, action or null].
     integrationStatus(key) {
         const error = this.errors;
         switch (key) {

@@ -50,6 +50,12 @@ function readConfigStrict() {
 }
 
 // For showing settings: an unreadable file looks empty.
+// The herdr installer puts it in ~/.local/bin, which PATH may lack.
+function herdrInstalled() {
+    const local = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'herdr']);
+    return GLib.file_test(local, GLib.FileTest.IS_EXECUTABLE) || Boolean(GLib.find_program_in_path('herdr'));
+}
+
 function readConfig() {
     try {
         return readConfigStrict();
@@ -146,6 +152,17 @@ export default class NotiPreferences extends ExtensionPreferences {
         return new Adw.PreferencesPage({name, title, icon_name: icon});
     }
 
+    // A row with a button that asks the shell to do something this window
+    // cannot, such as a sign in that waits for the browser to answer.
+    _shellButton(group, title, subtitle, label, request) {
+        const row = new Adw.ActionRow({title, subtitle});
+        const button = new Gtk.Button({label, valign: Gtk.Align.CENTER});
+        button.connect('clicked', () => this._settings.set_string('shell-request', `${request} ${Date.now()}`));
+        row.add_suffix(button);
+        group.add(row);
+        return row;
+    }
+
     // A page that opens on top of another, with a back button.
     _subpage(page) {
         const view = new Adw.ToolbarView({content: page});
@@ -179,11 +196,14 @@ export default class NotiPreferences extends ExtensionPreferences {
                 if (on)
                     row.add_suffix(new Gtk.Label({label: on, css_classes: ['success', 'caption'], valign: Gtk.Align.CENTER}));
                 row.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
+                // Agents are set up on the Setup page here; the desktop app
+                // has a page of their own.
+                const target = item.page === 'agents' ? 'setup' : item.page;
                 row.connect('activated', () => {
-                    if (this._subpages[item.page])
-                        this._window.push_subpage(this._subpages[item.page]);
+                    if (this._subpages[target])
+                        this._window.push_subpage(this._subpages[target]);
                     else
-                        this._window.set_visible_page_name(item.page);
+                        this._window.set_visible_page_name(target);
                 });
                 group.add(row);
                 rows.push({row, group, text: searchText(item)});
@@ -216,7 +236,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         if (key === 'terminal')
             return status.shell?.installed ? 'Connected' : '';
         if (key === 'herdr')
-            return GLib.find_program_in_path('herdr') ? 'Installed' : '';
+            return herdrInstalled() ? 'Installed' : '';
         if (key === 'github')
             return config.github.token && config.github.enabled !== false ? 'On' : '';
         if (key === 'jenkins')
@@ -543,6 +563,13 @@ export default class NotiPreferences extends ExtensionPreferences {
             }
             group.add(row);
         }
+        if (herdrInstalled()) {
+            const row = new Adw.ActionRow({title: 'herdr', subtitle: 'Installed. The Herdr row shows agents in herdr, on this computer and your other machines.'});
+            row.add_prefix(new Gtk.Image({icon_name: 'emblem-ok-symbolic', css_classes: ['success']}));
+            group.add(row);
+        } else {
+            this._shellButton(group, 'herdr', 'Runs coding agents in panes. Once it is installed, the Herdr row appears by itself.', 'Install…', 'herdr');
+        }
         this._setupGroups = [head, group];
         page.add(head);
         page.add(group);
@@ -593,10 +620,13 @@ export default class NotiPreferences extends ExtensionPreferences {
     _chromePage() {
         const page = this._page('chrome', 'Teams and Outlook', 'mail-unread-symbolic');
         this._guide(page, 'Chrome', [
-            'Choose <b>Install Chrome extension…</b> in the Noti tray menu and enter your password once. Chrome adds Noti for Chrome within a minute.',
-            'Open Teams or Outlook in Chrome. The tray menu then says the extension is connected.',
+            'Click <b>Install…</b> below and enter your password once. Chrome adds Noti for Chrome within a minute.',
+            'Open Teams, Outlook, Gmail, Slack, Discord, WhatsApp or Telegram in Chrome. Their rows fill in from the tabs.',
             'The extension also sends your Outlook calendar, for the Meetings row.',
         ]);
+        const group = new Adw.PreferencesGroup();
+        this._shellButton(group, 'Noti for Chrome', 'Adds the extension through a Chrome policy, so Chrome installs it.', 'Install…', 'chrome');
+        page.add(group);
         return page;
     }
 
@@ -893,10 +923,11 @@ export default class NotiPreferences extends ExtensionPreferences {
             `<a href="${MSTODO_REGISTER_URL}">Register an app</a> and name it Noti. For account types choose any organisational directory and personal Microsoft accounts. Leave the redirect address empty and click <b>Register</b>.`,
             'Open <b>Authentication</b>, scroll to <b>Advanced settings</b>, set <b>Allow public client flows</b> to Yes and save.',
             'Open <b>API permissions</b>, click <b>Add a permission</b>, choose <b>Microsoft Graph</b>, <b>Delegated</b>, and tick <b>Tasks.Read</b>.',
-            'Copy the <b>Application (client) ID</b> from the Overview page into the field below. Then choose <b>Integrations</b>, <b>Microsoft To Do</b> in the Noti tray menu. Noti shows a short code, opens Microsoft\'s page and copies the code. Paste it there and approve.',
+            'Copy the <b>Application (client) ID</b> from the Overview page into the field below, then click <b>Sign in</b>. Noti shows a short code, opens Microsoft\'s page and copies the code. Paste it there and approve.',
         ]);
         const group = new Adw.PreferencesGroup({title: 'App'});
         this._entry(group, 'mstodo', 'clientId', 'Application (client) ID');
+        this._shellButton(group, 'Microsoft account', 'Opens Microsoft\'s page in your browser.', 'Sign in', 'mstodo');
         page.add(group);
         return page;
     }
@@ -907,11 +938,12 @@ export default class NotiPreferences extends ExtensionPreferences {
             '<a href="https://developer.ticktick.com/manage">Open the TickTick developer site</a>, sign in and click <b>New App</b>.',
             `Set its <b>OAuth redirect URL</b> to <tt>http://127.0.0.1:${WEB_PORT_PREFS}/ticktick/callback</tt>, exactly, and save.`,
             'Copy the app\'s client ID and client secret into the fields below.',
-            'Choose <b>Integrations</b>, then <b>TickTick</b> in the Noti tray menu and approve access in your browser. Noti only asks to read tasks.',
+            'Click <b>Sign in</b> and approve access in your browser. Noti only asks to read tasks.',
         ]);
         const group = new Adw.PreferencesGroup({title: 'App'});
         this._entry(group, 'ticktick', 'clientId', 'Client ID');
         this._entry(group, 'ticktick', 'clientSecret', 'Client secret', {secret: true});
+        this._shellButton(group, 'TickTick account', 'Opens TickTick in your browser.', 'Sign in', 'ticktick');
         page.add(group);
         return page;
     }

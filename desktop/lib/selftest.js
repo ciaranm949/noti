@@ -680,6 +680,35 @@ export async function selfTest(noti, dir) {
         report('system', shown && !model.rows.system.visible && model.config.system.batteryPercent === 20, `shown=${shown}`);
     });
 
+    // A row with a list counts only what is new: opening the list takes the
+    // count away but keeps the row and its items, and a new item counts.
+    await attempt('seen', async () => {
+        const pr = (id, status) => ({id, title: id, repo: 'a/b', number: 1, url: `https://github.com/a/b/pull/${id}`, status, note: status});
+        const set = items => {
+            model.prs = {items, login: 'me', working: 0, attention: items.filter(i => i.status === 'failed' || i.status === 'waiting').length};
+            model.refresh();
+        };
+        set([pr('1', 'failed'), pr('2', 'done')]);
+        const before = model.rows.prs?.count;
+        model.openList = 'prs';
+        model.refresh();
+        model.openList = null;
+        model.refresh();
+        const after = model.rows.prs?.count;
+        const kept = Boolean(model.rows.prs?.visible) && model.listFor('prs')[0].items.length === 2;
+        set([pr('1', 'failed'), pr('2', 'done'), pr('3', 'waiting')]);
+        const fresh = model.rows.prs?.count;
+        set([pr('1', 'done'), pr('2', 'done')]);
+        set([pr('1', 'failed'), pr('2', 'done')]);
+        const again = model.rows.prs?.count;
+        const saved = Array.isArray(model.readData('seen-items.json')?.prs);
+        model.prs = null;
+        model.seenItems = {};
+        model.refresh();
+        const ok = before === 1 && after === 0 && kept && fresh === 1 && again === 1 && saved;
+        report('seen', ok, `before=${before} after=${after} kept=${kept} new=${fresh} failed again=${again} saved=${saved}`);
+    });
+
     await attempt('mstodo', async () => {
         model.pollMsTodo = () => {};
         const before = model.integrationStatus('mstodo')[0];
@@ -705,8 +734,12 @@ export async function selfTest(noti, dir) {
     });
 
     await attempt('tray', async () => {
+        // The menu keeps to what is used often; integrations are in Settings.
         const template = noti.menuTemplate();
-        report('tray', Boolean(noti.tray) && template.length > 10, `items=${template.length}`);
+        const labels = template.filter(i => i.label && i.visible !== false).map(i => i.label);
+        const essentials = ['Settings…', 'Show widget', 'Click through', 'Do not disturb', 'Snooze a row', 'Quit Noti'].every(l => labels.includes(l));
+        const trimmed = !labels.some(l => /Integrations|Theme|Rows|Keyboard shortcuts|herdr|noti command/.test(l));
+        report('tray', Boolean(noti.tray) && essentials && trimmed, `items=${labels.join(', ')}`);
     });
 
     // The whole screen, to see the widget in place. Linux asks the user first.

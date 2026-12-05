@@ -62,11 +62,11 @@ export const TOUR_STEPS = [
     },
     {
         title: 'The menu',
-        text: 'Everything else is in {tray}: settings, layouts, themes, do not disturb, quiet hours and snooze.',
+        text: 'Click {tray} for what you change often: show or hide the widget, click through, do not disturb and snooze. Everything else, from themes to integrations, is in Settings, at the top of that menu.',
     },
     {
         title: 'You are set',
-        text: 'Connect more in Settings, where each service has a page with a guide and a Test button. You can take this tour again from the menu.',
+        text: 'Connect more in Settings, under Integrations: search for what you use, and each one has a page with a guide and a Test button. You can take this tour again {again}.',
         action: 'settings',
     },
 ];
@@ -78,7 +78,7 @@ export function trayName(platform) {
     if (platform === 'darwin')
         return 'Noti\'s icon in the menu bar, at the top right of the screen';
     if (platform === 'win32')
-        return 'Noti\'s icon in the notification area, at the right of the taskbar. If you cannot see it, it is under the ^ arrow';
+        return 'Noti\'s icon in the notification area at the right of the taskbar (under the ^ arrow if you cannot see it)';
     return 'Noti\'s tray icon';
 }
 
@@ -91,10 +91,17 @@ export function shortcutLabel(accelerator, platform) {
     return accelerator.replace(/Command/g, '⌘').replace(/Control/g, '⌃').replace(/Alt/g, '⌥').replace(/Shift/g, '⇧').replace(/\+/g, '');
 }
 
+// Where the tour can be taken again: Settings on the desktop app, and the
+// top bar menu on GNOME, whose settings window cannot start it.
+function againPlace(platform) {
+    return platform === 'gnome' ? 'from the menu in the top bar' : 'from Settings, Setup';
+}
+
 // A step's text with its shortcuts and menu filled in.
 export function stepText(step, shortcuts, platform) {
     return step.text
         .replace(/\{tray\}/g, trayName(platform))
+        .replace(/\{again\}/g, againPlace(platform))
         .replace(/\{([a-z-]+)\}/g, (_m, name) => shortcutLabel(shortcuts[name], platform));
 }
 

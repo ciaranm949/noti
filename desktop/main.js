@@ -36,7 +36,6 @@ const isLinux = process.platform === 'linux';
 const HOVER_POLL_MS = 80;
 const DRAG_THRESHOLD = 6;
 const SNAP_DISTANCE = 70;
-const CORNER_NAMES = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
 const INTEGRATIONS = [
     ['claude', 'Claude Code'],
     ['codex', 'Codex'],
@@ -592,81 +591,30 @@ class NotiApp {
 
     menuTemplate() {
         const s = this.settings;
-        const hiddenRows = s.get('hiddenRows');
-        const hideEmpty = s.get('hideEmpty');
-        const radio = (label, key, id) => ({label, type: 'radio', checked: s.get(key) === id, click: () => s.set(key, id)});
-        const webLive = this.model.webLive();
-        let chromeStatus = webLive ? 'Chrome extension: connected' : 'Chrome extension: not connected';
-        if (webLive && this.model.chromeVersion !== app.getVersion())
-            chromeStatus = 'Chrome extension: outdated, reload it';
+        const chromeOutdated = this.model.webLive() && this.model.chromeVersion !== app.getVersion();
         const update = this.model.update;
         const notes = {
             idle: '', checking: ' · checking…', current: ' · up to date', available: ` · ${update.latest} available`,
             installing: ` · installing ${update.latest}…`, 'no-token': ' · add a GitHub token to check for updates', error: ' · update check failed',
             'install-failed': ` · ${update.latest} could not be installed`,
         };
-        const shortcuts = this.settings.get('shortcuts');
+        // Only what is used often. Everything else, integrations included,
+        // is in Settings.
         return [
             {label: 'Settings…', click: () => this.openSettings()},
-            {label: 'Take the tour…', click: () => this.openWelcome('tour')},
             {type: 'separator'},
             {label: 'Show widget', type: 'checkbox', checked: !s.get('hidden'), click: () => s.toggle('hidden')},
             {label: 'Click through', type: 'checkbox', checked: s.get('ghost'), click: () => this.toggle('ghost')},
-            {label: 'Show for incoming calls', type: 'checkbox', checked: s.get('showForCalls'), click: () => s.toggle('showForCalls')},
-            {label: 'Layout', submenu: Object.entries(LAYOUTS).map(([id, label]) => radio(label, 'layout', id))},
             {label: 'Auto hide at the screen edge', type: 'checkbox', checked: s.get('autoHide'), click: () => s.toggle('autoHide')},
             {label: 'Do not disturb', type: 'checkbox', checked: s.get('dnd').on, click: () => this.toggleDnd()},
-            {label: 'Quiet hours', type: 'checkbox', checked: s.get('quiet').on, click: () => s.set('quiet', {...s.get('quiet'), on: !s.get('quiet').on})},
             {
                 label: 'Snooze a row', submenu: Object.entries(SOURCES).filter(([key]) => this.model.rows[key]?.visible || isSnoozed(s.get('snoozed'), key, Date.now()))
                     .map(([key, source]) => (isSnoozed(s.get('snoozed'), key, Date.now())
                         ? {label: `${source.name}: snoozed, bring back`, click: () => this.model.unsnooze(key)}
                         : {label: source.name, submenu: Object.entries(SNOOZES).map(([kind, label]) => ({label, click: () => this.model.snooze(key, kind)}))})),
             },
-            {label: 'Theme', submenu: Object.entries(THEMES).map(([id, {name}]) => radio(name, 'theme', id))},
-            {
-                label: 'Rows', submenu: Object.entries(SOURCES).map(([key, source]) => ({
-                    label: source.name, submenu: [
-                        {
-                            label: 'Show', type: 'checkbox', checked: !hiddenRows.includes(key),
-                            click: () => s.set('hiddenRows', hiddenRows.includes(key) ? hiddenRows.filter(k => k !== key) : [...hiddenRows, key]),
-                        },
-                        {
-                            label: 'Hide when empty', type: 'checkbox', checked: hideEmpty.includes(key),
-                            click: () => s.set('hideEmpty', hideEmpty.includes(key) ? hideEmpty.filter(k => k !== key) : [...hideEmpty, key]),
-                        },
-                    ],
-                })),
-            },
-            {label: 'Display', submenu: this.displayItems()},
-            {label: 'Move to corner', submenu: CORNER_NAMES.map((label, corner) => ({label, click: () => this.snapTo(corner)}))},
-            {
-                label: 'Keyboard shortcuts', submenu: [
-                    ...SHORTCUTS.map(([name, label]) => ({
-                        label: `${label}:  ${shortcutLabel(shortcuts[name])}${this.shortcutErrors[name] ? ` (${this.shortcutErrors[name]})` : ''}`,
-                        click: () => this.openShortcuts(),
-                    })),
-                    {type: 'separator'},
-                    {label: 'Change shortcuts…', click: () => this.openShortcuts()},
-                ],
-            },
-            {
-                label: 'Integrations', submenu: [
-                    ...INTEGRATIONS.filter(([key]) => key !== 'desktop' || this.desktop.supported).map(([key, label]) => {
-                        const [status, action] = this.model.integrationStatus(key);
-                        return {label: `${label}:  ${status}`, enabled: Boolean(action), click: () => action?.()};
-                    }),
-                    {type: 'separator'},
-                    {label: 'Settings…', click: () => this.openSettings('integrations')},
-                ],
-            },
             {type: 'separator'},
-            {label: chromeStatus, enabled: false},
-            {label: 'Set up Chrome extension…', visible: !webLive, click: () => this.setUpChrome()},
-            {label: 'Install herdr…', visible: !isWindows && this.herdr.missing, click: () => shell.openExternal('https://herdr.dev')},
-            {label: 'Install noti command…', visible: !this.cliInstalled(), click: () => this.installCli()},
-            {label: 'Start at login', type: 'checkbox', checked: openAtLogin(), click: item => this.setOpenAtLogin(item.checked)},
-            {type: 'separator'},
+            {label: 'Chrome extension is out of date: reload it in Chrome', enabled: false, visible: chromeOutdated},
             {label: `Version ${app.getVersion()}${notes[update.state] ?? ''}`, enabled: false},
             {
                 label: update.state === 'available' ? `Install update ${update.latest}` : 'Check for updates',
@@ -941,6 +889,7 @@ class NotiApp {
             chromeConnected: this.model.webLive(),
             categories: CATEGORIES,
             integrations: this.integrationCards(),
+            herdrInstalled: !this.model.herdr.missing,
             openAtLogin: openAtLogin(),
             desktopSupported: this.desktop.supported,
         };
@@ -1546,16 +1495,6 @@ function setOpenAtLogin(on) {
     }
     fs.mkdirSync(path.dirname(autostartFile()), {recursive: true});
     fs.writeFileSync(autostartFile(), `[Desktop Entry]\nType=Application\nName=Noti\nComment=A floating widget for what needs you\nExec=${startCommand()}\nIcon=${appIcon()}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`);
-}
-
-// <Control>+Alt+H style accelerators, as the menu shows them.
-function shortcutLabel(accelerator) {
-    if (!accelerator)
-        return 'Off';
-    if (!isMac)
-        return accelerator.replace(/Control|CommandOrControl/g, 'Ctrl');
-    return accelerator.replace(/CommandOrControl|Command/g, '⌘').replace(/Control/g, '⌃').replace(/Alt|Option/g, '⌥')
-        .replace(/Shift/g, '⇧').replace(/\+/g, '');
 }
 
 function openChromeExtensions() {

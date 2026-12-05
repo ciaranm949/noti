@@ -128,6 +128,10 @@
       <default>''</default>
       <summary>The version that did the one time automatic setup</summary>
     </key>
+    <key name="shell-request" type="s">
+      <default>''</default>
+      <summary>What the settings window asked the shell to do, then a time</summary>
+    </key>
     <key name="theme" type="s">
       <default>'dark'</default>
       <summary>Colour theme id</summary>

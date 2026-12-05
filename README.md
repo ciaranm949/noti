@@ -68,7 +68,7 @@ The app needs a system tray (KDE, XFCE, Cinnamon, MATE and most others have one)
 
 1. Start Noti. It sets up what needs no decision from you and tells you what it did: Claude Code and Codex hooks, a terminal hook, the `noti` command and GitHub sign in through the GitHub CLI if you use it.
 2. Open **Settings** from the tray icon. **Setup** lists every step with a button for anything left, and each service has its own page with a guide, masked fields and a **Test** button.
-3. For Teams and Outlook in Chrome, choose **Install Chrome extension** (**Set up Chrome extension** on Windows and macOS) in the tray menu. Without it Noti still reads the desktop apps.
+3. For Teams, Outlook and other mail and chat tabs in Chrome, open the Chrome extension's page in Settings, under **Integrations**. Without it Noti still reads the Teams and Outlook desktop apps.
 
 <p>
   <img src="docs/screenshots/prefs-setup.png" width="48%" alt="The Setup page of Settings">
@@ -87,7 +87,7 @@ The app needs a system tray (KDE, XFCE, Cinnamon, MATE and most others have one)
 | **Compact.** A row of icons, with the same lists and call alert. | <img src="docs/screenshots/widget-compact-agents.png" alt="Compact layout"> |
 | **Strip and dot.** Even smaller layouts. | <img src="docs/screenshots/widget-strip.png" alt="Strip layout"> <img src="docs/screenshots/widget-dot.png" alt="Dot layout"> |
 | **Click through.** A coloured border shows that clicks pass to the window underneath. | <img src="docs/screenshots/widget-click-through.png" alt="Click through mode"> |
-| **Tray menu.** All options live here, so the widget stays uncluttered. | <img src="docs/screenshots/tray-shortcuts.png" alt="Tray menu"> |
+| **Tray menu.** What you change often: show or hide, click through, do not disturb and snooze. Everything else is in Settings. | <img src="docs/screenshots/tray-shortcuts.png" alt="Tray menu"> |
 
 ![All 16 themes](docs/screenshots/themes.png)
 

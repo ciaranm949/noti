@@ -11,13 +11,13 @@
 | Everything waiting (quick list) | `Super+Shift+Q` | `Ctrl+Alt+Q` |
 | Do not disturb | `Super+Shift+D` | `Ctrl+Alt+D` |
 
-In the quick list, Enter jumps to the first item and Escape closes it. To change a shortcut, open **Keyboard shortcuts** in the tray menu, click it and press the new keys. Escape cancels and Backspace turns it off.
+In the quick list, Enter jumps to the first item and Escape closes it. To change a shortcut, open **Keyboard shortcuts** in Settings (in the tray menu on GNOME), click it and press the new keys. Escape cancels and Backspace turns it off.
 
 You can also click a row to open its list, click an item to open it, and drag the widget anywhere. Dropping near a corner snaps it there.
 
 ## Click through
 
-In click through mode the widget ignores the mouse and shows a solid look with a coloured border. Use the shortcut or the tray menu to leave it. The Teams and agent shortcuts still open their lists, and show the widget if it is hidden. **Show for incoming calls** in the tray menu controls whether a hidden widget appears while a call rings.
+In click through mode the widget ignores the mouse and shows a solid look with a coloured border. Use the shortcut or the tray menu to leave it. The Teams and agent shortcuts still open their lists, and show the widget if it is hidden. **Show for incoming calls** in Settings controls whether a hidden widget appears while a call rings.
 
 ## Layouts
 
@@ -39,7 +39,9 @@ There are 16 colour themes, with badge text that always contrasts with its badge
 
 ## Rows
 
-Rows appear once they have something to show. **Hide when empty** is set for each row on the Rows page and in the tray's Rows menu. Reorder rows by dragging on Windows and macOS, or with the arrows on GNOME. Pick the monitor in Display settings, or drag the widget onto another one.
+Rows appear once they have something to show. **Hide when empty** is set for each row on the Rows page. Reorder rows by dragging on Windows and macOS, or with the arrows on GNOME. Pick the monitor in Display settings, or drag the widget onto another one.
+
+Rows with a list, such as GitHub, Jenkins, tasks and System, count only what is new. Once you open a row's list, what it shows stays there without a count, until it changes: a pull request that passes and later fails counts again. A row with only seen things still shows, so its list stays in reach.
 
 Teams and Outlook prefer the desktop app when both it and a browser tab are open. Clicking a row brings the existing app or tab forward instead of opening a new one.
 

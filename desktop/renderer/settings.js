@@ -585,7 +585,11 @@ const SECTIONS = {
                             }, 600);
                         }}) : el('span'));
             })),
-            el('p', {class: 'lead'}, 'The Herdr row needs no setup: it appears when herdr is installed.'),
+            el('div', {class: 'card'}, field('herdr', data.herdrInstalled
+                ? 'Installed. The Herdr row shows agents in herdr, on this computer and your other machines.'
+                : 'Not installed. herdr runs coding agents in panes; once it is installed, the Herdr row appears by itself.',
+            data.herdrInstalled ? el('span', {class: 'result ok'}, 'Installed')
+                : el('button', {class: 'action', textContent: 'Install herdr…', onclick: () => act('open-url', 'https://herdr.dev')}))),
         ],
     },
     apps: {

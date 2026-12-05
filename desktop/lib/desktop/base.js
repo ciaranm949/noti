@@ -21,7 +21,7 @@ export class DesktopReader extends EventEmitter {
 
     raiseWindow(_title) {}
 
-    // [status for the tray menu, action or null]
+    // [status for Settings, action or null]
     status() {
         return ['not on this system', null];
     }

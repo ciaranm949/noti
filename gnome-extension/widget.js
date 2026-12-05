@@ -40,6 +40,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/mstodo.js
 // @include core/common.js
 // @include core/tour.js
+// @include core/unseen.js
 
 // Updates are event driven. This slow poll only recovers from missed events.
 const SAFETY_POLL_SECONDS = 30;
@@ -49,19 +50,6 @@ const HERDR_EVENTS = [
     'pane.created', 'pane.closed', 'pane.exited', 'pane.agent_detected', 'pane.updated',
     'pane.focused', 'tab.focused', 'workspace.focused', 'workspace.closed',
     'workspace.created', 'workspace.renamed', 'workspace.updated',
-];
-// Integrations in the tray menu: [key, label].
-const INTEGRATIONS = [
-    ['claude', 'Claude Code'],
-    ['codex', 'Codex'],
-    ['github', 'GitHub'],
-    ['jenkins', 'Jenkins'],
-    ['calendar', 'Calendar'],
-    ['ticktick', 'TickTick'],
-    ['apps', 'App badges'],
-    ['system', 'System'],
-    ['mstodo', 'Microsoft To Do'],
-    ...PROVIDER_LIST.map(p => [p.key, p.name]),
 ];
 // Keyboard shortcuts: [settings key, label in the tray menu].
 const SHORTCUTS = [
@@ -108,7 +96,6 @@ const NOTIFIED_CALL_SECONDS = 60;
 const RING_PULSE_MS = 650;
 const CALL_QUIET_SECONDS = 5;
 
-const CORNER_NAMES = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
 
 // Runs a command and returns its output. With a timeout, the process is
 // killed if it runs longer, for example an SSH call to a machine that is off.
@@ -240,6 +227,8 @@ export default class NotiWidget {
         this._machines = [];
         this._remotes = new Map();
         this._seen = this._loadSeen();
+        // Items seen in each row's list, so its badge counts only new ones.
+        this._seenItems = this._loadSeenItems();
         this._working = 0;
         // Which list shows below the rows: 'agents', 'teams' or null.
         this._openList = null;
@@ -312,6 +301,7 @@ export default class NotiWidget {
             'changed::row-order', () => this._refresh(),
             'changed::snoozed', () => this._refresh(),
             'changed::dnd', () => this._syncMenu?.(),
+            'changed::shell-request', () => this._shellRequest(),
             this);
         this._migrateSize();
 
@@ -546,14 +536,16 @@ export default class NotiWidget {
                 kind: n > 0 ? 'urgent' : (this._working > 0 ? 'running' : 'idle'),
             };
         }
-        const summary = this._summary(key);
+        const raw = this._summary(key);
+        const summary = countsNew(key) ? newOnly(raw, this._seenItems[key]) : raw;
         if (!summary)
             return {available: false, count: 0, kind: 'idle'};
         const n = summary.attention;
         let kind = summary.working > 0 ? 'running' : 'idle';
         if (n > 0)
             kind = key === 'apps' || ((key === 'tasks' || key === 'mstodo') && summary.overdue === 0) ? 'active' : 'urgent';
-        return {available: true, count: n, kind, running: summary.working};
+        // seen: things still in the list that were already looked at.
+        return {available: true, count: n, kind, running: summary.working, seen: raw.attention - n};
     }
 
     // Data for the integration rows, or null when the row has nothing to show.
@@ -1173,6 +1165,8 @@ export default class NotiWidget {
         // Return and Escape are only taken while the quick list is open, however it was closed.
         if (this._quickOn && this._openList !== 'quick')
             this._quickKeys(false);
+        if (!this._tour)
+            this._updateSeenItems();
         const hiddenRows = this._settings.get_strv('hidden-rows');
         const hideEmpty = this._settings.get_strv('hide-empty-rows');
         const layout = this._settings.get_string('layout');
@@ -1578,7 +1572,6 @@ export default class NotiWidget {
 
         const menu = this._indicator.menu;
         const switches = {};
-        const radios = [];
         // Overriding activate keeps the menu open after a click.
         const addSwitch = (target, label, key, onToggle) => {
             const item = new PopupMenu.PopupSwitchMenuItem(label, false);
@@ -1586,12 +1579,6 @@ export default class NotiWidget {
             item.activate = () => item.toggle();
             target.addMenuItem(item);
             switches[key] = item;
-        };
-        const addRadio = (target, label, setting, id) => {
-            const item = new PopupMenu.PopupMenuItem(label);
-            item.activate = () => this._settings.set_string(setting, id);
-            target.addMenuItem(item);
-            radios.push({item, setting, id});
         };
 
         const settingsItem = new PopupMenu.PopupMenuItem('Settings…');
@@ -1608,63 +1595,15 @@ export default class NotiWidget {
         menu.addMenuItem(tourItem);
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
+        // Only what is used often. Everything else, integrations included,
+        // is in Settings. Shortcuts stay, as only the shell can record them.
         addSwitch(menu, 'Show widget', 'show', state => this._settings.set_boolean('hidden', !state));
         addSwitch(menu, 'Click through', 'ghost', state => this._settings.set_boolean('ghost', state));
-        addSwitch(menu, 'Show for incoming calls', 'calls', state => this._settings.set_boolean('show-for-calls', state));
-
-        const layout = new PopupMenu.PopupSubMenuMenuItem('Layout');
-        for (const [id, label] of Object.entries(LAYOUTS))
-            addRadio(layout.menu, label, 'layout', id);
-        menu.addMenuItem(layout);
         addSwitch(menu, 'Auto hide at the screen edge', 'autohide', state => this._settings.set_boolean('auto-hide', state));
         addSwitch(menu, 'Do not disturb', 'dnd', state => this._settings.set_boolean('dnd', state));
-        addSwitch(menu, 'Quiet hours', 'quiet', state => this._settings.set_boolean('quiet-hours', state));
         // Rows can change, so this submenu is filled when the menu opens.
         this._snoozeMenu = new PopupMenu.PopupSubMenuMenuItem('Snooze a row');
         menu.addMenuItem(this._snoozeMenu);
-
-        const theme = new PopupMenu.PopupSubMenuMenuItem('Theme');
-        for (const [id, {name}] of Object.entries(THEMES))
-            addRadio(theme.menu, name, 'theme', id);
-        menu.addMenuItem(theme);
-
-        const rows = new PopupMenu.PopupSubMenuMenuItem('Rows');
-        for (const [key, source] of Object.entries(SOURCES)) {
-            addSwitch(rows.menu, source.name, `row-${key}`, state => {
-                const hidden = new Set(this._settings.get_strv('hidden-rows'));
-                if (state)
-                    hidden.delete(key);
-                else
-                    hidden.add(key);
-                this._settings.set_strv('hidden-rows', [...hidden]);
-            });
-        }
-        menu.addMenuItem(rows);
-
-        const empty = new PopupMenu.PopupSubMenuMenuItem('Hide rows when empty');
-        for (const [key, source] of Object.entries(SOURCES)) {
-            addSwitch(empty.menu, source.name, `empty-${key}`, state => {
-                const hidden = new Set(this._settings.get_strv('hide-empty-rows'));
-                if (state)
-                    hidden.add(key);
-                else
-                    hidden.delete(key);
-                this._settings.set_strv('hide-empty-rows', [...hidden]);
-            });
-        }
-        menu.addMenuItem(empty);
-
-        // The monitors can change, so this submenu is filled when the menu opens.
-        this._displayMenu = new PopupMenu.PopupSubMenuMenuItem('Display');
-        menu.addMenuItem(this._displayMenu);
-
-        const corners = new PopupMenu.PopupSubMenuMenuItem('Move to corner');
-        CORNER_NAMES.forEach((name, corner) => {
-            const item = new PopupMenu.PopupMenuItem(name);
-            item.activate = () => this._snapTo(corner);
-            corners.menu.addMenuItem(item);
-        });
-        menu.addMenuItem(corners);
 
         const keys = new PopupMenu.PopupSubMenuMenuItem('Keyboard shortcuts');
         this._shortcutItems = SHORTCUTS.map(([name, label]) => {
@@ -1685,35 +1624,10 @@ export default class NotiWidget {
         menu.addMenuItem(keys);
         this._shortcutMenu = keys;
 
-        const integrations = new PopupMenu.PopupSubMenuMenuItem('Integrations');
-        this._integrationItems = INTEGRATIONS.map(([key, label]) => {
-            const item = new PopupMenu.PopupMenuItem(label);
-            const status = new St.Label({
-                style_class: 'noti-accel', x_expand: true, x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.CENTER,
-                opacity: 170,
-            });
-            item.add_child(status);
-            item.activate = () => {
-                this._integrationStatus(key)[1]?.();
-                this._syncMenu?.();
-            };
-            integrations.menu.addMenuItem(item);
-            return {key, item, status};
-        });
-        const editSettings = new PopupMenu.PopupMenuItem('Set up integrations…');
-        editSettings.activate = () => {
-            this._openSettings('integrations');
-            menu.close();
-        };
-        integrations.menu.addMenuItem(editSettings);
-        menu.addMenuItem(integrations);
-        this._integrationMenu = integrations;
-
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        // Shown only when the Chrome extension needs something.
         this._statusItem = new PopupMenu.PopupMenuItem('', {reactive: false});
         menu.addMenuItem(this._statusItem);
-        this._chromeItem = menu.addAction('Install Chrome extension…', () => this._installChrome());
-        this._herdrItem = menu.addAction('Install herdr…', () => this._installHerdr());
 
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this._versionItem = new PopupMenu.PopupMenuItem('', {reactive: false});
@@ -1730,44 +1644,19 @@ export default class NotiWidget {
         this._syncMenu = () => {
             if (!this._indicator)
                 return;
-            const hiddenRows = this._settings.get_strv('hidden-rows');
             switches.show.setToggleState(!this._settings.get_boolean('hidden'));
             switches.ghost.setToggleState(this._settings.get_boolean('ghost'));
-            switches.calls.setToggleState(this._settings.get_boolean('show-for-calls'));
             switches.autohide.setToggleState(this._settings.get_boolean('auto-hide'));
             switches.dnd.setToggleState(this._settings.get_boolean('dnd'));
-            switches.quiet.setToggleState(this._settings.get_boolean('quiet-hours'));
-            const emptyRows = this._settings.get_strv('hide-empty-rows');
-            for (const key of Object.keys(SOURCES)) {
-                switches[`row-${key}`].setToggleState(!hiddenRows.includes(key));
-                switches[`empty-${key}`].setToggleState(emptyRows.includes(key));
-            }
-            for (const {item, setting, id} of radios) {
-                item.setOrnament(this._settings.get_string(setting) === id
-                    ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NONE);
-            }
-            const labels = {
-                live: 'Chrome extension: connected',
-                'chrome-closed': 'Chrome is closed',
-                unknown: 'Chrome extension: not connected',
-            };
-            let status = labels[this._webMode()];
-            if (this._webMode() === 'live' && this._chromeVersion !== this._metadata['version-name'])
-                status = 'Chrome extension: outdated, reload it';
-            this._statusItem.label.text = status;
+            const outdated = this._webMode() === 'live' && this._chromeVersion !== this._metadata['version-name'];
+            this._statusItem.label.text = 'Chrome extension is out of date: reload it in Chrome';
+            this._statusItem.visible = outdated;
             for (const {name, keysLabel} of this._shortcutItems) {
                 keysLabel.text = this._recording === name
                     ? 'Press keys…' : acceleratorLabel(this._settings.get_strv(name)[0]);
             }
-            for (const {key, item, status} of this._integrationItems) {
-                const [text, action] = this._integrationStatus(key);
-                status.text = text;
-                item.reactive = Boolean(action);
-            }
             this._shortcutHint.label.text = this._recording
                 ? 'Esc cancels, Backspace turns it off' : 'Click one to change it';
-            this._herdrItem.visible = Boolean(this._herdrMissing);
-            this._chromeItem.visible = !this._chromePolicyOk;
 
             const version = this._metadata['version-name'];
             const update = this._update;
@@ -1788,9 +1677,7 @@ export default class NotiWidget {
 
         menu.connect('open-state-changed', (_m, open) => {
             if (open) {
-                this._buildDisplayMenu();
                 this._buildSnoozeMenu();
-                this._checkChromePolicy();
                 this._checkHooks();
                 this._syncMenu();
             } else {
@@ -1825,26 +1712,6 @@ export default class NotiWidget {
                 menu.addMenuItem(row);
             }
         }
-    }
-
-    _buildDisplayMenu() {
-        const menu = this._displayMenu.menu;
-        menu.removeAll();
-        const chosen = this._settings.get_int('monitor');
-        const monitors = Main.layoutManager.monitors;
-        const add = (label, index) => {
-            const item = new PopupMenu.PopupMenuItem(label);
-            const active = chosen === index || (index === -1 && !monitors[chosen]);
-            item.setOrnament(active ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NONE);
-            item.activate = () => {
-                this._settings.set_int('x', -1);
-                this._settings.set_int('y', -1);
-                this._settings.set_int('monitor', index);
-            };
-            menu.addMenuItem(item);
-        };
-        add('Main display', -1);
-        monitors.forEach((m, i) => add(`Display ${i + 1} (${m.width}×${m.height})${i === Main.layoutManager.primaryIndex ? ' · main' : ''}`, i));
     }
 
     // Waits for the next key press in the open tray menu and saves it as the
@@ -2653,6 +2520,25 @@ export default class NotiWidget {
     // Microsoft To Do. Sign in uses the device code flow: Noti shows a code
     // in a notification and copies it, the person types it on Microsoft's
     // page, and Noti polls until it has a token.
+    // The settings window runs apart from the shell, so its Sign in and
+    // Install buttons ask through a setting. The time in it makes each
+    // click a change.
+    _shellRequest() {
+        const request = this._settings.get_string('shell-request').split(' ')[0];
+        if (!request)
+            return;
+        this._settings.set_string('shell-request', '');
+        this._config = this._loadConfig();
+        if (request === 'ticktick')
+            this._ticktickSignIn();
+        else if (request === 'mstodo')
+            this._mstodoSignIn();
+        else if (request === 'herdr')
+            this._installHerdr();
+        else if (request === 'chrome')
+            this._installChrome();
+    }
+
     async _mstodoSignIn() {
         const {clientId} = this._config.mstodo;
         if (!clientId) {
@@ -2927,91 +2813,6 @@ export default class NotiWidget {
         source.addNotification(notification);
     }
 
-    // One line per integration for the tray menu: [status, action or null].
-    _integrationStatus(key) {
-        const error = this._integrationErrors;
-        switch (key) {
-        case 'claude':
-        case 'codex':
-            if (this._hooks[key])
-                return ['connected', null];
-            if (!this._hookApps?.[key])
-                return ['not installed', null];
-            return ['connect', () => this._connectHooks(key)];
-        case 'mstodo':
-            if (!this._config.mstodo.clientId)
-                return ['set up', () => this._openSettings('mstodo')];
-            if (!this._readData('mstodo.json')?.refresh_token)
-                return ['sign in', () => this._mstodoSignIn()];
-            if (error.mstodo)
-                return [error.mstodo, () => this._mstodoSignIn()];
-            return [this._localData.mstodo ? `${this._localData.mstodo.items.length} due` : 'checking…', null];
-        case 'system':
-            return this._config.system.enabled === false ? ['off', () => this._openSettings('system')]
-                : [this._localData.system ? `${this._localData.system.attention} to look at` : 'all fine', null];
-        case 'github':
-            if (this._config.github.enabled === false)
-                return ['off', () => this._openSettings('github')];
-            if (!this._config.github.token)
-                return ['add a token', () => this._openSettings('github')];
-            if (error.github)
-                return [error.github === 'GitHub rejected the token' ? 'token rejected' : 'cannot connect', () => this._openSettings('github')];
-            return [this._prs ? `${this._prs.items.length} pull requests` : 'checking…', null];
-        case 'jenkins':
-            if (!jenkinsUrls(this._config.jenkins).length)
-                return ['set up', () => this._openSettings('jenkins')];
-            if (error.jenkins)
-                return ['cannot connect', () => this._openSettings('jenkins')];
-            return [this._jenkins ? `${this._jenkins.items.length} jobs` : 'checking…', null];
-        case 'calendar': {
-            const links = (this._config.calendar.ics ?? []).length;
-            const parts = [];
-            if (this._config.calendar.outlook !== false)
-                parts.push('Outlook');
-            if (links)
-                parts.push(`${links} link${links > 1 ? 's' : ''}`);
-            if (error.calendar)
-                return ['link failed', () => this._openSettings('calendar')];
-            return [parts.join(' + ') || 'off', () => this._openSettings('calendar')];
-        }
-        case 'ticktick':
-            if (!this._config.ticktick.clientId || !this._config.ticktick.clientSecret)
-                return ['set up', () => this._openSettings('ticktick')];
-            if (!this._readData('ticktick.json')?.access_token)
-                return ['sign in', () => this._ticktickSignIn()];
-            if (error.ticktick)
-                return ['sign in again', () => this._ticktickSignIn()];
-            return [this._tasks ? `${this._tasks.items.length} due` : 'checking…', null];
-        case 'apps': {
-            if (this._config.appBadges.enabled === false)
-                return ['off', () => this._openSettings('apps')];
-            const n = this._badgeApps().length;
-            return [n ? `${n} with badges` : 'none yet', null];
-        }
-        default: {
-            const provider = PROVIDERS[key];
-            if (!provider)
-                return ['', null];
-            const config = this._config[key];
-            if (config.enabled === false)
-                return ['off', () => this._openSettings(key)];
-            if (!providerConfigured(provider, config))
-                return ['set up', () => this._openSettings(key)];
-            if (error[key])
-                return [error[key], () => this._openSettings(key)];
-            return [this._providerData[key] ? `${this._providerData[key].items.length} ${provider.unit}` : 'checking…', null];
-        }
-        }
-    }
-
-    // Updates, read from GitHub's releases. A public repository needs no sign
-    // in; a private one uses the GitHub token from Settings, and the GitHub
-    // CLI is the last fallback.
-
-    _repo() {
-        return (this._metadata.url ?? '').match(/github\.com\/([^/]+\/[^/]+?)(\.git)?\/?$/)?.[1] ?? null;
-    }
-
     _setUpdate(state, extra = {}) {
         this._update = {...this._update, state, ...extra};
         this._syncMenu?.();
@@ -3252,6 +3053,45 @@ export default class NotiWidget {
     // seen, and each herdr window keeps its own seen state that the CLI
     // cannot read. So Noti keeps its own: a completion is done until its
     // agent is focused in herdr or clicked in Noti.
+    _seenItemsPath() {
+        return GLib.build_filenamev([GLib.get_user_data_dir(), 'noti', 'seen-items.json']);
+    }
+
+    _loadSeenItems() {
+        try {
+            const value = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(this._seenItemsPath())[1]));
+            return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+        } catch (_e) {
+            return {};
+        }
+    }
+
+    // An open list marks what it shows as seen, and items that went away
+    // are forgotten. Rows without data yet keep what they had.
+    _updateSeenItems() {
+        let changed = false;
+        for (const key of Object.keys(SOURCES)) {
+            const items = countsNew(key) ? this._summary(key)?.items : null;
+            if (!Array.isArray(items))
+                continue;
+            const before = this._seenItems[key] ?? [];
+            const after = seenMarks(before, items, this._openList === key);
+            if (after.length !== before.length || after.some((mark, i) => mark !== before[i])) {
+                this._seenItems[key] = after;
+                changed = true;
+            }
+        }
+        if (!changed)
+            return;
+        const path = this._seenItemsPath();
+        try {
+            GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o700);
+            GLib.file_set_contents(path, JSON.stringify(this._seenItems));
+        } catch (e) {
+            console.error(`noti: cannot save seen items: ${e.message}`);
+        }
+    }
+
     _seenPath() {
         return GLib.build_filenamev([GLib.get_user_data_dir(), 'noti', 'seen.json']);
     }

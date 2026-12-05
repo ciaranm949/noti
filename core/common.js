@@ -155,8 +155,9 @@ export function parseWebEntry(entry) {
     };
 }
 
-// A row with nothing to show: no count and nothing running. Rows set to
-// hide when empty disappear until that changes.
+// A row with nothing to show: no count, nothing running and nothing seen
+// still in its list. Rows set to hide when empty disappear until that
+// changes; one with seen things stays, so its list is in reach.
 export function rowIsEmpty(state) {
-    return !state.badge && state.count === 0 && !(state.running > 0) && state.kind !== 'ringing';
+    return !state.badge && state.count === 0 && !(state.running > 0) && !(state.seen > 0) && state.kind !== 'ringing';
 }

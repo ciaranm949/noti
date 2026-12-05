@@ -36,7 +36,7 @@
     <p class="hero-links"><a href="#install">Install</a> <a href="https://github.com/ciaranm949/noti/releases">Releases</a> <a href="https://github.com/ciaranm949/noti#readme">README</a></p>
   </div>
   <figure class="annot">
-    <picture><source srcset="img/hero-dark.gif" media="(prefers-color-scheme: dark)"><img src="img/hero.gif" width="884" height="397" alt="A recording of the widget in the corner of a screen. A Teams message and an Outlook mail arrive, a Claude session starts waiting for you, a Teams call from Jordan Lee rings and is answered, a Codex session finishes and a pull request check fails. Then the widget changes to a strip of icons, a compact bar and a single dot, and back."></picture>
+    <picture><source srcset="img/hero-dark.gif" media="(prefers-color-scheme: dark)"><img src="img/hero.gif" width="1174" height="524" alt="A recording of the widget in the corner of a screen. A Teams message and an Outlook mail arrive, a Claude session starts waiting for you, a Teams call from Jordan Lee rings and is answered, a Codex session finishes and a pull request check fails. Then the widget changes to a strip of icons, a compact bar and a single dot, and back."></picture>
   </figure>
 </section>
 
@@ -54,7 +54,6 @@
       <h3>macOS 12 or later</h3>
       <p>Open Terminal and run:</p>
       <div class="cmd"><pre><code id="c-macos">curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh</code></pre><button type="button" data-copy="c-macos">Copy</button></div>
-      <p class="small">It picks Apple silicon or Intel, checks the download, puts Noti.app in /Applications (or ~/Applications if that is not writable), clears the quarantine flag on that app only, and opens it.</p>
       <p class="label">Direct downloads</p>
       <ul class="files"><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-arm64.dmg">Apple silicon, disk image</a><span class="fname">Noti-VERSION-mac-arm64.dmg</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-x64.dmg">Intel, disk image</a><span class="fname">Noti-VERSION-mac-x64.dmg</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-arm64.zip">Apple silicon, zip</a><span class="fname">Noti-VERSION-mac-arm64.zip</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-x64.zip">Intel, zip</a><span class="fname">Noti-VERSION-mac-x64.zip</span><span class="fsize"></span></li></ul>
       <p class="small">The app is not notarised yet. If you use the disk image, open Noti once, then choose Open Anyway in System Settings, Privacy and Security. Noti reads Teams and Outlook badges from the Dock, which needs Accessibility; the welcome window has a button for it.</p>
@@ -64,7 +63,6 @@
       <h3>Windows 10 or 11, 64 bit</h3>
       <p>Open PowerShell and run:</p>
       <div class="cmd"><pre><code id="c-windows">irm https://ciaranm949.github.io/noti/install.ps1 | iex</code></pre><button type="button" data-copy="c-windows">Copy</button></div>
-      <p class="small">It downloads the installer, checks it with Get-FileHash and runs it silently. It installs for your user only and starts Noti.</p>
       <p class="label">Direct downloads</p>
       <ul class="files"><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-win-x64.exe">Installer</a><span class="fname">Noti-VERSION-win-x64.exe</span><span class="fsize"></span></li></ul>
       <p class="small">The app is not signed yet, so if you run the installer yourself, SmartScreen may warn. Choose More info, then Run anyway.</p>
@@ -74,7 +72,6 @@
       <h3>Linux, x86_64 and arm64</h3>
       <p>In a terminal, run:</p>
       <div class="cmd"><pre><code id="c-linux">curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh</code></pre><button type="button" data-copy="c-linux">Copy</button></div>
-      <p class="small">It works out which desktop you are on. On GNOME, as on Ubuntu and Fedora Workstation, it installs the GNOME extension and enables it, because GNOME does not let an ordinary app stay above other windows; on Wayland, log out and back in once. On KDE, XFCE, Cinnamon, MATE, i3 and others it installs the app: the .deb with sudo apt on Debian and Ubuntu, saying so first, and elsewhere the AppImage in ~/.local/bin with a menu entry. The app needs a system tray.</p>
       <p class="label">Direct downloads</p>
       <ul class="files"><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-x86_64.AppImage">AppImage, x86_64</a><span class="fname">Noti-VERSION-linux-x86_64.AppImage</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-arm64.AppImage">AppImage, arm64</a><span class="fname">Noti-VERSION-linux-arm64.AppImage</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-amd64.deb">Debian package, amd64</a><span class="fname">Noti-VERSION-linux-amd64.deb</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-arm64.deb">Debian package, arm64</a><span class="fname">Noti-VERSION-linux-arm64.deb</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest/download/noti@ciaranm949.github.io.shell-extension.zip" data-asset="noti@ciaranm949.github.io.shell-extension.zip">GNOME extension</a><span class="fname">noti@ciaranm949.github.io.shell-extension.zip</span><span class="fsize"></span></li></ul>
     </div>

@@ -62,12 +62,14 @@ b { font-weight: 500; }
 .meta { font: 0.8125rem/1.7 var(--mono); color: var(--muted); margin-bottom: 1.5rem; }
 .hero-links { font: 0.8125rem/1.4 var(--mono); display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; }
 
-.annot { margin: 0; width: 100%; max-width: 884px; }
+.annot { margin: 0; width: 100%; max-width: 880px; justify-self: end; }
 .annot img { display: block; width: 100%; height: auto; }
 
 @media (min-width: 62rem) {
-  .hero { grid-template-columns: minmax(0, 1fr) 40rem; gap: 3rem; align-items: end; padding-top: 4.5rem; }
-  .hero-text { padding-top: 0.5rem; }
+  .hero { padding-top: 4.5rem; }
+  .hero-text { padding-top: 0.5rem; position: relative; z-index: 1; }
+  /* The recording's upper left is always empty, so it rises beside the text. */
+  .annot { margin-top: -17rem; }
 }
 
 /* sections */

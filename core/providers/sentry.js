@@ -1,5 +1,7 @@
 // Sentry: unresolved issues that need a look.
 
+import {QueryParams} from '../query.js';
+
 const sentryLEVELS = {fatal: 'failed', error: 'failed', warning: 'waiting'};
 
 export const sentryProvider = {
@@ -30,7 +32,7 @@ export const sentryProvider = {
             return [];
         const projects = (Array.isArray(config.projects) ? config.projects : []).filter(Boolean);
         const search = [config.query || 'is:unresolved', projects.length > 0 ? `project:[${projects.join(',')}]` : ''].filter(Boolean).join(' ');
-        const params = new URLSearchParams({query: search, limit: '25', sort: 'date'});
+        const params = new QueryParams({query: search, limit: '25', sort: 'date'});
         return [{
             url: `${host}/api/0/organizations/${encodeURIComponent(config.organization)}/issues/?${params}`,
             headers: {Authorization: `Bearer ${config.token}`},

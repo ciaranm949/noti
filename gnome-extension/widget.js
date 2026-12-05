@@ -21,6 +21,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/jobs.js
 // @include core/github.js
 // @include core/jenkins.js
+// @include core/query.js
 // @include core/providers/gitlab.js
 // @include core/providers/sentry.js
 // @include core/providers/linear.js
@@ -2751,7 +2752,7 @@ export default class NotiWidget {
         const bytes = await this._http.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, this._cancellable);
         const status = msg.get_status();
         if (status < 200 || status >= 300)
-            throw Object.assign(new Error(`${new URL(url).origin} answered ${status}`), {body: new TextDecoder().decode(bytes.get_data() ?? new Uint8Array())});
+            throw Object.assign(new Error(`${GLib.Uri.parse(url, GLib.UriFlags.NONE).get_host()} answered ${status}`), {body: new TextDecoder().decode(bytes.get_data() ?? new Uint8Array())});
         return raw ? bytes.get_data() : new TextDecoder().decode(bytes.get_data() ?? new Uint8Array());
     }
 

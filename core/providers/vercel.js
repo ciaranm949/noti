@@ -5,6 +5,8 @@
 // The deployments list is v6 here; Vercel's docs now show v7 with the same
 // fields we read.
 
+import {QueryParams} from '../query.js';
+
 const vercelSTATES = {
     ERROR: 'failed',
     BUILDING: 'working', QUEUED: 'working', INITIALIZING: 'working',
@@ -33,7 +35,7 @@ export const vercelProvider = {
     ],
     requests(config) {
         // Production only, so a failed preview does not mark the project failed.
-        const params = new URLSearchParams({limit: '100', target: 'production'});
+        const params = new QueryParams({limit: '100', target: 'production'});
         if (String(config.teamId ?? '').trim())
             params.set('teamId', String(config.teamId).trim());
         return [{

@@ -1,6 +1,8 @@
 // PagerDuty: incidents assigned to you that are triggered or acknowledged.
 // Triggered is failed (nobody has picked it up); acknowledged is waiting.
 
+import {QueryParams} from '../query.js';
+
 const pagerdutySTATUS = {triggered: 'failed', acknowledged: 'waiting'};
 
 // User ids by token, for the session.
@@ -38,7 +40,7 @@ export const pagerdutyProvider = {
                 throw new Error('PagerDuty did not say who this key belongs to');
             pagerdutyUSERS.set(config.token, id);
         }
-        const params = new URLSearchParams();
+        const params = new QueryParams();
         params.append('user_ids[]', id);
         params.append('statuses[]', 'triggered');
         params.append('statuses[]', 'acknowledged');

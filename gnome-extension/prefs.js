@@ -13,6 +13,7 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 
 // Logic shared with the widget, inlined by the build (scripts/inline-core.py).
 // @include core/github.js
+// @include core/query.js
 // @include core/providers/gitlab.js
 // @include core/providers/sentry.js
 // @include core/providers/linear.js

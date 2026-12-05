@@ -2,6 +2,8 @@
 // Overdue is failed, due today is waiting; later or undated tasks are idle
 // and only shown when "Show all" is on.
 
+import {QueryParams} from '../query.js';
+
 function asanaDay(now) {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
@@ -37,11 +39,11 @@ export const asanaProvider = {
         if (!/^\d+$/.test(workspace))
             return [];
         const headers = {Authorization: `Bearer ${config.token}`, Accept: 'application/json'};
-        const list = await get({url: `https://app.asana.com/api/1.0/users/me/user_task_list?${new URLSearchParams({workspace})}`, headers});
+        const list = await get({url: `https://app.asana.com/api/1.0/users/me/user_task_list?${new QueryParams({workspace})}`, headers});
         const gid = list?.data?.gid;
         if (!gid)
             throw new Error('Asana did not return your task list');
-        const params = new URLSearchParams({
+        const params = new QueryParams({
             completed_since: 'now',
             opt_fields: 'name,due_on,due_at,permalink_url,completed',
             limit: '100',

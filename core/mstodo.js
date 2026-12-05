@@ -4,6 +4,8 @@
 // flow needs only a client ID (an app registered once, as a public client),
 // no secret and no local web address.
 
+import {QueryParams} from './query.js';
+
 export const MSTODO_DEFAULTS = {enabled: true, clientId: ''};
 
 const AUTHORITY = 'https://login.microsoftonline.com/common/oauth2/v2.0';
@@ -14,7 +16,7 @@ export const MSTODO_API = 'https://graph.microsoft.com/v1.0';
 // Where a person registers the app, with the settings Noti needs.
 export const MSTODO_REGISTER_URL = 'https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/CreateApplicationBlade/isMSAApp~/false';
 
-const form = values => new URLSearchParams(values).toString();
+const form = values => new QueryParams(values).toString();
 
 export const mstodoDeviceBody = clientId => form({client_id: clientId, scope: MSTODO_SCOPE});
 export const mstodoPollBody = (clientId, deviceCode) => form({

@@ -1,6 +1,8 @@
 // Jira Cloud: issues matching a JQL search, by default your unresolved ones.
 // Atlassian Cloud only: it signs in with your email and an API token.
 
+import {QueryParams, base64Text} from '../query.js';
+
 const jiraDEFAULT_JQL = 'assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC';
 
 function jiraToday() {
@@ -38,14 +40,14 @@ export const jiraProvider = {
         const site = jiraSiteOf(config);
         if (!site || !config.email)
             return [];
-        const params = new URLSearchParams({
+        const params = new QueryParams({
             jql: String(config.jql || '').trim() || jiraDEFAULT_JQL,
             fields: 'summary,status,priority,duedate',
             maxResults: '25',
         });
         return [{
             url: `${site}/rest/api/3/search/jql?${params}`,
-            headers: {Authorization: `Basic ${btoa(`${config.email}:${config.token}`)}`, Accept: 'application/json'},
+            headers: {Authorization: `Basic ${base64Text(`${config.email}:${config.token}`)}`, Accept: 'application/json'},
         }];
     },
     parse(responses, config) {

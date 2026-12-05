@@ -5,6 +5,8 @@
 // filter and answers {results: [...], next_cursor}. Tasks have no url field,
 // so the link is built from the id.
 
+import {QueryParams} from '../query.js';
+
 const todoistDEFAULT_FILTER = 'today | overdue';
 
 function todoistLocalDay(date) {
@@ -46,7 +48,7 @@ export const todoistProvider = {
         {key: 'filter', label: 'Filter', hint: 'Todoist filter query.', default: todoistDEFAULT_FILTER},
     ],
     requests(config) {
-        const params = new URLSearchParams({query: String(config.filter || '').trim() || todoistDEFAULT_FILTER, limit: '50'});
+        const params = new QueryParams({query: String(config.filter || '').trim() || todoistDEFAULT_FILTER, limit: '50'});
         return [{
             url: `https://api.todoist.com/api/v1/tasks/filter?${params}`,
             headers: {Authorization: `Bearer ${config.token}`},

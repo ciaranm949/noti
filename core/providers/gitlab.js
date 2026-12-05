@@ -1,5 +1,7 @@
 // GitLab merge requests: yours, ones assigned to you, and review requests.
 
+import {QueryParams} from '../query.js';
+
 export const gitlabProvider = {
     key: 'gitlab',
     name: 'GitLab',
@@ -30,7 +32,7 @@ export const gitlabProvider = {
             return [];
         const headers = {'PRIVATE-TOKEN': config.token};
         const query = extra => {
-            const params = new URLSearchParams({state: 'opened', per_page: '30', order_by: 'updated_at', ...extra});
+            const params = new QueryParams({state: 'opened', per_page: '30', order_by: 'updated_at', ...extra});
             if (config.drafts === false)
                 params.set('wip', 'no');
             return {url: `${base}/api/v4/merge_requests?${params}`, headers};

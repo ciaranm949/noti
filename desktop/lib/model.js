@@ -331,6 +331,8 @@ export class Model extends EventEmitter {
         if (!WEB_KEYS.includes(key)) {
             if (this.webLive() && this.web[key]?.open)
                 this.tellChrome({focusApp: key});
+            else if (this.desktop.installed?.[key])
+                this.desktop.open(key);
             else
                 this.host.openUri(SOURCES[key].uri);
             return;
@@ -1012,7 +1014,11 @@ export class Model extends EventEmitter {
     updateSeen() {
         let changed = false;
         for (const key of Object.keys(SOURCES)) {
-            const items = countsNew(key) ? this.summary(key)?.items : null;
+            let items = countsNew(key) ? this.summary(key)?.items : null;
+            // The local rows are polled and have no summary once nothing is wrong. That is an empty list,
+            // unlike a poll that failed, which keeps what the row had.
+            if (!items && countsNew(key) && key in this.localData && this.localData[key] === null && !this.errors[key])
+                items = [];
             if (!Array.isArray(items))
                 continue;
             const before = this.seenItems[key] ?? [];
@@ -1297,7 +1303,14 @@ export class Model extends EventEmitter {
         const gh = which('gh');
         if (!gh)
             throw Object.assign(new Error('no token'), {code: 'no-token'});
-        const out = await run(gh, ['release', 'view', '--repo', REPO, '--json', 'tagName', '--jq', '.tagName']);
+        let out;
+        try {
+            out = await run(gh, ['release', 'view', '--repo', REPO, '--json', 'tagName', '--jq', '.tagName']);
+        } catch (e) {
+            if (/gh auth login|not logged in|authentication|GH_TOKEN/i.test(e.message))
+                throw Object.assign(new Error('no token'), {code: 'no-token'});
+            throw e;
+        }
         return {tag: out.trim(), assets: []};
     }
 
@@ -1312,7 +1325,17 @@ export class Model extends EventEmitter {
                 throw new Error(`download answered ${response.status}`);
             fs.writeFileSync(file, Buffer.from(await response.arrayBuffer()));
         } else {
-            await run(which('gh'), ['release', 'download', release.tag, '--repo', REPO, '--pattern', name, '--dir', folder], {timeout: 600});
+            const gh = which('gh');
+            if (!gh)
+                throw Object.assign(new Error('no token'), {code: 'no-token'});
+            try {
+                await run(gh, ['release', 'download', release.tag, '--repo', REPO, '--pattern', name, '--dir', folder], {timeout: 600});
+            } catch (e) {
+                // A GitHub CLI that is not signed in is the same as no token.
+                if (/gh auth login|not logged in|authentication|GH_TOKEN/i.test(e.message))
+                    throw Object.assign(new Error('no token'), {code: 'no-token'});
+                throw e;
+            }
         }
         return file;
     }

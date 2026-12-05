@@ -52,16 +52,25 @@ function run() {
 
 // An incoming call banner: FaceTime and iPhone calls say FaceTime Audio,
 // FaceTime Video or iPhone and offer Accept and Decline; WhatsApp says
-// incoming voice or video call. Returns {key, caller} or null.
+// incoming voice or video call. A banner needs one of those app names, so a
+// Teams call or a message that mentions a call is not taken for one.
+// Returns {key, caller} or null.
 const CALL_WORDS = /^(FaceTime( Audio| Video)?|iPhone|Incoming (voice |video )?call|(Voice|Video|Audio) call|WhatsApp|Calling…?|Ringing…?)$/i;
 
 export function parseCallBanner(banner) {
     const texts = (banner?.texts ?? []).map(t => String(t).trim()).filter(Boolean);
     const buttons = (banner?.buttons ?? []).map(b => String(b).trim().toLowerCase());
     const all = texts.join(' ');
+    // Banners of other call apps, whatever else they say, are not ours.
+    if (/\b(Teams|Slack|Zoom)\b/i.test(all))
+        return null;
+    // The app's name is a line of the banner by itself, not a word inside a message.
+    const whatsapp = texts.some(t => /^WhatsApp\b/i.test(t));
+    const facetime = texts.some(t => /^(FaceTime( Audio| Video)?|iPhone)\b/i.test(t));
+    if (!whatsapp && !facetime)
+        return null;
     const answerable = buttons.some(b => /^(accept|answer)$/.test(b)) && buttons.some(b => /^(decline|reject)$/.test(b));
-    const whatsapp = /whatsapp/i.test(all);
-    const call = /\b(FaceTime (Audio|Video)|incoming (voice |video )?call|is calling)\b/i.test(all) || (answerable && /FaceTime|iPhone|WhatsApp|call/i.test(all));
+    const call = answerable || /\b(FaceTime (Audio|Video)|incoming (voice |video )?call|is calling)\b/i.test(all);
     if (!call)
         return null;
     const caller = callerFrom(...texts) || texts.find(t => !CALL_WORDS.test(t) && !CALL_TEXT.test(t)) || '';

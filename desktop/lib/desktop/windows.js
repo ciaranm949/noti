@@ -37,10 +37,14 @@ export function parseBadge(payload) {
     return NEW_GLYPHS.has(value.toLowerCase()) ? 1 : 0;
 }
 
-// An incoming call toast: Teams marks it with the incomingCall scenario.
-export function parseCallToast(payload) {
+// An incoming call toast: Teams marks it with the incomingCall scenario, or
+// words it as a call. A WhatsApp message can say anything, so its toast needs
+// the scenario or answer buttons.
+export function parseCallToast(payload, key = 'teams') {
     const texts = [...payload.matchAll(/<text\b[^>]*>([^<]*)<\/text>/gi)].map(m => m[1].trim()).filter(Boolean);
-    const call = /scenario\s*=\s*"incomingCall"/i.test(payload) || texts.some(t => CALL_TEXT.test(t));
+    const scenario = /scenario\s*=\s*"incomingCall"/i.test(payload);
+    const buttons = /<action\b[^>]*\bcontent\s*=\s*"(Accept|Answer)"/i.test(payload);
+    const call = key === 'whatsapp' ? scenario || buttons : scenario || texts.some(t => CALL_TEXT.test(t));
     if (!call)
         return null;
     return {caller: (callerFrom(...texts) || texts.find(t => !CALL_TEXT.test(t)) || '').slice(0, 80)};
@@ -204,7 +208,7 @@ export class WindowsReader extends DesktopReader {
                 else if (count > 0)
                     state.apps.push({id: row.app, name: this.nameFor(row.app), count});
             } else if ((key === 'teams' || key === 'whatsapp') && now - row.arrival < CALL_SECONDS * 1000) {
-                state[key].call = parseCallToast(row.payload) ?? state[key].call;
+                state[key].call = parseCallToast(row.payload, key) ?? state[key].call;
             }
         }
         state.outlook.count = Math.max(state.outlook.count, this.classicUnread);

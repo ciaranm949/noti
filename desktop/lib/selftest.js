@@ -338,6 +338,15 @@ export async function selfTest(noti, dir) {
         }
     });
     async function runWelcome(capture, realRows) {
+        // Asking for the tour while the welcome window is open switches it to the tour.
+        noti.openWelcome();
+        await sleep(400);
+        const first = noti.welcomeWindow;
+        noti.openWelcome('tour');
+        await sleep(400);
+        const switched = noti.welcomeWindow !== first && first.isDestroyed() && /start=tour/.test(noti.welcomeWindow.webContents.getURL());
+        noti.welcomeWindow.close();
+        await sleep(300);
         noti.openWelcome();
         await sleep(1200);
         const welcome = noti.welcomeWindow.webContents;
@@ -360,8 +369,8 @@ export async function selfTest(noti, dir) {
         await sleep(500);
         const back = model.view().rows.map(r => r.key).join(' ');
         const ok = /Welcome to Noti/.test(setupText) && tourRows === 'teams meeting claude jobs prs' && list === 'Chat,Activity,Open Teams' &&
-            ticked && back === realRows && !model.tour;
-        report('welcome', ok, `tour rows=${tourRows} list=${list} ticked=${ticked} restored=${back === realRows}`);
+            ticked && back === realRows && !model.tour && switched;
+        report('welcome', ok, `switched to tour=${switched} tour rows=${tourRows} list=${list} ticked=${ticked} restored=${back === realRows}`);
     }
 
     await attempt('services', async () => {
@@ -526,6 +535,14 @@ export async function selfTest(noti, dir) {
         noti.toggleTrayOpen();
         await sleep(300);
         const closed = !win.isVisible();
+        // The quick list shortcut opens the panel, so its list is in view when it takes Return and Escape.
+        noti.quickList();
+        await sleep(600);
+        const quickShown = win.isVisible() && model.trayOpen && model.openList === 'quick';
+        noti.quickKeys(false);
+        noti.toggleTrayOpen();
+        await sleep(300);
+        const quickClosed = !win.isVisible();
         model.desktop.state = {...model.desktop.state, teams: {running: true, count: 3, call: {caller: 'Ann Smith'}}};
         model.refresh();
         await sleep(600);
@@ -542,8 +559,8 @@ export async function selfTest(noti, dir) {
         settings.set('layout', 'standard');
         await sleep(400);
         const back = win.isVisible();
-        const ok = hiddenBefore && opened && underIcon && closed && forCall && afterCall && blinking && menuOnRight && back;
-        report('tray layout', ok, `hidden=${hiddenBefore} opened=${opened} under icon=${underIcon} (${b.x},${b.y} icon ${icon.x},${icon.y}) closed=${closed} call=${forCall} after call=${afterCall} blinking=${blinking} menu=${menuOnRight} back=${back}`);
+        const ok = hiddenBefore && opened && underIcon && closed && quickShown && quickClosed && forCall && afterCall && blinking && menuOnRight && back;
+        report('tray layout', ok, `hidden=${hiddenBefore} opened=${opened} under icon=${underIcon} (${b.x},${b.y} icon ${icon.x},${icon.y}) closed=${closed} quick list=${quickShown}/${quickClosed} call=${forCall} after call=${afterCall} blinking=${blinking} menu=${menuOnRight} back=${back}`);
     });
 
     await attempt('hooks', async () => {

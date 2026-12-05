@@ -17,6 +17,11 @@ test('Windows call toasts name the caller', () => {
     assert.deepEqual(parseCallToast(toast), {caller: 'Ann Smith'});
     assert.deepEqual(parseCallToast('<toast><visual><binding><text>Bob is calling</text></binding></visual></toast>'), {caller: 'Bob'});
     assert.equal(parseCallToast('<toast><visual><binding><text>New message from Ann</text></binding></visual></toast>'), null);
+    const chat = '<toast><visual><binding><text>Mum</text><text>mum is calling you later</text></binding></visual></toast>';
+    assert.equal(parseCallToast(chat, 'whatsapp'), null);
+    assert.deepEqual(parseCallToast('<toast scenario="incomingCall"><visual><binding><text>Mum</text></binding></visual></toast>', 'whatsapp'), {caller: 'Mum'});
+    const buttons = '<toast><visual><binding><text>Mum</text><text>Incoming voice call</text></binding></visual><actions><action content="Accept" arguments="a"/><action content="Decline" arguments="d"/></actions></toast>';
+    assert.deepEqual(parseCallToast(buttons, 'whatsapp'), {caller: 'Mum'});
 });
 
 test('Mac Dock badges go to their rows', () => {
@@ -50,6 +55,11 @@ test('Mac call banners: FaceTime, iPhone and WhatsApp, but not messages', () => 
     assert.deepEqual(parseCallBanner({texts: ['WhatsApp', 'Sam Lee', 'Incoming voice call'], buttons: ['Decline', 'Accept']}), {key: 'whatsapp', caller: 'Sam Lee'});
     assert.equal(parseCallBanner({texts: ['WhatsApp', 'Sam Lee', 'Can you call me later?'], buttons: ['Reply']}), null);
     assert.equal(parseCallBanner({texts: ['Messages', 'Jo', 'Running late'], buttons: ['Reply', 'Close']}), null);
+    assert.equal(parseCallBanner({texts: ['Microsoft Teams', 'Jane is calling'], buttons: ['Accept', 'Decline']}), null);
+    assert.equal(parseCallBanner({texts: ['Jane is calling'], buttons: []}), null);
+    assert.equal(parseCallBanner({texts: ['Messages', 'Sam', 'Sam: incoming call later?'], buttons: ['Reply', 'Close']}), null);
+    assert.equal(parseCallBanner({texts: ['Slack', 'Ann', 'incoming call'], buttons: ['Accept', 'Decline']}), null);
+    assert.equal(parseCallBanner({texts: ['Ann', 'Accept the call?'], buttons: ['Accept', 'Decline']}), null);
     assert.equal(parseCallBanner({texts: []}), null);
 });
 

@@ -132,6 +132,9 @@ class NotiApp {
         this.createWindow();
         this.createTray();
         this.model.on('view', () => {
+            // A list that is no longer the one opened from the keyboard is no longer a keyboard list.
+            if (this.keyList && this.model.openList !== this.keyList)
+                this.keyList = null;
             this.sendView();
             this.watchCollapse();
             if (this.quickOn && this.model.openList !== 'quick')
@@ -160,6 +163,7 @@ class NotiApp {
             this.desktop.start();
             this.herdr.start();
             this.registerShortcuts();
+            this.checkAccessibilityAfterUpdate();
             this.startSetup().catch(e => console.error(`noti: setup: ${e.message}`));
             this.syncChromeFolder();
             this.refreshCliLauncher();
@@ -349,6 +353,7 @@ class NotiApp {
         if (!this.openedSmall() || this.collapseTimer)
             return;
         this.collapseLeftAt = Date.now();
+        this.pointerEntered = false;
         this.collapseTimer = setInterval(() => {
             if (!this.openedSmall() || !this.win || this.win.isDestroyed()) {
                 clearInterval(this.collapseTimer);
@@ -360,7 +365,12 @@ class NotiApp {
             const near = point.x >= b.x - 2 && point.x <= b.x + b.width + 2 && point.y >= b.y - 2 && point.y <= b.y + b.height + 2;
             const keyList = this.keyList && this.model.openList === this.keyList;
             const onIcon = this.isTray() && this.nearTrayIcon(point);
-            if (near || onIcon || keyList || this.press?.dragging || this.model.openList === 'quick' || this.model.tour || (this.isTray() && this.model.ringing))
+            if (near)
+                this.pointerEntered = true;
+            // Where the tray icon is not known, as on Linux, the pointer may never have been over the
+            // panel, so the away time only counts once it has been.
+            const waiting = this.isTray() && !this.pointerEntered && !this.trayIconKnown();
+            if (waiting || near || onIcon || keyList || this.press?.dragging || this.model.openList === 'quick' || this.model.tour || (this.isTray() && this.model.ringing))
                 this.collapseLeftAt = Date.now();
             if (Date.now() - this.collapseLeftAt > COLLAPSE_DELAY_MS) {
                 this.model.expanded = false;
@@ -571,8 +581,7 @@ class NotiApp {
     // The quick list: everything waiting, shown at once. Enter jumps to the
     // first and Escape closes it; both keys are only taken while it is open.
     quickList() {
-        if (this.settings.get('hidden'))
-            this.settings.set('hidden', false);
+        this.showForShortcut();
         this.model.toggleQuick();
         this.keyList = this.model.openList;
         this.quickKeys(this.model.openList === 'quick');
@@ -605,10 +614,20 @@ class NotiApp {
 
     // A shortcut does what clicking the row does, showing the widget first.
     rowShortcut(key) {
-        if (this.settings.get('hidden'))
-            this.settings.set('hidden', false);
+        this.showForShortcut();
         this.model.clickRow(key);
         this.keyList = this.model.openList;
+    }
+
+    // The widget must be in view for a shortcut. In the System tray layout that means the panel is open.
+    showForShortcut() {
+        if (this.isTray()) {
+            this.model.trayOpen = true;
+            this.model.refresh();
+            this.applyMode();
+        } else if (this.settings.get('hidden')) {
+            this.settings.set('hidden', false);
+        }
     }
 
     registerShortcuts() {
@@ -696,6 +715,11 @@ class NotiApp {
         };
     }
 
+    trayIconKnown() {
+        const b = this.tray?.getBounds();
+        return Boolean(b && b.width > 0);
+    }
+
     nearTrayIcon(point) {
         const b = this.tray?.getBounds();
         return Boolean(b && b.width > 0 && point.x >= b.x - 4 && point.x <= b.x + b.width + 4 && point.y >= b.y - 4 && point.y <= b.y + b.height + 4);
@@ -740,7 +764,7 @@ class NotiApp {
         const notes = {
             idle: '', checking: ' · checking…', current: ' · up to date', available: ` · ${update.latest} available`,
             installing: ` · installing ${update.latest}…`, 'no-token': ' · add a GitHub token to check for updates', error: ' · update check failed',
-            'install-failed': ` · ${update.latest} could not be installed`,
+            'install-failed': ` · ${update.latest} could not be installed${update.message ? `: ${update.message}` : ''}`,
         };
         // Only what is used often. Everything else, integrations included,
         // is in Settings.
@@ -854,6 +878,31 @@ class NotiApp {
         return path.join(this.dir, 'config.json');
     }
 
+    // Whether macOS lets Noti use Accessibility. The version that was trusted is kept, to tell an update that lost the grant.
+    accessibilityTrusted() {
+        const trusted = systemPreferences.isTrustedAccessibilityClient(false);
+        if (trusted)
+            this.settings.set('trustedVersion', app.getVersion());
+        return trusted;
+    }
+
+    // Noti is ad hoc signed, so each update invalidates the Accessibility grant while System Settings
+    // still shows Noti ticked. Resetting the entry makes macOS ask again, once per version.
+    checkAccessibilityAfterUpdate() {
+        if (!isMac)
+            return;
+        const version = app.getVersion();
+        if (this.accessibilityTrusted() || this.settings.get('trustedVersion') === version || this.settings.get('accessibilityAsked') === version)
+            return;
+        this.settings.set('accessibilityAsked', version);
+        run('/usr/bin/tccutil', ['reset', 'Accessibility', 'io.github.ciaranm949.noti'])
+            .catch(e => console.error(`noti: cannot reset Accessibility: ${e.message}`))
+            .then(() => {
+                systemPreferences.isTrustedAccessibilityClient(true);
+                this.notify('Allow Noti again', 'After the update, macOS needs Noti allowed again under Accessibility.');
+            });
+    }
+
     // Settings window
 
     openSettings(section = null) {
@@ -882,9 +931,14 @@ class NotiApp {
     // is left, then offers the tour. From the menu it starts at the tour.
     openWelcome(start = null) {
         if (this.welcomeWindow && !this.welcomeWindow.isDestroyed()) {
-            this.welcomeWindow.show();
-            this.welcomeWindow.focus();
-            return;
+            // An open window only ignores a new start, so a tour request opens it again.
+            if (!start) {
+                this.welcomeWindow.show();
+                this.welcomeWindow.focus();
+                return;
+            }
+            this.welcomeWindow.destroy();
+            this.welcomeWindow = null;
         }
         const size = {width: 440, height: 560};
         const win = new BrowserWindow({
@@ -902,6 +956,9 @@ class NotiApp {
                 app.focus({steal: true});
         });
         win.on('closed', () => {
+            // A window replaced by a new one leaves the new one alone.
+            if (this.welcomeWindow !== win && this.welcomeWindow)
+                return;
             this.welcomeWindow = null;
             if (this.model.tour)
                 this.model.setTour(false);
@@ -954,7 +1011,9 @@ class NotiApp {
             this.settings.set('autoHide', Boolean(arg));
             return this.settings.get('autoHide');
         case 'settings':
-            this.openSettings('setup');
+            // The welcome window stays on top of everything, so it goes before Settings opens.
+            this.welcomeWindow?.close();
+            this.openSettings('integrations');
             return true;
         case 'close':
             this.welcomeWindow?.close();
@@ -994,29 +1053,43 @@ class NotiApp {
         return out;
     }
 
+    // The text and kind of a chat app's card, from the same facts as its settings page: on only when
+    // Noti is really reading it.
+    chatCardStatus(key, status, accessibility) {
+        // Calls come from banners, so FaceTime needs only Accessibility.
+        if (key === 'facetime')
+            return accessibility ? ['on', 'on'] : ['set up', 'todo'];
+        const needsAccessibility = isMac && (key === 'teams' || key === 'outlook' || key === 'imessage');
+        if (status.running && needsAccessibility && !accessibility)
+            return ['allow Accessibility', 'todo'];
+        if (status.running)
+            return [key === 'imessage' ? 'on' : 'desktop app', 'on'];
+        if (key === 'imessage' && status.count > 0)
+            return ['on', 'on'];
+        if (status.tab)
+            return ['in Chrome', 'on'];
+        // The desktop reader could not read at all.
+        if (needsAccessibility && this.desktop.error) {
+            const [text] = this.desktop.status();
+            return text === 'allow Accessibility' ? [text, 'todo'] : [text, 'problem'];
+        }
+        // Nothing is open. With the prerequisites done it only waits for the app or tab.
+        const desktopReady = this.desktop.supported && status.installed && (!needsAccessibility || accessibility);
+        const ready = key === 'imessage' ? desktopReady : status.chrome || desktopReady;
+        return ready ? ['waiting', 'todo'] : ['set up', 'todo'];
+    }
+
     integrationCards() {
         const chrome = this.model.webLive();
         const card = (item, text, kind = statusKind(text)) => ({...item, text, kind, search: searchText(item)});
         const hidden = this.settings.get('hiddenRows');
-        const accessibility = !isMac || systemPreferences.isTrustedAccessibilityClient(false);
+        const accessibility = !isMac || this.accessibilityTrusted();
+        const apps = this.appStatus();
         return catalogFor(process.platform).map(item => {
             if (CHAT_APPS.includes(item.key) && hidden.includes(item.key))
                 return card(item, 'off', 'off');
-            if (item.key === 'imessage' || item.key === 'facetime')
-                return accessibility ? card(item, 'on', 'on') : card(item, 'allow Accessibility', 'todo');
-            if (item.key === 'whatsapp' && this.desktop.state.whatsapp?.running)
-                return card(item, 'desktop app', 'on');
-            if (item.key === 'teams' || item.key === 'outlook') {
-                if (chrome)
-                    return card(item, 'in Chrome', 'on');
-                if (!this.desktop.supported)
-                    return card(item, 'set up', 'todo');
-                // Without the extension Noti reads the desktop app.
-                const [text] = this.desktop.status();
-                if (text === 'allow Accessibility')
-                    return card(item, text, 'todo');
-                return /^cannot/.test(text) ? card(item, text, 'problem') : card(item, 'desktop app', 'on');
-            }
+            if (CHAT_APPS.includes(item.key) && apps[item.key])
+                return card(item, ...this.chatCardStatus(item.key, apps[item.key], accessibility));
             if (WEB_APPS[item.key])
                 return chrome ? card(item, 'in Chrome', 'on') : card(item, 'set up', 'todo');
             if (item.key === 'herdr')
@@ -1061,7 +1134,7 @@ class NotiApp {
             },
             platform: process.platform,
             apps: this.appStatus(),
-            accessibility: !isMac || systemPreferences.isTrustedAccessibilityClient(false),
+            accessibility: !isMac || this.accessibilityTrusted(),
             version: app.getVersion(),
             redirect: this.model.ticktickRedirect(),
             mstodoSignedIn: Boolean(this.model.readData('mstodo.json')?.refresh_token),
@@ -1156,10 +1229,14 @@ class NotiApp {
             return null;
         case 'setup': {
             const key = arg?.key;
-            if (key === 'all')
-                await this.autoSetup({announce: true});
-            else
-                await this.setupStep(key, arg?.on !== false);
+            try {
+                if (key === 'all')
+                    await this.autoSetup({announce: true});
+                else
+                    await this.setupStep(key, arg?.on !== false);
+            } catch (e) {
+                return {error: e.message, data: this.settingsData()};
+            }
             return this.settingsData();
         }
         case 'connect':
@@ -1257,7 +1334,7 @@ class NotiApp {
             item('chrome', 'Chrome extension', 'Teams, Outlook, mail and chat tabs.', this.model.webLive() ? 'done' : 'todo'),
             item('login', 'Start at login', 'Noti starts with your computer.', openAtLogin() ? 'done' : 'todo'),
             ...(isMac ? [item('accessibility', 'Teams and Outlook counts', 'Noti reads their badges from the Dock, which macOS allows only once you turn Noti on under Accessibility.',
-                systemPreferences.isTrustedAccessibilityClient(false) ? 'done' : 'todo', '', true)] : []),
+                this.accessibilityTrusted() ? 'done' : 'todo', '', true)] : []),
             ...(process.env.APPIMAGE ? [item('menu', 'App menu', 'Adds Noti to your app menu, so you can start it like any other app.',
                 fs.existsSync(menuEntryFile()) ? 'done' : 'todo')] : []),
         ];
@@ -1461,6 +1538,9 @@ class NotiApp {
     writeCliLauncher() {
         const launcher = this.cliLauncher();
         fs.mkdirSync(path.dirname(launcher), {recursive: true});
+        // A removed Noti leaves the launcher behind, which then says nothing instead of failing in every terminal.
+        const binary = process.env.APPIMAGE || process.execPath;
+        const gone = `[ -x "${binary}" ] || exit 0\n`;
         if (process.env.APPIMAGE) {
             const source = app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked') : here;
             fs.mkdirSync(path.join(this.dir, 'cli'), {recursive: true});
@@ -1470,11 +1550,14 @@ class NotiApp {
             for (const folder of [['shared', 'core'], ['shared', 'shell'], ['lib']])
                 fs.cpSync(path.join(source, ...folder), path.join(this.dir, 'cli', ...folder), {recursive: true});
             fs.writeFileSync(path.join(this.dir, 'cli', 'package.json'), '{"type": "module"}\n');
-            fs.writeFileSync(launcher, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${startCommand({sandbox: false})} "${this.cliScript()}" "$@"\n`, {mode: 0o755});
+            fs.writeFileSync(launcher, `#!/bin/sh\n${gone}ELECTRON_RUN_AS_NODE=1 exec ${startCommand({sandbox: false})} "${this.cliScript()}" "$@"\n`, {mode: 0o755});
         } else if (isWindows) {
-            fs.writeFileSync(launcher, `@echo off\r\nsetlocal\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" "${this.cliScript()}" %*\r\n`);
+            // A percent sign in a path would be read as a variable by cmd.
+            const exe = process.execPath.replace(/%/g, '%%');
+            const script = this.cliScript().replace(/%/g, '%%');
+            fs.writeFileSync(launcher, `@echo off\r\n@chcp 65001 >nul\r\nsetlocal\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${exe}" "${script}" %*\r\n`);
         } else {
-            fs.writeFileSync(launcher, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "${this.cliScript()}" "$@"\n`, {mode: 0o755});
+            fs.writeFileSync(launcher, `#!/bin/sh\n${gone}ELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "${this.cliScript()}" "$@"\n`, {mode: 0o755});
         }
     }
 
@@ -1564,6 +1647,8 @@ class NotiApp {
                 this.model.setUpdate('available');
                 return;
             }
+            if (isMac)
+                this.checkMacUpdatable();
             const asset = isWindows ? `Noti-${latest}-win-x64.exe` : isLinux ? `Noti-${latest}-linux-${process.arch === 'x64' ? 'x86_64' : process.arch}.AppImage` : `Noti-${latest}-mac-${process.arch}.zip`;
             const file = await this.model.downloadAsset(release, asset, folder);
             if (isWindows) {
@@ -1599,7 +1684,24 @@ class NotiApp {
         } catch (e) {
             console.error(`noti: update failed: ${e.message}`);
             fs.rmSync(folder, {recursive: true, force: true});
-            this.model.setUpdate('install-failed');
+            if (e.code === 'no-token') {
+                this.model.setUpdate('no-token');
+                return;
+            }
+            this.model.setUpdate('install-failed', {message: e.message});
+            this.notify('Noti could not update', e.message);
+        }
+    }
+
+    // Throws a message fit to show when the app on macOS cannot replace itself.
+    checkMacUpdatable() {
+        const bundle = path.resolve(process.execPath, '..', '..', '..');
+        if (bundle.includes('/AppTranslocation/') || bundle.startsWith('/Volumes/'))
+            throw new Error('Noti is running from a disk image or a quarantined location. Move Noti to the Applications folder, open it from there and update again.');
+        try {
+            fs.accessSync(path.dirname(bundle), fs.constants.W_OK);
+        } catch (_e) {
+            throw new Error(`Noti cannot replace itself, because it has no permission to change ${path.dirname(bundle)}. Move Noti to the Applications folder, or download the update by hand.`);
         }
     }
 }
@@ -1711,7 +1813,10 @@ function openChromeExtensions() {
 
 let noti = null;
 app.on('second-instance', () => {
-    noti?.settings.set('hidden', false);
+    if (noti?.isTray())
+        noti.showForShortcut();
+    else
+        noti?.settings.set('hidden', false);
 });
 app.on('window-all-closed', () => {
     // The widget window is never closed by the user; keep running.

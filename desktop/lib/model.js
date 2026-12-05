@@ -216,8 +216,10 @@ export class Model extends EventEmitter {
     writeData(name, value) {
         try {
             writePrivate(this.dataPath(name), JSON.stringify(value));
+            return true;
         } catch (e) {
             console.error(`noti: cannot save ${name}: ${e.message}`);
+            return false;
         }
     }
 
@@ -559,9 +561,13 @@ export class Model extends EventEmitter {
                 throw e;
             })));
             clearTimeout(this.mstodoTimer);
+            // A newer sign in supersedes this one, even if a request of this one is still in flight.
+            const generation = this.mstodoGeneration = (this.mstodoGeneration ?? 0) + 1;
             const until = Date.now() + login.expiresIn * 1000;
             let interval = login.interval;
             const poll = async () => {
+                if (generation !== this.mstodoGeneration)
+                    return;
                 if (Date.now() > until) {
                     this.host.notify('Microsoft To Do sign in expired', 'Start again from Noti settings.');
                     return;
@@ -574,8 +580,13 @@ export class Model extends EventEmitter {
                 } catch (_e) {
                     reply = {state: 'pending'};
                 }
+                if (generation !== this.mstodoGeneration)
+                    return;
                 if (reply.state === 'ok') {
-                    this.writeData('mstodo.json', {refresh_token: reply.refreshToken, access_token: reply.accessToken, expires: Date.now() + reply.expiresIn * 1000});
+                    if (!this.writeData('mstodo.json', {refresh_token: reply.refreshToken, access_token: reply.accessToken, expires: Date.now() + reply.expiresIn * 1000})) {
+                        this.host.notify('Microsoft To Do sign in failed', 'Noti could not save the sign in. Check the Noti data folder.');
+                        return;
+                    }
                     this.host.notify('Microsoft To Do connected', 'Tasks due today and overdue show in the To Do row.');
                     this.pollMsTodo();
                     return;

@@ -1,11 +1,11 @@
 {
   "name": "noti",
   "productName": "Noti",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "A floating widget for Teams, Outlook, meetings, Claude, Codex, builds and tasks.",
   "homepage": "https://github.com/ciaranm949/noti",
   "author": "Ciaran Maye <ciaranm949@users.noreply.github.com>",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "main": "main.js",
@@ -36,7 +36,8 @@
       "shared/core/**",
       "shared/icons/**",
       "assets/**",
-      "package.json"
+      "package.json",
+      "shared/shell/**"
     ],
     "directories": {
       "buildResources": "build",
@@ -88,7 +89,9 @@
     "publish": null,
     "asarUnpack": [
       "cli.js",
-      "shared/core/**"
+      "lib/**",
+      "shared/core/**",
+      "shared/shell/**"
     ],
     "extraResources": [
       {

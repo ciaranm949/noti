@@ -25,7 +25,7 @@ test('an import keeps only valid, known, non secret values', () => {
     const {settings, config, skipped} = readBundle(text);
     assert.deepEqual(settings, {theme: 'nord'});
     assert.deepEqual(config, {github: {drafts: false}, jenkins: {jobs: ['a']}});
-    assert.equal(skipped, 7);
+    assert.equal(skipped, 6);
 });
 
 test('an import rejects other files and newer versions', () => {
@@ -40,7 +40,9 @@ test('an export imports back to the same values', () => {
     const back = readBundle(JSON.stringify(bundle));
     assert.equal(back.skipped, 0);
     assert.equal(back.settings.theme, 'dracula');
-    assert.equal(back.config.jenkins.url, 'https://j');
+    // Server addresses stay put, so saved credentials never follow an imported address.
+    assert.equal(back.config.jenkins.url, undefined);
+    assert.deepEqual(back.config.jenkins.jobs, ['x']);
 });
 
 test('an old size becomes a layout, and the new settings round trip', () => {

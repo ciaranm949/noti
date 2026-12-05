@@ -23,6 +23,16 @@ export function hookCommand(app, platform) {
     return `curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' --data-binary @- http://${HOOK_MARK}${app} >/dev/null 2>&1 || true`;
 }
 
+const isNotiCommand = h => String(h?.command ?? '').includes(HOOK_MARK) || String(h?.command ?? '').includes('noti-cli.py hook');
+
+// A hook group without Noti's commands, or null when nothing else is left in it.
+function withoutNotiHooks(entry) {
+    if (!Array.isArray(entry?.hooks))
+        return entry;
+    const rest = entry.hooks.filter(h => !isNotiCommand(h));
+    return rest.length === 0 ? null : {...entry, hooks: rest};
+}
+
 function isNoti(entry) {
     return Array.isArray(entry?.hooks) && entry.hooks.some(h =>
         String(h?.command ?? '').includes(HOOK_MARK) || String(h?.command ?? '').includes('noti-cli.py hook'));
@@ -34,7 +44,7 @@ export function withHooks(settings, app, connect, platform) {
     const data = {...(settings ?? {})};
     const hooks = {};
     for (const [event, entries] of Object.entries(data.hooks ?? {})) {
-        const kept = Array.isArray(entries) ? entries.filter(e => !isNoti(e)) : entries;
+        const kept = Array.isArray(entries) ? entries.map(withoutNotiHooks).filter(Boolean) : entries;
         if (!Array.isArray(kept) || kept.length > 0)
             hooks[event] = kept;
     }

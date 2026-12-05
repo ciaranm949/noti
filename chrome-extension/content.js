@@ -303,7 +303,7 @@ function tick() {
         console.debug('[noti] app bar buttons:', appBarButtons().map(labelOf));
     }
     if (call !== lastCall) {
-        console.debug(call === null ? '[noti] call ended' : `[noti] incoming call from "${call}" (${callVia})`);
+        console.debug(call === null ? '[noti] call ended' : `[noti] incoming call (${callVia})`);
     }
     // Resend unchanged values now and then so the worker keeps a fresh
     // reading, every second while a call rings.

@@ -50,3 +50,13 @@ test('Codex hooks go into an existing features table with a comment or spaces', 
         assert.match(out, /hooks = true/);
     }
 });
+
+test('disconnecting removes only Noti commands from a group that also holds others', () => {
+    const connected = withHooks({hooks: {Stop: [{hooks: [{type: 'command', command: 'echo mine'}]}]}}, 'claude', true, 'linux');
+    // A group with both, as a hand edit might make.
+    connected.hooks.Stop[0].hooks.push(...connected.hooks.Stop[1].hooks);
+    connected.hooks.Stop.splice(1, 1);
+    const out = withHooks(connected, 'claude', false, 'linux');
+    assert.equal(out.hooks.Stop.length, 1);
+    assert.deepEqual(out.hooks.Stop[0].hooks.map(h => h.command), ['echo mine']);
+});

@@ -791,7 +791,8 @@ export default class NotiWidget {
     }
 
     _openUri(uri) {
-        if (!uri)
+        // Links come from services and calendars; only web links are opened.
+        if (!/^https?:\/\//i.test(uri ?? ''))
             return;
         try {
             Gio.AppInfo.launch_default_for_uri(uri, global.create_app_launch_context(0, -1));
@@ -1974,8 +1975,10 @@ export default class NotiWidget {
             GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o700);
             GLib.file_set_contents(path, JSON.stringify(value));
             GLib.chmod(path, 0o600);
+            return true;
         } catch (e) {
             console.error(`noti: cannot save ${name}: ${e.message}`);
+            return false;
         }
     }
 
@@ -1989,6 +1992,8 @@ export default class NotiWidget {
     }
 
     _readBody(msg) {
+        if (msg.get_request_body().length > 1024 * 1024)
+            throw new Error('too large');
         const bytes = msg.get_request_body().flatten().get_data();
         return JSON.parse(new TextDecoder().decode(bytes ?? new Uint8Array()));
     }
@@ -2349,11 +2354,13 @@ export default class NotiWidget {
             })));
             const until = Date.now() + login.expiresIn * 1000;
             let interval = login.interval;
+            // A newer sign in supersedes this one, even if a request of this one is still in flight.
+            const generation = this._mstodoGeneration = (this._mstodoGeneration ?? 0) + 1;
             this._openUri(login.url);
             St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, login.userCode);
             this._notify('Microsoft To Do sign in', `Enter ${login.userCode} on the page that opened. The code is copied.`, null, true);
             const poll = async () => {
-                if (this._cancellable.is_cancelled() || Date.now() > until)
+                if (this._cancellable.is_cancelled() || Date.now() > until || generation !== this._mstodoGeneration)
                     return;
                 let reply;
                 try {
@@ -2363,8 +2370,13 @@ export default class NotiWidget {
                 } catch (_e) {
                     reply = {state: 'pending'};
                 }
+                if (generation !== this._mstodoGeneration)
+                    return;
                 if (reply.state === 'ok') {
-                    this._writeData('mstodo.json', {refresh_token: reply.refreshToken, access_token: reply.accessToken, expires: Date.now() + reply.expiresIn * 1000});
+                    if (!this._writeData('mstodo.json', {refresh_token: reply.refreshToken, access_token: reply.accessToken, expires: Date.now() + reply.expiresIn * 1000})) {
+                        this._notify('Microsoft To Do sign in failed', 'Noti could not save the sign in. Check ~/.local/share/noti.', null, true);
+                        return;
+                    }
                     this._notify('Microsoft To Do connected', 'Tasks due today and overdue show in the To Do row.', null, true);
                     this._pollMsTodo();
                     return;
@@ -3194,6 +3206,8 @@ export default class NotiWidget {
         }
         try {
             const body = msg.get_request_body().flatten();
+            if (body.get_data().length > 1024 * 1024)
+                throw new Error('too large');
             const data = JSON.parse(new TextDecoder().decode(body.get_data()));
             for (const key of WEB_KEYS)
                 this._web[key] = parseWebEntry(data[key]);

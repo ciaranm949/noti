@@ -34,7 +34,7 @@ export class Server {
     start() {
         return new Promise((resolve, reject) => {
             this.http = http.createServer((req, res) => this.handle(req, res).catch(() => this.reply(res, 500)));
-            this.wss = new WebSocketServer({noServer: true});
+            this.wss = new WebSocketServer({noServer: true, maxPayload: 64 * 1024});
             this.http.on('upgrade', (req, socket, head) => {
                 // A reset connection must not become an uncaught error.
                 socket.on('error', () => {});

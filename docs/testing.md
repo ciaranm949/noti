@@ -1,0 +1,42 @@
+# Testing
+
+What has been tested, and how. A feature that has only run in automated tests with sample data has not been seen working against the real service.
+
+**Key:** **Auto** runs in CI on every change. **Real** was checked by hand on real hardware or a real service. **Not yet** has not been tested.
+
+## Automated, on every change
+
+- Unit tests for the shared logic (`node --test core/test/*.test.js`).
+- A headless GNOME Shell 46 test of the extension: rows, lists, layouts, auto hide, alerts, settings, endpoints and screenshots.
+- The desktop app's self test on Windows, macOS and Linux (in a headless GNOME session): the same checks against sample data.
+- The built Linux package's `noti` command.
+
+## By platform
+
+| Area | GNOME extension | Linux app | Windows | macOS |
+|---|---|---|---|---|
+| Widget, layouts, themes, auto hide | Auto | Auto (native Wayland) | Auto and Real | Auto |
+| Tray menu, settings window | Auto | Auto | Auto and Real | Auto |
+| `noti` command, jobs, shell hook | Auto | Auto | Real | Not yet |
+| Claude Code and Codex hooks | Auto | Auto | Auto | Auto |
+| Install, update and uninstall | Real | Not yet | Real | Not yet |
+| Teams and Outlook desktop apps | Not available | Not available | Real: detected as running; counts not yet seen | Not yet |
+| Teams and Outlook in Chrome | Not yet | Not yet | Not yet | Not yet |
+| Mail and chat tabs in Chrome | Not yet | Not yet | Not yet | Not yet |
+| GitHub, Jenkins and other services | Sample data only | Sample data only | Sample data only | Sample data only |
+| Microsoft To Do sign in | Error path checked against Microsoft | Same | Same | Same |
+| Apple Reminders | Not available | Not available | Not available | Not yet |
+| Start at login | Not applicable | Auto | Real | Not yet |
+| Real KDE, XFCE, Cinnamon or Sway sessions | Not applicable | Not yet | Not applicable | Not applicable |
+
+## Before a public release
+
+Each of these needs a person with the real system or account:
+
+1. Install, run, update and remove on a real Mac, Apple silicon and Intel.
+2. Run the Linux app on KDE Plasma, XFCE and a Wayland compositor, with and without XWayland.
+3. Teams and Outlook, desktop and Chrome, with a real signed in account: counts, a ringing call, and meetings.
+4. Gmail, Slack, Discord, WhatsApp Web and Telegram Web tabs in Chrome.
+5. Each service's page in Settings with a real token: GitHub, Jenkins, GitLab, Sentry, Jira, Linear, Todoist, Asana, Notion, PagerDuty, Vercel and Netlify.
+6. Microsoft To Do and TickTick sign in with real accounts.
+7. Claude Code and Codex connected and running real sessions.

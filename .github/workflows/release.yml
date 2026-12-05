@@ -32,7 +32,8 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+        # A draft, so nobody sees the release until every installer is attached.
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --draft
 
   desktop:
     # The Windows and Mac apps, added to the release made above.
@@ -62,6 +63,13 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: node scripts/prepare.js && npx electron-builder ${{ matrix.target }} --publish never
+      - name: Packaged noti command (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          export ELECTRON_RUN_AS_NODE=1 HOME="$(mktemp -d)"
+          cli=dist/linux-unpacked/resources/app.asar.unpacked/cli.js
+          dist/linux-unpacked/noti "$cli" shell-hook zsh | grep -q precmd
+          dist/linux-unpacked/noti "$cli" setup status
       - name: Add to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -69,3 +77,20 @@ jobs:
           shopt -s nullglob
           files=(dist/*.exe dist/*.dmg dist/*.zip dist/*.AppImage dist/*.deb)
           gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+
+  publish:
+    # Makes the release public once every installer is attached.
+    needs: [release, desktop]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check every installer is there, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          assets="$(gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name')"
+          echo "$assets"
+          for pattern in 'shell-extension.zip$' 'noti-chrome-extension.zip$' 'win-x64.exe$' 'mac-arm64.dmg$' 'mac-x64.dmg$' 'mac-arm64.zip$' 'mac-x64.zip$' 'linux-x86_64.AppImage$' 'linux-arm64.AppImage$' 'linux-amd64.deb$' 'linux-arm64.deb$'; do
+            echo "$assets" | grep -q "$pattern" || { echo "missing: $pattern" >&2; exit 1; }
+          done
+          gh release edit "$GITHUB_REF_NAME" --draft=false

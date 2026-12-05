@@ -55,6 +55,14 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: node scripts/prepare.js && npx electron-builder ${{ matrix.target }} --publish never
+      - name: Packaged noti command (Linux)
+        if: runner.os == 'Linux'
+        # The command must run from the built package, with every file it reads.
+        run: |
+          export ELECTRON_RUN_AS_NODE=1 HOME="$(mktemp -d)"
+          cli=dist/linux-unpacked/resources/app.asar.unpacked/cli.js
+          dist/linux-unpacked/noti "$cli" shell-hook zsh | grep -q precmd
+          dist/linux-unpacked/noti "$cli" setup status
       - uses: actions/upload-artifact@v4
         if: always()
         with:

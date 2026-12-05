@@ -102,7 +102,7 @@ class NotiApp {
             home: os.homedir(),
             notify: (title, body, action) => this.notify(title, body, action),
             copy: text => clipboard.writeText(text),
-            openUri: uri => uri && shell.openExternal(uri).catch(e => console.error(`noti: cannot open ${uri}: ${e.message}`)),
+            openUri: uri => /^https?:\/\//i.test(uri ?? '') && shell.openExternal(uri).catch(e => console.error(`noti: cannot open ${uri}: ${e.message}`)),
             openSettings: section => this.openSettings(section),
             connectHooks: key => this.connectHooks(key),
         };
@@ -1111,7 +1111,9 @@ class NotiApp {
             fs.mkdirSync(path.join(this.dir, 'cli'), {recursive: true});
             fs.copyFileSync(path.join(source, 'cli.js'), this.cliScript());
             fs.rmSync(path.join(this.dir, 'cli', 'shared'), {recursive: true, force: true});
-            fs.cpSync(path.join(source, 'shared', 'core'), path.join(this.dir, 'cli', 'shared', 'core'), {recursive: true});
+            fs.rmSync(path.join(this.dir, 'cli', 'lib'), {recursive: true, force: true});
+            for (const folder of [['shared', 'core'], ['shared', 'shell'], ['lib']])
+                fs.cpSync(path.join(source, ...folder), path.join(this.dir, 'cli', ...folder), {recursive: true});
             fs.writeFileSync(path.join(this.dir, 'cli', 'package.json'), '{"type": "module"}\n');
             fs.writeFileSync(launcher, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${startCommand({sandbox: false})} "${this.cliScript()}" "$@"\n`, {mode: 0o755});
         } else if (isWindows) {
@@ -1160,6 +1162,10 @@ class NotiApp {
                 });
             } else if (isLinux) {
                 fs.mkdirSync(path.dirname(this.cliLink()), {recursive: true});
+                // Only a link is replaced; a file here belongs to something else, such as the GNOME extension.
+                const existing = fs.lstatSync(this.cliLink(), {throwIfNoEntry: false});
+                if (existing && !existing.isSymbolicLink())
+                    throw new Error(`${this.cliLink()} already exists and is not a link`);
                 fs.rmSync(this.cliLink(), {force: true});
                 fs.symlinkSync(this.cliLauncher(), this.cliLink());
             } else {
@@ -1219,15 +1225,19 @@ class NotiApp {
                 fs.renameSync(staged, target);
                 fs.rmSync(folder, {recursive: true, force: true});
                 // Wait for this process to exit first, or the new one finds the single instance lock held.
-                const script = `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done; exec "$0"`;
+                const script = `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done; exec "$0" ${appImageSandboxBlocked() ? '--no-sandbox' : ''}`;
                 spawn('/bin/sh', ['-c', script, target], {detached: true, stdio: 'ignore'}).unref();
             } else {
                 const bundle = path.resolve(process.execPath, '..', '..', '..');
                 await run('/usr/bin/ditto', ['-x', '-k', file, folder], {timeout: 300});
                 const fresh = path.join(folder, 'Noti.app');
+                if (!fs.existsSync(path.join(fresh, 'Contents', 'MacOS')))
+                    throw new Error('the update does not contain Noti.app');
                 const q = p => `'${p.replace(/'/g, "'\\''")}'`;
+                // The old app is kept until the new one is in place, and put back if the move fails.
                 const script = `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done; ` +
-                    `rm -rf ${q(bundle)} && mv ${q(fresh)} ${q(bundle)} && open ${q(bundle)}; rm -rf ${q(folder)}`;
+                    `if mv ${q(bundle)} ${q(`${bundle}.old`)} && mv ${q(fresh)} ${q(bundle)}; then open ${q(bundle)}; rm -rf ${q(`${bundle}.old`)}; ` +
+                    `else if [ -e ${q(`${bundle}.old`)} ]; then rm -rf ${q(bundle)}; mv ${q(`${bundle}.old`)} ${q(bundle)}; fi; open ${q(bundle)}; fi; rm -rf ${q(folder)}`;
                 spawn('/bin/sh', ['-c', script], {detached: true, stdio: 'ignore'}).unref();
             }
             app.quit();
@@ -1253,16 +1263,19 @@ function autostartFile() {
 function startCommand({sandbox = true} = {}) {
     if (!process.env.APPIMAGE)
         return `"${process.execPath}"`;
-    // Ubuntu 24.04 and later stop an AppImage's sandbox from starting. The
-    // flag is for running the app; the noti command runs Electron as Node,
+    // The flag is for running the app; the noti command runs Electron as Node,
     // which rejects it.
-    let restricted = false;
+    return `"${process.env.APPIMAGE}"${appImageSandboxBlocked() && sandbox ? ' --no-sandbox' : ''}`;
+}
+
+// Ubuntu 24.04 and later stop an AppImage's sandbox from starting.
+function appImageSandboxBlocked() {
     try {
-        restricted = fs.readFileSync('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').trim() === '1';
+        return fs.readFileSync('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').trim() === '1';
     } catch (_e) {
         // Not an AppArmor system.
+        return false;
     }
-    return `"${process.env.APPIMAGE}"${restricted && sandbox ? ' --no-sandbox' : ''}`;
 }
 
 function openAtLogin() {
@@ -1333,7 +1346,9 @@ app.whenReady().then(async () => {
     noti = new NotiApp();
     const fromSettings = event => noti.settingsWindow && !noti.settingsWindow.isDestroyed() && event.sender === noti.settingsWindow.webContents;
     ipcMain.handle('settings:get', event => (fromSettings(event) ? noti.settingsData() : null));
-    ipcMain.handle('settings:set', (_e, {key, value}) => {
+    ipcMain.handle('settings:set', (event, {key, value}) => {
+        if (!fromSettings(event))
+            return null;
         const want = DEFAULT_SETTINGS[key];
         const sameType = Array.isArray(want) ? Array.isArray(value) && value.every(v => typeof v === 'string') : typeof value === typeof want;
         // display and opacity default to null, which also means "the default".
@@ -1342,8 +1357,9 @@ app.whenReady().then(async () => {
         return noti.settingsData();
     });
     ipcMain.handle('config:set', (event, {section, values}) => {
-        if (fromSettings(event))
-            noti.saveConfig(section, values);
+        if (!fromSettings(event))
+            return null;
+        noti.saveConfig(section, values);
         return noti.settingsData();
     });
     ipcMain.handle('settings:action', (event, {name, arg}) => (fromSettings(event) ? noti.settingsAction(name, arg) : null));

@@ -47,7 +47,10 @@ function writeKeepingBackup(file, text) {
     // A symlinked file, such as one in a dotfiles repository, is written through.
     const target = fs.existsSync(file) ? fs.realpathSync(file) : file;
     const tmp = `${target}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, text);
+    // Keep an existing file's permissions; a private settings file stays private.
+    const mode = fs.existsSync(target) ? fs.statSync(target).mode & 0o777 : 0o644;
+    fs.writeFileSync(tmp, text, {mode});
+    fs.chmodSync(tmp, mode);
     fs.renameSync(tmp, target);
 }
 

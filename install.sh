@@ -195,6 +195,8 @@ fi
 
 say "Installing the noti command at $cli_bin"
 mkdir -p "$(dirname "$cli_bin")"
+# Remove first: if the Noti app linked the command here, writing through the link would overwrite the app's launcher.
+rm -f "$cli_bin"
 printf '#!/bin/sh\nexec python3 "%s/noti-cli.py" "$@"\n' "$target" > "$cli_bin"
 chmod +x "$cli_bin"
 case ":$PATH:" in

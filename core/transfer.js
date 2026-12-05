@@ -35,6 +35,9 @@ export const SETTING_NAMES = Object.keys(SETTINGS);
 
 // Keys in the integration settings that hold credentials.
 const SECRET = new Set(['token', 'clientSecret', 'ics']);
+// Where credentials get sent. An import must not change these, or saved
+// credentials would go to whatever address the file names.
+const ENDPOINT = new Set(['url', 'host', 'site']);
 
 // The file contents for these settings and integration settings.
 export function makeBundle(settings, config, version) {
@@ -95,6 +98,8 @@ export function readBundle(text) {
         for (const [key, value] of Object.entries(values)) {
             const want = defaults[key];
             const same = Array.isArray(want) ? Array.isArray(value) && value.every(v => typeof v === 'string') : typeof value === typeof want;
+            if (ENDPOINT.has(key))
+                continue;
             if (key in defaults && !SECRET.has(key) && same)
                 config[section][key] = value;
             else

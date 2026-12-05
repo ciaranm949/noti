@@ -82,6 +82,15 @@ def is_noti(entry):
                for h in (entry.get('hooks') or []) if isinstance(h, dict))
 
 
+def without_noti_hooks(entry):
+    """The hook group without Noti's commands, or None when nothing else is left in it."""
+    if not isinstance(entry, dict) or not isinstance(entry.get('hooks'), list):
+        return entry
+    rest = [h for h in entry['hooks'] if not (isinstance(h, dict) and (
+        HOOK_MARK in str(h.get('command', '')) or 'noti-cli.py hook' in str(h.get('command', ''))))]
+    return {**entry, 'hooks': rest} if rest else None
+
+
 def write_json(path, data):
     """Writes atomically, keeping one backup of the file as it was before Noti changed it."""
     backup = path.with_name(path.name + '.noti-backup')
@@ -107,7 +116,7 @@ def set_hooks(app, connect):
         sys.exit(f'noti: {path} does not look like {app} settings; fix it by hand first')
     hooks = data.setdefault('hooks', {})
     for event in list(hooks):
-        hooks[event] = [e for e in hooks[event] if not (isinstance(e, dict) and is_noti(e))]
+        hooks[event] = [g for g in (without_noti_hooks(e) for e in hooks[event]) if g is not None]
         if not hooks[event]:
             del hooks[event]
     if connect:

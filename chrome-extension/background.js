@@ -175,18 +175,36 @@ async function updateIfOutdated(widgetVersion) {
 // Chrome waits for an idle moment to apply an update unless told otherwise.
 chrome.runtime.onUpdateAvailable.addListener(() => chrome.runtime.reload());
 
+// Changes to the stored readings run one after another, so two tabs
+// reporting together cannot overwrite each other.
+let writing = Promise.resolve();
+function changeReadings(change) {
+    writing = writing.then(async () => {
+        const readings = await loadReadings();
+        change(readings);
+        await chrome.storage.session.set({readings});
+    }).catch(() => {});
+    return writing;
+}
+
 chrome.runtime.onMessage.addListener((message, sender) => {
-    if (!sender.tab)
+    // Only a content script in a supported page may report, and only what it should.
+    if (!sender.tab || !message || !Object.hasOwn(PATTERNS, message.app))
         return;
-    loadReadings().then(readings => {
-        readings[sender.tab.id] = {app: message.app, count: message.count, call: message.call ?? null, callAt: Date.now(),
-            sections: Array.isArray(message.sections) ? message.sections : [],
+    const count = Number.isInteger(message.count) && message.count > 0 ? message.count : 0;
+    changeReadings(readings => {
+        readings[sender.tab.id] = {app: message.app, count, call: message.call ?? null, callAt: Date.now(),
+            sections: Array.isArray(message.sections) ? message.sections.slice(0, 12) : [],
             meetings: Array.isArray(message.meetings) ? message.meetings.slice(0, 50) : null};
-        return chrome.storage.session.set({readings});
     }).then(report);
 });
 
-chrome.tabs.onRemoved.addListener(report);
+// A closed tab's reading goes with it.
+chrome.tabs.onRemoved.addListener(id => {
+    changeReadings(readings => {
+        delete readings[id];
+    }).then(report);
+});
 chrome.tabs.onCreated.addListener(report);
 chrome.tabs.onUpdated.addListener((_id, change) => {
     if (change.url || change.status === 'complete')

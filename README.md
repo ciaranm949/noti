@@ -96,6 +96,8 @@ The app needs a system tray (KDE, XFCE, Cinnamon, MATE and most others have one)
 - [Integrations](docs/integrations.md): every service, with setup steps
 - [How it works](docs/how-it-works.md): where each row gets its data
 - [Development](docs/development.md): building, testing and releasing
+- [Testing](docs/testing.md): what has been tested on which system
+- [Security](SECURITY.md): reporting a problem, and what Noti protects
 
 ## Privacy
 
@@ -110,4 +112,15 @@ Noti runs on your computer and talks to the services you set up, directly. The C
 - **Linux logs:** `journalctl --user -b -o cat | grep noti:`
 - **Herdr row is empty:** make sure herdr is running (`herdr status`).
 
-To remove Noti, first run `noti disconnect claude` and `noti disconnect codex` to take out their hooks. Then use **Settings > Apps** on Windows, delete Noti.app on macOS, or `./install.sh --uninstall` on Linux.
+To remove Noti, first run `noti disconnect claude` and `noti disconnect codex` to take out their hooks. Then:
+
+- **Windows:** **Settings > Apps**. This also removes the `noti` command and start at login. The terminal hook block in your PowerShell profile stays and does nothing without `noti`.
+- **macOS:** delete Noti.app, and `/usr/local/bin/noti` if you installed the command.
+- **GNOME extension:** `./install.sh --uninstall` removes the extension, the Chrome policy and Noti's data, and keeps `~/.config/noti/config.json` (your saved credentials) until you delete it.
+- **Linux app:** `sudo apt remove noti` for the `.deb`, or delete the AppImage. Also delete `~/.config/autostart/noti.desktop` and `~/.local/bin/noti`.
+
+On every system, remove the `# >>> noti shell hook >>>` block from your shell startup file if you no longer want it, or run `noti setup no-shell` first.
+
+## Contributing and licence
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Noti is released under the [MIT licence](LICENSE). The desktop app includes Electron and Chromium, whose licences are shown in the app's `LICENSES.chromium.html`.

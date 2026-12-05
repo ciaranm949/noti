@@ -150,7 +150,7 @@ def write_gif(images, path):
     print(f'{path.relative_to(root)}  {images[0].width}x{images[0].height}  {len(images)} frames  {path.stat().st_size // 1024} KB')
 
 
-def widget_gif(parts, path, factor=0.9, pad=64, caption=None, size=None):
+def widget_gif(parts, path, factor=0.9, pad=64, caption=None, size=None, bg=FLAT_DARK):
     """Frames of the widget on a flat backdrop, bottom right corner fixed.
 
     parts is a list of frame lists; they play one after another. caption, if
@@ -168,7 +168,7 @@ def widget_gif(parts, path, factor=0.9, pad=64, caption=None, size=None):
         images = []
         for number, part in enumerate(parts):
             for frame in part:
-                canvas = backdrop((cw, ch), FLAT_DARK, flat=True)
+                canvas = backdrop((cw, ch), bg, flat=True)
                 shown = scaled(frame, attempt)
                 place(canvas, shown, (left + ww - shown.width, top + hh - shown.height), blur=16, drop=8)
                 if caption:
@@ -180,6 +180,31 @@ def widget_gif(parts, path, factor=0.9, pad=64, caption=None, size=None):
             return
         print('  over 2 MB, trying smaller')
     raise SystemExit(f'{path} is still over {GIF_LIMIT} bytes')
+
+
+# ---- site ------------------------------------------------------------------
+
+# The website's page colours, light and dark (site/style.css --paper).
+PAPER = {'': (243, 240, 232), '-dark': (24, 23, 20)}
+
+
+def site_media(capture):
+    """The GIFs and the layouts picture for the website, on each of its page
+    colours, so they sit on the page instead of showing as dark tiles."""
+    stills = capture / 'stills'
+    still = lambda name: Image.open(stills / f'{name}.png').convert('RGBA')
+    sequences = {name: resample(load_sequence(capture / 'seq' / name)) for name in ('call', 'list', 'themes', 'weather', 'click-through')}
+    for suffix, colour in PAPER.items():
+        for name, frames in sequences.items():
+            widget_gif([frames], SITE / f'{name}{suffix}.gif', factor=0.8 if name == 'weather' else 0.9, bg=colour)
+        parts = [scaled(still(n), 0.5) for n in ('widget-compact', 'widget-strip')] + [still('widget-dot')]
+        pad, gap = 56, 44
+        canvas = Image.new('RGBA', (max(p.width for p in parts) + 2 * pad, sum(p.height for p in parts) + gap * 2 + 2 * pad), colour)
+        y = pad
+        for part in parts:
+            place(canvas, part, ((canvas.width - part.width) // 2, y), blur=14, drop=8)
+            y += part.height + gap
+        save(canvas.convert('RGB'), SITE / f'layouts{suffix}.png')
 
 
 # ---- main ------------------------------------------------------------------
@@ -323,3 +348,4 @@ if __name__ == '__main__':
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
     main(pathlib.Path(sys.argv[1]))
+    site_media(pathlib.Path(sys.argv[1]))

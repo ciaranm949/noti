@@ -139,7 +139,7 @@ code { font-size: 0.9em; }
 .beh { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem 2.5rem; padding: 2rem 0; border-top: 1px solid var(--rule); }
 .beh:first-child { border-top: 0; padding-top: 0; }
 .beh-media { margin: 0; }
-.beh-media img { width: 100%; max-width: 300px; height: auto; border: 1px solid var(--rule); }
+.beh-media img { width: 100%; max-width: 300px; height: auto; }
 .beh.wide .beh-media img { max-width: 36rem; }
 .beh-media figcaption { font: 0.75rem/1.5 var(--mono); color: var(--muted); margin-top: 0.5rem; }
 @media (min-width: 46rem) {

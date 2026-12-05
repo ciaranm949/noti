@@ -2210,9 +2210,11 @@ export default class NotiWidget {
         const area = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
         const [wx, wy] = this._shownPosition();
         const [ww] = this._actor.get_size();
-        // The preferred size, since the allocation lags a redraw behind.
+        // The shell keeps the size of the page before, so the size is set
+        // from what this page needs.
         const [, pw] = panel.get_preferred_width(-1);
         const [, ph] = panel.get_preferred_height(pw);
+        panel.set_size(pw, ph);
         const gap = 24;
         const right = wx + ww / 2 > area.x + area.width / 2;
         const x = right ? wx - pw - gap : wx + ww + gap;

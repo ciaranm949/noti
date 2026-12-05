@@ -44,9 +44,12 @@ export function run(file, args, {timeout = 30, input = null, env = null} = {}) {
         const child = execFile(file, args, {
             timeout: timeout * 1000, maxBuffer: 32 * 1024 * 1024, windowsHide: true,
             env: env ? {...process.env, ...env} : process.env,
-        }, (error, stdout) => {
+        }, (error, stdout, stderr) => {
+            // The program's own error is in stderr. The message's first line
+            // is only the command, and may end inside a script.
+            const said = stderr.trim().split('\n')[0];
             if (error)
-                reject(new Error(`${path.basename(file)}: ${error.killed ? 'timed out' : error.message.split('\n')[0]}`));
+                reject(new Error(`${path.basename(file)}: ${error.killed ? 'timed out' : said || error.message.split('\n')[0]}`));
             else
                 resolve(stdout);
         });

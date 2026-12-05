@@ -290,7 +290,7 @@ const SECTIONS = {
     },
     system: {
         name: 'System and Reminders',
-        status: () => [data.platform === 'darwin' ? 'Reminders on' : '', false],
+        status: () => (data.platform === 'darwin' ? statusTag('reminders') : ['', false]),
         build: () => {
             const number = (section, key, label, hint, min, max) => field(label, hint, el('input', {type: 'number', min, max, value: data.config[section][key], style: 'width:70px',
                 onchange: e => setConfig(section, {[key]: Math.min(max, Math.max(min, Number(e.target.value) || min))})}));

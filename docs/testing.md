@@ -15,15 +15,15 @@ What has been tested, and how. A feature that has only run in automated tests wi
 
 | Area | GNOME extension | Linux app | Windows | macOS |
 |---|---|---|---|---|
-| Widget, layouts, themes, auto hide | Auto | Auto (native Wayland) | Auto and Real | Auto and Real: auto hide, shortcuts, quit |
+| Widget, layouts, themes, auto hide | Auto | Auto (native Wayland) | Auto and Real: auto hide, quit with auto hide on | Auto and Real: auto hide, shortcuts, quit |
 | Tray menu, settings window | Auto | Auto | Auto and Real | Auto and Real |
-| `noti` command, jobs, shell hook | Auto | Auto and Real (AppImage, zsh) | Real | Real |
+| `noti` command, jobs, shell hook | Auto | Auto and Real (AppImage, zsh) | Command: Real. PowerShell hook: scripts are off by default, so Noti leaves it out; not yet seen with scripts allowed | Real |
 | Claude Code and Codex hooks | Auto | Auto and Real: Codex connected on first run | Auto | Auto and Real: connected on first run, sessions shown |
-| Install, update and uninstall | Real | Not yet | Real | Install: Real (Gatekeeper was off). Update, uninstall: not yet |
+| Install, update and uninstall | Real | Not yet | Real: 0.5.5 installed, updated from the tray to 0.5.6, 0.5.7 and 0.5.8, uninstalled (0.5.8) | Install: Real (Gatekeeper was off). Update: Real, 0.5.5 to 0.5.6, and a broken download leaves the app as it was. Uninstall: not yet |
 | Teams and Outlook desktop apps | Not available | Not available | Real: detected as running; counts not yet seen | Not yet |
 | Teams and Outlook in Chrome | Not yet | Not yet | Not yet | Not yet |
 | Mail and chat tabs in Chrome | Not yet | Not yet | Not yet | Not yet |
-| GitHub, Jenkins and other services | Sample data only | Sample data only | Sample data only | Sample data only |
+| GitHub, Jenkins and other services | Sample data only | Sample data only | GitHub: Real, pull requests through the GitHub CLI's sign in. Others: sample data only | Sample data only |
 | Microsoft To Do sign in | Error path checked against Microsoft | Same | Same | Same |
 | Apple Reminders | Not available | Not available | Not available | Permission prompt and denial: Real. Allowed: not yet |
 | Start at login | Not applicable | Auto | Real | Login item added: Real. Not yet seen at a login |

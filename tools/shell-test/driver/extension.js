@@ -304,7 +304,12 @@ export default class ShotsDriver extends Extension {
         const screen = global.stage;
         const onScreen = panel.x >= 0 && panel.y >= 0 && panel.x + panel.w <= screen.width && panel.y + panel.h <= screen.height;
         const apart = panel.x >= widget.x + widget.w || panel.x + panel.w <= widget.x;
-        const placed = `panel ${panel.x},${panel.y} ${panel.w}x${panel.h}, widget ${widget.x},${widget.y} ${widget.w}x${widget.h}`;
+        // Every line fits inside the panel, down to its buttons.
+        const next = box(find(ext._welcome, 'Next'));
+        const fits = next.y + next.h <= panel.y + panel.h;
+        const [, preferred] = ext._welcome.get_preferred_height(panel.w);
+        const placed = `panel ${panel.x},${panel.y} ${panel.w}x${panel.h} (preferred height ${Math.round(preferred)}), ` +
+            `Next button bottom ${next.y + next.h}, widget ${widget.x},${widget.y} ${widget.w}x${widget.h}`;
         await shot('welcome-tour', ext._welcome, 4);
         await shot('widget-tour');
         await click(find(ext._welcome, 'Next'));
@@ -318,7 +323,7 @@ export default class ShotsDriver extends Extension {
         await click(find(ext._welcome, 'End tour'));
         await sleep(300);
         const back = visibleRows();
-        const ok = tourRows === 'teams meeting claude jobs prs' && onScreen && apart && listed && ticked && back === realRows && !ext._tour && !ext._welcome;
+        const ok = tourRows === 'teams meeting claude jobs prs' && onScreen && apart && fits && listed && ticked && back === realRows && !ext._tour && !ext._welcome;
         return `${ok ? 'PASS' : 'FAIL'} (tour rows=${tourRows}, ${placed}, listed=${listed}, ticked=${ticked}, restored=${back === realRows})`;
     }
 

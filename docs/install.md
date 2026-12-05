@@ -69,4 +69,4 @@ To verify a file by hand: `sha256sum -c --ignore-missing SHA256SUMS` on Linux, o
 
 ## The website
 
-The page at `https://ciaranm949.github.io/noti/` is built from `site/` by `scripts/build-site.sh`, which writes `dist/site/` and copies `scripts/get.sh` and `scripts/get.ps1` to `install.sh` and `install.ps1`. Put screenshots in `site/img/` as `hero.png`, `widget.png`, `settings.png` and `demo.gif`.
+The page at `https://ciaranm949.github.io/noti/` is built from `site/` by `scripts/build-site.sh`, which writes `dist/site/` and copies `scripts/get.sh` and `scripts/get.ps1` to `install.sh` and `install.ps1`. Its images in `site/img/` are made by `make media` (scripts/media.py).

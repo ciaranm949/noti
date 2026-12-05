@@ -241,6 +241,54 @@ export async function capture(noti, dir) {
         await sleep(1200);
     });
     settings.set('ghost', false);
+
+    // (f) The website's main recording: things arrive one after another on
+    // a shorter widget, then it goes through the other layouts.
+    const heroRows = ['weather', 'teams', 'outlook', 'meeting', 'claude', 'codex', 'prs', 'tasks'];
+    settings.set('hiddenRows', allRows.filter(key => !heroRows.includes(key)));
+    const counts = (teams, outlook) => {
+        model.desktop.state = {...model.desktop.state, teams: {running: true, count: teams, call: null}, outlook: {running: true, count: outlook, call: null}};
+        model.refresh();
+    };
+    const status = (key, value) => {
+        model.sessions.set(key, {...model.sessions.get(key), status: value, seen: false, at: Date.now()});
+        model.refresh();
+    };
+    const pr412 = model.prs.items[0];
+    const checks = value => {
+        pr412.status = value;
+        model.prs = {...model.prs, attention: value === 'failed' ? 2 : 1, working: value === 'failed' ? 1 : 2};
+        model.refresh();
+    };
+    counts(0, 2);
+    status('claude|a', 'working');
+    status('codex|d', 'working');
+    checks('working');
+    await sleep(1200);
+    await sequence('hero', async () => {
+        await sleep(1200);
+        counts(1, 2);
+        await sleep(1300);
+        counts(1, 3);
+        await sleep(1300);
+        status('claude|a', 'blocked');
+        await sleep(1600);
+        call(CALLER);
+        await sleep(3000);
+        counts(3, 3);
+        await sleep(1300);
+        status('codex|d', 'done');
+        await sleep(1300);
+        checks('failed');
+        await sleep(1800);
+        for (const layout of ['strip', 'compact', 'dot']) {
+            settings.set('layout', layout);
+            await sleep(2200);
+        }
+        settings.set('layout', 'standard');
+        await sleep(1800);
+    });
+    settings.set('layout', 'standard');
     settings.set('hiddenRows', []);
     console.log(`capture finished: ${dir}`);
 }

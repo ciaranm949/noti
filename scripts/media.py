@@ -7,7 +7,8 @@ windows showing sample data, so nothing here can contain the real screen.
 
 Output:
   docs/media/   images and GIFs for the README
-  site/img/     hero.png, widget.png, settings.png and demo.gif for the site
+  site/img/     the site's recordings and layouts picture, on its light and dark
+                page colours (site_media)
   store/chrome/ screenshots (1280x800), the small promo tile (440x280) and the icon
 
 The widget windows are transparent with rounded corners, so each is placed on
@@ -137,13 +138,23 @@ def run(*args):
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', *map(str, args)], check=True)
 
 
-def write_gif(images, path):
-    """ffmpeg with a palette made from the frames themselves."""
+def write_gif(images, path, exact=None):
+    """ffmpeg with a palette made from the frames themselves. exact is a
+    colour, such as the page's, that the palette must hold exactly: its
+    nearest palette entries are set to it."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
         for n, image in enumerate(images):
             image.convert('RGB').save(tmp / f'f{n:04d}.png')
         run('-framerate', '12.5', '-i', tmp / 'f%04d.png', '-vf', 'palettegen=stats_mode=diff', tmp / 'p.png')
+        if exact:
+            palette = Image.open(tmp / 'p.png').convert('RGB')
+            spots = [(x, y) for y in range(palette.height) for x in range(palette.width)]
+            distance = lambda xy: sum((a - b) ** 2 for a, b in zip(palette.getpixel(xy), exact))
+            # Entries a shade or two away would be dithered in with it, so they become it too.
+            for xy in [min(spots, key=distance)] + [xy for xy in spots if distance(xy) <= 12]:
+                palette.putpixel(xy, tuple(exact))
+            palette.save(tmp / 'p.png')
         path.parent.mkdir(parents=True, exist_ok=True)
         run('-framerate', '12.5', '-i', tmp / 'f%04d.png', '-i', tmp / 'p.png', '-lavfi',
             'paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle', '-loop', '0', path)
@@ -175,7 +186,7 @@ def widget_gif(parts, path, factor=0.9, pad=64, caption=None, size=None, bg=FLAT
                     draw = ImageDraw.Draw(canvas)
                     draw.text((56, ch // 2), caption(number), font=font(34, True), fill=(240, 240, 245), anchor='lm')
                 images.append(canvas)
-        write_gif(images, path)
+        write_gif(images, path, exact=bg)
         if path.stat().st_size <= GIF_LIMIT:
             return
         print('  over 2 MB, trying smaller')
@@ -188,6 +199,20 @@ def widget_gif(parts, path, factor=0.9, pad=64, caption=None, size=None, bg=FLAT
 PAPER = {'': (243, 240, 232), '-dark': (24, 23, 20)}
 
 
+def corner_gif(frames, path, bg, factor=0.75, pad=44):
+    """The widget held in the bottom right corner, as on a screen, while its
+    size changes from one layout to another."""
+    shown = [scaled(f, factor) for f in frames]
+    cw = max(f.width for f in shown) + 2 * pad
+    ch = max(f.height for f in shown) + 2 * pad
+    images = []
+    for frame in shown:
+        canvas = Image.new('RGBA', (cw, ch), bg)
+        place(canvas, frame, (cw - pad - frame.width, ch - pad - frame.height), blur=14, drop=7)
+        images.append(canvas)
+    write_gif(images, path, exact=bg)
+
+
 def site_media(capture):
     """The GIFs and the layouts picture for the website, on each of its page
     colours, so they sit on the page instead of showing as dark tiles."""
@@ -195,6 +220,7 @@ def site_media(capture):
     still = lambda name: Image.open(stills / f'{name}.png').convert('RGBA')
     sequences = {name: resample(load_sequence(capture / 'seq' / name)) for name in ('call', 'list', 'themes', 'weather', 'click-through')}
     for suffix, colour in PAPER.items():
+        corner_gif(resample(load_sequence(capture / 'seq' / 'hero')), SITE / f'hero{suffix}.gif', colour)
         for name, frames in sequences.items():
             widget_gif([frames], SITE / f'{name}{suffix}.gif', factor=0.8 if name == 'weather' else 0.9, bg=colour)
         parts = [scaled(still(n), 0.5) for n in ('widget-compact', 'widget-strip')] + [still('widget-dot')]
@@ -259,34 +285,13 @@ def main(capture):
     for name, frames in sequences.items():
         widget_gif([frames], MEDIA / f'{name}.gif', factor=0.8 if name == 'weather' else 0.9)
 
-    # Site images. The names are the ones site/index.html uses.
-    # hero.png: the settings window with the widget in front.
+    # The README's first picture: the settings window with the widget in front.
     canvas = backdrop((1280, 720))
     big = fit(settings['integrations'], width=860)
     place(canvas, big, (70, 84), blur=30, drop=18)
     widget = fit(still('widget-standard'), height=600)
     place(canvas, widget, (1280 - widget.width - 80, 60), blur=30, drop=18)
-    save(canvas.convert('RGB'), SITE / 'hero.png')
-    shutil.copy(SITE / 'hero.png', MEDIA / 'hero.png')
-
-    # widget.png: the widget, then a list opened from one of its rows.
-    canvas = backdrop((800, 600))
-    one = fit(still('widget-standard'), height=470)
-    two = fit(still('widget-list-claude'), height=520)
-    gap = 56
-    x = (800 - one.width - two.width - gap) // 2
-    place(canvas, one, (x, 600 - 44 - one.height), blur=20, drop=10)
-    place(canvas, two, (x + one.width + gap, 600 - 44 - two.height), blur=20, drop=10)
-    save(canvas.convert('RGB'), SITE / 'widget.png')
-
-    canvas = backdrop((800, 600))
-    shown = fit(settings['integrations'], width=720)
-    place(canvas, shown, (40, (600 - shown.height) // 2), blur=22, drop=12)
-    save(canvas.convert('RGB'), SITE / 'settings.png')
-
-    # demo.gif: a call arrives, then a list opens.
-    words = ['A call arrives', 'Click a row for its list']
-    widget_gif([sequences['call'], sequences['list']], SITE / 'demo.gif', factor=0.85, caption=lambda n: words[n], size=(800, 600))
+    save(canvas.convert('RGB'), MEDIA / 'hero.png')
 
     store(stills, seq)
 

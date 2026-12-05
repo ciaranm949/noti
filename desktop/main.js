@@ -1303,7 +1303,10 @@ function appImageSandboxBlocked() {
 function openAtLogin() {
     if (isLinux)
         return fs.existsSync(autostartFile());
-    return app.getLoginItemSettings(loginOptions()).openAtLogin;
+    // On Windows openAtLogin looks only for an entry named after the app ID,
+    // and Noti's is named Noti.
+    const settings = app.getLoginItemSettings(loginOptions());
+    return isWindows ? settings.executableWillLaunchAtLogin : settings.openAtLogin;
 }
 
 function setOpenAtLogin(on) {

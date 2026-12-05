@@ -1377,12 +1377,14 @@ export default class NotiWidget {
         if (this._ringing && this._ringPhase)
             border = t.ok;
         this._actor.style = `background-color: ${t.bg}; border-color: ${border};`;
+        // Icons are grey, in the theme's text colour, unless Colour icons is
+        // on; the count beside them carries the colour of how urgent it is.
         const looks = {
             idle: {icon: t.dim, name: t.dim, badge: 'transparent', badgeText: t.dim},
-            info: {icon: t.ghost, name: t.text, badge: 'transparent', badgeText: t.text},
-            running: {icon: t.ghost, name: t.text, badge: 'transparent', badgeText: t.dim},
-            active: {icon: t.accent, name: t.text, badge: t.accent, badgeText: t.accentText},
-            urgent: {icon: t.urgent, name: t.text, badge: t.urgent, badgeText: t.urgentText},
+            info: {icon: t.text, name: t.text, badge: 'transparent', badgeText: t.text},
+            running: {icon: t.text, name: t.text, badge: 'transparent', badgeText: t.dim},
+            active: {icon: t.text, name: t.text, badge: t.accent, badgeText: t.accentText},
+            urgent: {icon: t.text, name: t.text, badge: t.urgent, badgeText: t.urgentText},
             closed: {icon: t.faint, name: t.faint, badge: 'transparent', badgeText: t.faint, strike: true},
             ringing: {icon: this._ringPhase ? t.text : t.ok, name: t.text, badge: t.ok, badgeText: t.okText},
         };
@@ -1402,7 +1404,7 @@ export default class NotiWidget {
             const {icon, name, count, chip} = this._rows[key];
             // With colour icons on, the glyph takes the brand colour, except while urgent or
             // ringing, where the state's colour is the point.
-            const tinted = this._settings.get_boolean('color-icons') && !['urgent', 'ringing', 'closed'].includes(this._state[key].kind);
+            const tinted = this._settings.get_boolean('color-icons') && !['ringing', 'closed'].includes(this._state[key].kind);
             const iconColor = tinted ? tintFor(key, t.bgHex, t.text) : look.icon;
             icon.style = `color: ${iconColor};`;
             const decoration = look.strike ? 'line-through' : (this._state[key].open ? 'underline' : '');

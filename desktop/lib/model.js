@@ -1206,12 +1206,14 @@ export class Model extends EventEmitter {
             border = t.accent;
         if (this.ringing && this.ringPhase)
             border = t.ok;
+        // Icons are grey, in the theme's text colour, unless Colour icons is
+        // on; the count beside them carries the colour of how urgent it is.
         const looks = {
             idle: {icon: t.dim, name: t.dim, badge: 'transparent', badgeText: t.dim},
-            info: {icon: t.ghost, name: t.text, badge: 'transparent', badgeText: t.dim},
-            running: {icon: t.ghost, name: t.text, badge: 'transparent', badgeText: t.dim},
-            active: {icon: t.accent, name: t.text, badge: t.accent, badgeText: t.accentText},
-            urgent: {icon: t.urgent, name: t.text, badge: t.urgent, badgeText: t.urgentText},
+            info: {icon: t.text, name: t.text, badge: 'transparent', badgeText: t.dim},
+            running: {icon: t.text, name: t.text, badge: 'transparent', badgeText: t.dim},
+            active: {icon: t.text, name: t.text, badge: t.accent, badgeText: t.accentText},
+            urgent: {icon: t.text, name: t.text, badge: t.urgent, badgeText: t.urgentText},
             closed: {icon: t.faint, name: t.faint, badge: 'transparent', badgeText: t.faint, strike: true},
             ringing: {icon: this.ringPhase ? t.text : t.ok, name: t.text, badge: t.ok, badgeText: t.okText},
         };
@@ -1223,7 +1225,7 @@ export class Model extends EventEmitter {
             // icons on, the glyph takes the brand colour, except while urgent or ringing, where
             // the state's colour is the point.
             const own = state.icon !== undefined && state.icon !== null;
-            const tinted = this.settings.get('colorIcons') && !own && !['urgent', 'ringing', 'closed'].includes(state.kind);
+            const tinted = this.settings.get('colorIcons') && !own && !['ringing', 'closed'].includes(state.kind);
             return {
                 key,
                 name: state.name ?? SOURCES[key].name,

@@ -13,7 +13,8 @@ desktop/            the Windows and Mac app (Electron): main.js (window, tray, s
                     Outlook desktop readers), renderer/, cli.js (the noti command)
 chrome-extension/   Noti for Chrome
 docs/logo/          the logo; scripts/render-icons.py renders the Chrome extension and app icons
-docs/webstore/      Chrome Web Store listing text, privacy policy and images
+docs/media/         README images and GIFs, drawn by make media from sample data
+store/chrome/       Chrome Web Store listing text and images (the privacy policy is site/privacy.html)
 scripts/build.sh    builds dist/*.zip
 scripts/lint.sh     syntax, JSON, schema and shell checks
 tools/shell-test/   headless GNOME Shell test that clicks the widget, rings a call, reloads it,
@@ -26,6 +27,7 @@ make lint        # static checks
 make build       # dist/noti@ciaranm949.github.io.shell-extension.zip and dist/noti-chrome-extension.zip
 make install     # build and install for the current user
 make shell-test  # headless GNOME Shell tests, and refresh docs/screenshots
+make media       # redraw docs/media, site/img and store/chrome from sample data (needs ffmpeg and Pillow)
 ```
 
 `make shell-test` uses a throwaway home folder, settings store and session bus with sample data, so it never touches your desktop or shows your real workspaces. CI runs it on every push.
@@ -40,6 +42,7 @@ npm ci
 npm test                                   # reader unit tests
 npm start                                  # run it (Windows or macOS)
 npx electron . --self-test=self-test       # checks and screenshots, with sample data
+npx electron . --capture=capture           # the image captures that make media uses (desktop/lib/capture.js)
 scripts/linux-self-test.sh self-test       # the same on Linux, inside a headless GNOME Shell
 npm run dist                               # installer for this system, in desktop/dist
 ```

@@ -1,4 +1,4 @@
-.PHONY: build lint install uninstall clean shell-test
+.PHONY: build lint install uninstall clean shell-test media
 
 build:
 	./scripts/build.sh
@@ -17,3 +17,6 @@ clean:
 
 shell-test:
 	./tools/shell-test/run.sh
+
+media:
+	./scripts/capture-media.sh

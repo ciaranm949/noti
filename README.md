@@ -2,128 +2,302 @@
 
 <h1 align="center">Noti</h1>
 
-<p align="center">A small floating widget that shows what needs you: Teams, Outlook, meetings, AI coding agents, builds, pull requests and tasks.<br>For Windows, macOS and GNOME on Linux.</p>
+<p align="center">A small floating widget that shows what needs you: Teams and Outlook, meetings, coding agents, builds, pull requests and tasks.<br>For Windows, macOS and Linux, with a Chrome extension for the web apps.</p>
 
-<p align="center">
-  <img src="docs/screenshots/widget-standard.png" alt="Noti showing Teams, Outlook, a meeting and several agent, build and task rows">
-  <img src="docs/screenshots/widget-call.png" alt="Noti showing an incoming Teams call">
-</p>
+<p align="center"><img src="docs/media/hero.png" alt="The Noti widget next to its Settings window" width="860"></p>
 
-Noti sits above your windows in a corner of the screen. Rows appear when they have something to show, and each can be turned off. Everything else is in a tray icon: the top bar, the Windows notification area or the Mac menu bar.
+Noti sits above your other windows in a corner of the screen. Each row shows a count or a state, such as unread mail, a session waiting for permission or a build that failed, and a click opens the list behind it. Every row can be turned off, and the rest of the controls are in a tray icon.
+
+- [Features](#features)
+- [Install](#install)
+- [Platforms](#platforms)
+- [Integrations](#integrations)
+- [Privacy](#privacy)
+- [Documentation](#documentation)
+- [Building from source](#building-from-source)
+- [Troubleshooting and uninstalling](#troubleshooting-and-uninstalling)
 
 ## Features
 
-- **Teams and Outlook:** unread counts, missed calls, and incoming calls with the caller's name and a pulsing border. Works with the desktop apps or the web apps in Chrome.
-- **Meetings:** the next meeting with a countdown, a reminder and a Join button.
-- **Coding agents:** Claude Code, Codex, the ChatGPT app, Gemini CLI, Copilot CLI, Cursor, opencode and Grok each get a row showing whether each session is running, waiting for you or done, with no extra tool needed. Ollama shows the models it has loaded. If you use herdr, an Agents row lists its agents too.
-- **Developer services:** GitHub pull requests, checks and failed Actions runs, Jenkins, GitLab, Sentry, Jira, Linear, PagerDuty, Vercel and Netlify.
-- **Tasks:** TickTick, Todoist, Asana, Notion, Microsoft To Do and Apple Reminders.
-- **Mail and chat:** Gmail, Slack, Discord, WhatsApp Web and Telegram Web, plus badges from other desktop apps.
-- **Weather:** the temperature and today's forecast for a place you choose, at the top of the widget.
-- **Your own jobs:** the `noti` command reports any script or long running terminal command.
-- **Calm by design:** four layouts, 16 themes, auto hide with an edge glow, click through mode, do not disturb, quiet hours and snooze.
-- **Sets itself up:** Noti connects the coding agents it finds, the terminal hook and GitHub sign in for you on first run, then shows what it did, what is left for you, and a short tour you can skip.
-- **One widget everywhere:** the same rows, lists and settings on Windows, macOS and Linux.
+### Rows and integrations
+
+Each integration is a row: a name, an icon and a count. The count is orange when something is new, red when it needs you, and blue while work is running. Click a row to open its list, and click an item in the list to open it. [Integrations](#integrations) lists everything Noti can show.
+
+<p align="center">
+  <img src="docs/media/widget-standard.png" alt="The Noti widget with weather, Teams, Outlook, a meeting, agent, GitHub, Jenkins and task rows" width="300">
+  <img src="docs/media/settings-integrations.png" alt="The Integrations page of Settings, with a card for each service" width="560">
+</p>
+
+Settings has a card for each service, with a short guide, masked fields for tokens and a **Test** button. Noti sets up what needs no decision from you on first run and shows what it did.
+
+<p align="center"><img src="docs/media/list.gif" alt="Clicking the Claude row opens a list of sessions, and clicking again closes it" width="360"></p>
+
+### Layouts
+
+Four layouts: **Standard** lists every row, **Compact** is a row of icons, **Strip** is a slim bar of icons and counts, and **Dot** is one circle in the colour of the most urgent thing. **System tray** keeps Noti in the tray, opens the rows under the icon when you click it, and opens them by itself for a call.
+
+<p align="center">
+  <img src="docs/media/layouts.png" alt="The compact, strip and dot layouts" width="560">
+  <img src="docs/media/widget-tray.png" alt="The widget opened under the tray icon" width="240">
+</p>
+
+### Calls
+
+An incoming Teams call takes over its row with the caller's name and a pulsing border, even when the widget is hidden. One click brings the call forward. WhatsApp and FaceTime calls work the same way. Without the Chrome extension, Noti still reads the Teams and Outlook desktop apps.
+
+<p align="center"><img src="docs/media/call.gif" alt="A call from Jordan Lee rings on the Teams row, then is answered" width="360"></p>
+
+### Agents
+
+Claude Code, Codex, the ChatGPT app, Gemini CLI, Copilot CLI, Cursor, opencode and Grok each get a row that shows whether each session is running, waiting for you or done. Noti connects them with hooks and needs no extra tool. If you use herdr, an Agents row lists its agents too.
+
+<p align="center">
+  <img src="docs/media/widget-list-claude.png" alt="The list of Claude sessions: waiting, done and running" width="280">
+  <img src="docs/media/settings-agents.png" alt="The Agents page of Settings, with each coding agent connected" width="520">
+</p>
+
+### Pull requests and builds
+
+The GitHub row lists your pull requests with their checks, reviews asked of you and failed Actions runs. Jenkins, GitLab, Sentry, Jira, Linear, PagerDuty, Vercel and Netlify have rows too.
+
+<p align="center"><img src="docs/media/widget-list-prs.png" alt="The GitHub list: pull requests with failing, waiting, running and approved checks" width="300"></p>
+
+### Meetings
+
+The next meeting counts down and turns orange ten minutes before it starts, with a reminder and a Join button for Teams, Zoom, Google Meet and Webex links. Meetings come from Outlook, or from calendar links (ICS) such as Google Calendar.
+
+<p align="center"><img src="docs/media/widget-list-meeting.png" alt="The meeting list, with a Join button" width="300"></p>
+
+### Weather
+
+The temperature and today's forecast for a place you choose appear at the top of the widget. A small detail beside it, such as the chance of rain, the high or the low, changes every few seconds. Only the place's coordinates are sent, to Open-Meteo.
+
+<p align="center">
+  <img src="docs/media/weather.gif" alt="The weather row for Dublin rotating through rain, high and low" width="300">
+  <img src="docs/media/settings-weather.png" alt="The Weather page of Settings" width="520">
+</p>
+
+### Themes
+
+Sixteen themes, from light and dark to Nord, Dracula, Solarized, Gruvbox, Catppuccin, Tokyo Night, Rosé Pine, Monokai and high contrast. Point at a theme in Settings to preview it on the widget, and click to keep it. Opacity and the border colour can be set too.
+
+<p align="center">
+  <img src="docs/media/themes.gif" alt="Pointing at themes in Settings recolours the widget" width="360">
+</p>
+
+![Six of the themes](docs/media/themes.png)
+
+<p align="center"><img src="docs/media/settings-appearance.png" alt="The Appearance page of Settings, with the theme picker" width="640"></p>
+
+### Click through and auto hide
+
+**Click through** lets clicks pass to the window underneath. A coloured border shows it is on, and the widget fades while the pointer is over it. **Auto hide** slides the widget to the nearest screen edge, leaves a thin sliver, glows when something new arrives, and brings the widget back when the pointer touches it. It stays out while a call rings. Turning one on turns the other off.
+
+<p align="center">
+  <img src="docs/media/click-through.gif" alt="With click through on, the widget fades under the pointer" width="360">
+  <img src="docs/media/widget-light.png" alt="The light theme" width="260">
+</p>
+
+### Alerts and quiet hours
+
+Alerts are set for each row: everything new, only urgent things (a call, a blocked agent, a failed build, an overdue task) or nothing. **Quiet hours**, such as 18:00 to 08:00, show new things on the widget but hold notifications back. **Do not disturb** stops flashes, the edge glow and notifications, and **Snooze** hides a row for an hour or until 08:00 tomorrow. Both are in the tray menu. A daily summary is one notification a day.
+
+<p align="center"><img src="docs/media/settings-alerts.png" alt="The Alerts page of Settings" width="640"></p>
+
+### Backups
+
+**Settings, Export and import** saves how the widget looks and which integrations are set up to an encrypted file, and loads it again, for example on a new computer. Tokens are left out unless you choose to include them.
+
+### Setup
+
+A welcome window shows what Noti set up, what is left for you, and a short tour you can skip.
+
+<p align="center"><img src="docs/media/welcome.png" alt="The welcome window" width="300"></p>
 
 ## Install
 
-Choose the build for your system. On Linux the choice depends on your desktop, because GNOME does not let an ordinary app stay above other windows or hide at a screen edge.
+### macOS and Linux
 
-| System | Use | Download |
-|---|---|---|
-| Windows 10 or 11 | The Windows app | `Noti-VERSION-win-x64.exe` |
-| macOS 12 or later | The Mac app | `Noti-VERSION-mac-arm64.dmg` (Apple silicon) or `mac-x64.dmg` (Intel) |
-| Linux with **GNOME** (Ubuntu, Fedora Workstation, Debian, Arch with GNOME) | The **GNOME extension** | `noti@ciaranm949.github.io.shell-extension.zip` |
-| Linux with **KDE Plasma, XFCE, Cinnamon, MATE, LXQt, i3 or another desktop** | The **Linux app** | `Noti-VERSION-linux-x86_64.AppImage`, `Noti-VERSION-linux-amd64.deb`, or the `arm64` versions |
+```sh
+curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh
+```
 
-All downloads are on the [releases page](https://github.com/ciaranm949/noti/releases). More detail for Linux is in [Linux](docs/linux.md).
+On macOS it installs the app. On Linux with GNOME it installs the GNOME extension; on other desktops it installs the app, as a `.deb` on Debian and Ubuntu and an AppImage elsewhere. Add `-s -- --app` after `sh` to install the app on GNOME, or `--dry-run` to see what it would do.
 
 ### Windows
 
-Run the installer. It installs for your user, starts Noti and starts it at login. The app is not signed yet, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**. If PowerShell scripts are turned off, as they are by default in Windows PowerShell, the welcome window offers to allow them for your user so the terminal hook can run.
+```powershell
+irm https://ciaranm949.github.io/noti/install.ps1 | iex
+```
 
-### macOS
+### GNOME extension
 
-Open the `.dmg` and drag **Noti** to Applications. The app is not notarised yet, so macOS stops it the first time. Open it once, then go to System Settings › Privacy & Security, scroll down and click **Open Anyway** beside Noti. On macOS 14 and earlier you can instead right click Noti and choose **Open**.
-
-To show Teams and Outlook counts, Noti reads their badges from the Dock, which needs Accessibility. The welcome window has an **Allow** button that opens the right settings page: turn Noti on there. macOS asks separately the first time Noti reads Reminders.
-
-### Linux with GNOME: the extension
+The one line command above installs it on GNOME. To do it by hand, download `noti@ciaranm949.github.io.shell-extension.zip` from the [releases page](https://github.com/ciaranm949/noti/releases) and run:
 
 ```sh
 gnome-extensions install --force noti@ciaranm949.github.io.shell-extension.zip
 ```
 
-Log out and back in once. Later updates install from the tray menu without a logout. GNOME Shell 46 (Ubuntu 24.04) is tested. GNOME 47 and 48 are listed as supported but have not been tested yet. Needs `python3`, `openssl` and `curl`, which GNOME distributions include.
+Log out and back in once. Later updates install from the tray menu without a logout. It needs `python3`, `openssl` and `curl`, which GNOME distributions include.
 
-To build from source instead, run `./install.sh` in a clone of this repository. It also offers to install herdr and Noti for Chrome, and `./install.sh --uninstall` removes everything.
+### Manual downloads
 
-### Linux with any other desktop: the app
+Every file is on the [releases page](https://github.com/ciaranm949/noti/releases), with a `SHA256SUMS` file.
 
-- **Debian, Ubuntu and derivatives:** `sudo apt install ./Noti-VERSION-linux-amd64.deb`
-- **Any other distribution:** make the AppImage executable and run it: `chmod +x Noti-*.AppImage && ./Noti-*.AppImage`. Fedora, openSUSE and Arch users can use this directly. On first run Noti adds itself to your app menu, so keep the AppImage where it is, or run it once more after moving it.
-
-The app needs a system tray (KDE, XFCE, Cinnamon, MATE and most others have one) and an X11 session or XWayland, which Wayland desktops provide. It shows the widget above your windows, starts at login if you choose, and updates itself when installed as an AppImage. If you run it on GNOME it tells you to use the extension instead. On Ubuntu 24.04 and later an AppImage needs `--no-sandbox` because of an AppArmor restriction; use the `.deb` there to avoid that.
-
-## Getting started
-
-1. Start Noti. It sets up what needs no decision from you and tells you what it did: Coding agent hooks, a terminal hook, the `noti` command and GitHub sign in through the GitHub CLI if you use it.
-2. Open **Settings** from the tray icon. **Setup** lists every step with a button for anything left, and each service has its own page with a guide, masked fields and a **Test** button.
-3. For Teams, Outlook and other mail and chat tabs in Chrome, open the Chrome extension's page in Settings, under **Integrations**. Without it Noti still reads the Teams and Outlook desktop apps.
-
-<p>
-  <img src="docs/screenshots/prefs-setup.png" width="48%" alt="The Setup page of Settings">
-  <img src="docs/screenshots/prefs-rows.png" width="48%" alt="The Rows page of Settings">
-</p>
-
-## Screenshots
-
-| | |
+| System | File |
 |---|---|
-| **Claude sessions.** Click the Claude or Codex row to see each session: waiting for permission, running or done. | <img src="docs/screenshots/widget-claude.png" alt="Claude sessions"> |
-| **GitHub.** Your pull requests with their checks, and reviews asked of you. | <img src="docs/screenshots/widget-prs.png" alt="Pull requests"> |
-| **Meetings.** The next meeting counts down and turns orange ten minutes before. | <img src="docs/screenshots/widget-meeting.png" alt="Meetings"> |
-| **Teams list.** Which Teams sections have something new. Click one to open it. | <img src="docs/screenshots/widget-teams.png" alt="Teams list"> |
-| **Agents.** If you use herdr: each workspace and its status, grouped by machine. | <img src="docs/screenshots/widget-agents.png" alt="Agent list"> |
-| **Compact.** A row of icons, with the same lists and call alert. | <img src="docs/screenshots/widget-compact-agents.png" alt="Compact layout"> |
-| **Strip and dot.** Even smaller layouts. | <img src="docs/screenshots/widget-strip.png" alt="Strip layout"> <img src="docs/screenshots/widget-dot.png" alt="Dot layout"> |
-| **Click through.** A coloured border shows that clicks pass to the window underneath. | <img src="docs/screenshots/widget-click-through.png" alt="Click through mode"> |
-| **Tray menu.** What you change often: do not disturb, snooze and updates, and, outside the System tray layout, show or hide and click through. Everything else is in Settings. | <img src="docs/screenshots/tray-shortcuts.png" alt="Tray menu"> |
+| Windows 10 or 11 | `Noti-VERSION-win-x64.exe` |
+| macOS 12 or later | `Noti-VERSION-mac-arm64.dmg` (Apple silicon) or `Noti-VERSION-mac-x64.dmg` (Intel) |
+| Linux with GNOME | `noti@ciaranm949.github.io.shell-extension.zip` |
+| Linux with another desktop | `Noti-VERSION-linux-x86_64.AppImage`, `Noti-VERSION-linux-amd64.deb`, or the `arm64` versions |
 
-![All 16 themes](docs/screenshots/themes.png)
+The apps are not signed yet. On Windows, SmartScreen may warn: choose **More info**, then **Run anyway**. On macOS, open Noti once, then go to System Settings, Privacy & Security and click **Open Anyway** beside Noti. To show Teams and Outlook counts, macOS needs Accessibility turned on for Noti, and the welcome window has an **Allow** button that opens the right page. On Linux, `sudo apt install ./Noti-VERSION-linux-amd64.deb` installs the `.deb`. For the AppImage, run `chmod +x Noti-*.AppImage && ./Noti-*.AppImage`; on Ubuntu 24.04 and later it needs `--no-sandbox` because of an AppArmor restriction, so use the `.deb` there.
 
-## Documentation
+More detail is in [Install](docs/install.md) and [Linux](docs/linux.md).
 
-- [Linux](docs/linux.md): which build to use, and what differs between them
-- [Using Noti](docs/usage.md): shortcuts, layouts, auto hide, alerts and updates
-- [Integrations](docs/integrations.md): every service, with setup steps
-- [How it works](docs/how-it-works.md): where each row gets its data
-- [Development](docs/development.md): building, testing and releasing
-- [Testing](docs/testing.md): what has been tested on which system
-- [Security](SECURITY.md): reporting a problem, and what Noti protects
+### Noti for Chrome
+
+The extension reads Teams and Outlook on the web, and Gmail, Slack, Discord, WhatsApp Web and Telegram Web, and passes unread counts, calls and meetings to Noti. Without it, Noti still reads the Teams and Outlook desktop apps.
+
+- **Chrome Web Store:** coming soon.
+- **Load it yourself:**
+  1. Start Noti. Open **Settings**, then **Integrations**, then the Chrome extension page, or choose **Set up Chrome extension** in the welcome window. Noti opens `chrome://extensions` and shows the folder to use.
+  2. Turn on **Developer mode** in Chrome.
+  3. Choose **Load unpacked** and pick that folder.
+
+  Or download `noti-chrome-extension.zip` from the releases page, unzip it, and load the folder the same way. On GNOME, `./install.sh` in a clone of this repository installs it through a Chrome policy instead.
+
+## Platforms
+
+| | Windows 10 and 11 | macOS 12 and later | Linux with GNOME | Linux with another desktop |
+|---|---|---|---|---|
+| Build | App | App | GNOME extension | App |
+| Stays above windows, auto hide, click through | Yes | Yes | Yes | Yes, through X11 or XWayland |
+| Tray icon | Notification area | Menu bar | Top bar | System tray |
+| Teams and Outlook desktop apps | Yes | Yes | Notifications only | No |
+| Chrome extension | Yes | Yes | Yes | Yes |
+| Tested | Real hardware and CI | Real hardware and CI | GNOME Shell 46 in CI; 47 and 48 not tested | Headless GNOME session in CI; KDE, XFCE and Sway not tested |
+
+[Testing](docs/testing.md) says what has been checked on which system.
+
+## Integrations
+
+Generated from `core/catalog.js`. Each one has its own page in Settings with a guide, and [Integrations](docs/integrations.md) has the steps.
+
+**Chat and mail**
+
+- Microsoft Teams: Unread chats and mentions, and incoming calls with the caller's name.
+- Outlook: Unread mail in Outlook, and your Outlook calendar for meetings.
+- Gmail: Unread mail in a Gmail tab. Through the Chrome extension.
+- Slack: Unread messages in a Slack tab. Through the Chrome extension.
+- Discord: Unread messages in a Discord tab. Through the Chrome extension.
+- WhatsApp: Unread chats and incoming calls, from WhatsApp Web in Chrome or the WhatsApp app.
+- Telegram: Unread chats in Telegram Web. Through the Chrome extension.
+- Messages (macOS only): Unread iMessages and texts, from the Messages app.
+- FaceTime (macOS only): Incoming FaceTime and iPhone calls with the caller's name, and missed calls.
+- App badges: The unread badge of any other app, such as Signal or a mail app.
+
+**Meetings**
+
+- Calendar: A countdown to your next meeting, and a reminder five minutes before.
+
+**Developer tools**
+
+- GitHub: Pull requests with failing checks, reviews asked of you and failed Actions runs.
+- GitLab: Merge requests that need your review, and ones with conflicts.
+- Jenkins: Failed and running builds.
+- Sentry: New and unresolved errors in your projects.
+- Vercel: Failed and running deployments.
+- Netlify: Failed and running deploys.
+- PagerDuty: Open incidents assigned to you.
+
+**AI agents and terminal**
+
+- Claude Code: Whether each session is working, waiting for you or done.
+- Codex: Whether each Codex session in the terminal or an editor is working, waiting for you or done.
+- ChatGPT app: Codex sessions started in the ChatGPT desktop app, kept apart from Codex in the terminal. Connected with Codex.
+- Gemini CLI: Whether each Gemini CLI session is working, waiting for you or done.
+- Copilot CLI: Whether each GitHub Copilot CLI session is working, waiting for you or done.
+- Cursor CLI: Whether each Cursor agent session is working or done. Cursor's hooks are less complete in the terminal.
+- opencode: Whether each opencode session is working, waiting for you or done, through a small plugin.
+- Grok: Whether each Grok Build session is working or done.
+- Ollama: The models Ollama has loaded. The row shows only while Ollama is running.
+- Agents in herdr: If you use herdr: the coding agents in its panes, on this computer and your other machines.
+- Terminal commands: Commands that run longer than ten seconds, then whether they passed.
+
+**Tasks and projects**
+
+- TickTick: Tasks due today, and overdue ones.
+- Todoist: Tasks due today, and overdue ones.
+- Microsoft To Do: Tasks due today, and overdue ones.
+- Apple Reminders (macOS only): Reminders due today, and overdue ones.
+- Asana: Tasks assigned to you that are due.
+- Linear: Issues assigned to you.
+- Jira: Issues assigned to you.
+- Notion: Tasks from a Notion database that are due.
+
+**This computer**
+
+- System: Low battery, a nearly full disk and a dropped VPN.
+
+**Everyday**
+
+- Weather: The temperature and today's forecast where you are, at the top of the widget.
 
 ## Privacy
 
-Noti runs on your computer and talks to the services you set up, directly. The Chrome extension sends what it reads only to Noti on `127.0.0.1`. Credentials are kept in a file only you can read, and are never exported. See the [privacy policy](docs/webstore/privacy.md).
+Noti runs on your computer and talks directly to the services you set up. The only other call it makes is to Open-Meteo for weather, which receives the coordinates of the place you chose. Noti also checks GitHub for new releases of itself. The Chrome extension sends what it reads, such as unread counts, meeting titles and times and a caller's name, only to Noti on `127.0.0.1`, and nothing to any server. Credentials are kept in a file only you can read, and are never exported unless you choose to include them in an encrypted backup. Read the [privacy policy](https://ciaranm949.github.io/noti/privacy.html) and [Security](SECURITY.md).
 
-## Troubleshooting
+## Documentation
 
-- **Nothing appears after installing on Linux:** log out and back in once, then check that `gnome-extensions info noti@ciaranm949.github.io` reports `ACTIVE`.
-- **Chrome extension does not install:** make sure Noti is running and restart Chrome. `chrome://policy` should list `ExtensionInstallForcelist`.
+- [Using Noti](docs/usage.md): shortcuts, layouts, auto hide, alerts and updates
+- [Integrations](docs/integrations.md): every service, with setup steps
+- [Install](docs/install.md): one line commands, manual downloads and what the scripts do
+- [Linux](docs/linux.md): which build to use, and what differs between them
+- [How it works](docs/how-it-works.md): where each row gets its data
+- [Testing](docs/testing.md): what has been tested on which system
+- [Development](docs/development.md): building, testing and releasing
+- [Security](SECURITY.md): reporting a problem, and what Noti protects
+
+## Building from source
+
+You need Node.js and, for the GNOME extension, Python 3.
+
+```sh
+make lint         # static checks and unit tests
+make build        # dist/: the GNOME extension and Chrome extension zips
+make install      # build and install the GNOME extension and Chrome extension for this user
+make shell-test   # headless GNOME Shell test (needs GNOME Shell)
+make media        # redraw the images in docs/media from sample data (needs ffmpeg and Pillow)
+
+cd desktop
+npm ci
+npm test                                  # unit tests
+npm start                                 # run the Windows, macOS or Linux app
+npx electron . --self-test=self-test      # checks against sample data, with screenshots
+npm run dist                              # an installer for this system, in desktop/dist
+```
+
+See [Development](docs/development.md) and [CONTRIBUTING.md](CONTRIBUTING.md). The images in this file come from `make media`, which runs the app on sample data and never captures your screen.
+
+## Troubleshooting and uninstalling
+
+- **Nothing appears after installing on GNOME:** log out and back in once, then check that `gnome-extensions info noti@ciaranm949.github.io` reports `ACTIVE`.
+- **The Chrome extension does not show anything:** make sure Noti is running, then reload the extension in `chrome://extensions` and the tab.
 - **A Teams or Outlook count looks wrong:** open DevTools on that tab and look for `[noti]` console lines, which say how each reading was made.
 - **A service shows an error:** open its page in Settings and press **Test**.
 - **Linux logs:** `journalctl --user -b -o cat | grep noti:`
-- **The Agents row is missing:** it is only for agents running in herdr, an optional tool. Without herdr your agents have their own rows once they are connected (Settings, Agents). If you do use herdr, make sure it is running (`herdr status`).
+- **The Agents row is missing:** it is only for agents running in herdr, an optional tool. Without herdr your agents have their own rows once they are connected (Settings, Agents).
 
 To remove Noti, first run `noti disconnect APP` for each agent you connected (`claude`, `codex`, `gemini`, `copilot`, `cursor`, `opencode`, `grok`) to take out its hooks. Then:
 
-- **Windows:** **Settings > Apps**. This also removes the `noti` command and start at login. The terminal hook block in your PowerShell profile stays and does nothing without `noti`.
+- **Windows:** **Settings > Apps**. This also removes the `noti` command and start at login.
 - **macOS:** delete Noti.app, and `/usr/local/bin/noti` if you installed the command.
-- **GNOME extension:** `./install.sh --uninstall` removes the extension, the Chrome policy and Noti's data, and keeps `~/.config/noti/config.json` (your saved credentials) until you delete it.
-- **Linux app:** `sudo apt remove noti` for the `.deb`, or delete the AppImage. Also delete `~/.config/autostart/noti.desktop`, `~/.local/share/applications/noti.desktop` and `~/.local/bin/noti`.
+- **GNOME extension:** `./install.sh --uninstall` removes the extension, the Chrome policy and Noti's data, and keeps `~/.config/noti/config.json` until you delete it.
+- **Linux app:** `sudo apt remove noti` for the `.deb`, or delete the AppImage, `~/.config/autostart/noti.desktop`, `~/.local/share/applications/noti.desktop` and `~/.local/bin/noti`.
 
-On every system, remove the `# >>> noti shell hook >>>` block from your shell startup file if you no longer want it, or run `noti setup no-shell` first.
+On every system, remove the `# >>> noti shell hook >>>` block from your shell startup file, or run `noti setup no-shell` first.
 
-## Contributing and licence
+## Licence
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Noti is released under the [MIT licence](LICENSE). The desktop app includes Electron and Chromium, whose licences are shown in the app's `LICENSES.chromium.html`.
+Noti is released under the [MIT licence](LICENSE). The desktop app includes Electron and Chromium, whose licences are shown in the app's `LICENSES.chromium.html`.

@@ -58,14 +58,18 @@ const INTEGRATIONS = [
 // extension is loaded from a folder in developer mode.
 const CHROME_STORE_URL = '';
 const selfTestDir = process.argv.find(a => a.startsWith('--self-test='))?.slice('--self-test='.length) ?? null;
+// --capture=FOLDER draws the README and store images from sample data (lib/capture.js).
+const captureDir = process.argv.find(a => a.startsWith('--capture='))?.slice('--capture='.length) ?? null;
+// Both modes run on a throwaway data folder, without the real integrations.
+const sampleMode = Boolean(selfTestDir || captureDir);
 
-if (selfTestDir) {
+if (sampleMode) {
     // A throwaway data folder, so a test never touches real settings.
     app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'noti-selftest-')));
 }
 // A second copy only tells the first to show its widget, then exits.
 // app.quit() would let startup carry on, so exit at once.
-const primary = Boolean(selfTestDir) || app.requestSingleInstanceLock();
+const primary = sampleMode || app.requestSingleInstanceLock();
 if (!primary)
     app.exit(0);
 
@@ -93,13 +97,13 @@ const GLOW_MS = 2600;
 class NotiApp {
     constructor() {
         this.dir = app.getPath('userData');
-        this.port = Number(process.env.NOTI_PORT) || (selfTestDir ? PORT + 9 : PORT);
+        this.port = Number(process.env.NOTI_PORT) || (sampleMode ? PORT + 9 : PORT);
         this.settings = new Settings(this.dir);
         this.herdr = new Herdr(this.dir);
         this.desktop = desktopReader();
         this.model = new Model({
             settings: this.settings, dir: this.dir, version: app.getVersion(), desktop: this.desktop, herdr: this.herdr,
-            port: this.port, host: this.host(), offline: Boolean(selfTestDir),
+            port: this.port, host: this.host(), offline: sampleMode,
         });
         this.server = new Server(this.model, this.port);
         this.model.server = this.server;
@@ -130,7 +134,7 @@ class NotiApp {
                 ? `Port ${this.port} is in use, so Claude, Codex, jobs and the Chrome extension cannot reach Noti. Is Noti already running?`
                 : e.message;
             console.error(`noti: cannot listen on port ${this.port}: ${e.message}`);
-            if (!selfTestDir)
+            if (!sampleMode)
                 dialog.showErrorBox('Noti', message);
         }
         this.createWindow();
@@ -176,7 +180,7 @@ class NotiApp {
             this.updateMenuSoon();
         });
         this.model.start();
-        if (!selfTestDir) {
+        if (!sampleMode) {
             this.desktop.start();
             this.herdr.start();
             this.registerShortcuts();
@@ -2036,5 +2040,10 @@ app.whenReady().then(async () => {
         const {selfTest} = await import('./lib/selftest.js');
         const failed = await selfTest(noti, selfTestDir);
         app.exit(failed ? 1 : 0);
+    }
+    if (captureDir) {
+        const {capture} = await import('./lib/capture.js');
+        await capture(noti, captureDir);
+        app.exit(0);
     }
 });

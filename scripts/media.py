@@ -313,16 +313,10 @@ def store(stills, seq):
     draw.text((640, 620), 'Nothing is sent to any server.', font=font(34, True), fill=ACCENT, anchor='mm')
     save(canvas.convert('RGB'), STORE / 'screenshot-5.png')
 
-    # The small promo tile.
-    tile = backdrop((440, 280))
-    icon = Image.open(root / 'chrome-extension' / 'icons' / 'noti-128.png').convert('RGBA')
-    tile.alpha_composite(icon, (36, 36))
-    draw = ImageDraw.Draw(tile)
-    draw.text((36, 190), 'Noti for Chrome', font=font(34, True), fill=(255, 255, 255), anchor='lm')
-    draw.text((36, 236), 'Counts and calls in Noti', font=font(19), fill=(196, 198, 210), anchor='lm')
-    widget = fit(still('store-counts'), height=150)
-    place(tile, widget, (440 - widget.width - 24, 30), blur=10, drop=6)
-    save(tile.convert('RGB'), STORE / 'promo-small.png')
+    # The small promo tile is laid out in HTML, with the site's fonts, and
+    # rendered by store/chrome/promo/render.sh from the store-counts still.
+    shutil.copy(capture / 'stills' / 'store-counts.png', STORE / 'promo' / 'widget.png')
+    subprocess.run(['sh', str(STORE / 'promo' / 'render.sh')], check=True)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<!-- The Chrome Web Store's small promo tile, 440x280. Rendered to
+     promo-small.png by store/chrome/promo/render.sh. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Noti promo tile</title>
+<style>
+  @font-face { font-family: Plex; src: url(../../../site/fonts/ibm-plex-sans-latin-400-normal.woff2); font-weight: 400; }
+  @font-face { font-family: Plex; src: url(../../../site/fonts/ibm-plex-sans-latin-600-normal.woff2); font-weight: 600; }
+  @font-face { font-family: PlexMono; src: url(../../../site/fonts/ibm-plex-mono-latin-400-normal.woff2); }
+  html, body { margin: 0; }
+  body { width: 440px; height: 280px; overflow: hidden; background: #f3f0e8; color: #1a1a1a; font-family: Plex, sans-serif; }
+  .tile { display: flex; align-items: center; height: 100%; padding: 0 22px 0 28px; box-sizing: border-box; gap: 18px; }
+  .text { flex: 1; min-width: 0; }
+  .label { font-family: PlexMono, monospace; font-size: 11px; letter-spacing: .04em; color: #6b6459; margin: 0 0 10px; }
+  h1 { font-size: 46px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; margin: 0 0 14px; }
+  p { font-size: 15px; line-height: 1.35; margin: 0; }
+  .rule { width: 28px; height: 3px; background: #e8710a; margin: 0 0 14px; }
+  img { width: 196px; height: auto; flex: none; filter: drop-shadow(0 6px 14px rgba(40, 30, 10, .22)); }
+</style>
+</head>
+<body>
+<div class="tile">
+  <div class="text">
+    <p class="label">FOR CHROME</p>
+    <h1>Noti</h1>
+    <div class="rule"></div>
+    <p>Unread counts and calls from your browser tabs, on your desktop.</p>
+  </div>
+  <img src="widget.png" alt="">
+</div>
+</body>
+</html>

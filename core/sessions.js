@@ -86,6 +86,27 @@ export function herdrPanes(agents) {
     return new Set(agents.filter(a => a.machine === null && SESSION_APPS[a.agent]).map(a => `${a.agent}|${a.pane}`));
 }
 
+// Codex runs its hooks from a background app server, which keeps the
+// HERDR_PANE_ID of the pane it was first started from. So a hook can name a
+// pane that has closed or moved. When a session's pane is not one where herdr
+// sees that app, it is linked to the herdr pane running the same app in the
+// same folder, if there is exactly one. Returns true when a pane changed.
+export function linkSessionsToHerdr(sessions, agents) {
+    const local = agents.filter(a => a.machine === null && SESSION_APPS[a.agent]);
+    const open = new Set(local.map(a => `${a.agent}|${a.pane}`));
+    let changed = false;
+    for (const session of sessions.values()) {
+        if (!session.pane || open.has(`${session.app}|${session.pane}`) || !session.cwd)
+            continue;
+        const matches = local.filter(a => a.agent === session.app && a.cwd === session.cwd);
+        if (matches.length === 1) {
+            session.pane = matches[0].pane;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 function openInHerdr(session, open) {
     return Boolean(session.pane) && open.has(`${session.app}|${session.pane}`);
 }

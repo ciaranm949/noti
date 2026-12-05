@@ -2174,7 +2174,8 @@ export default class NotiWidget {
     }
 
     _seeHerdrSessions() {
-        if (seeSessionsInHerdr(this._sessions, herdrPanes(this._localAgents)))
+        const linked = linkSessionsToHerdr(this._sessions, this._localAgents);
+        if (seeSessionsInHerdr(this._sessions, herdrPanes(this._localAgents)) || linked)
             this._saveLater('sessions.json', this._sessions);
     }
 

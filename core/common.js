@@ -126,6 +126,7 @@ export function parseAgents(agentOut, workspaceOut, machine) {
         completion: a.completion_seq ?? null,
         focused: Boolean(a.focused),
         workspace: labels.get(a.workspace_id) || (a.cwd ?? '').split(/[\\/]/).filter(Boolean).pop() || a.pane_id,
+        cwd: String(a.cwd ?? ''),
     }));
 }
 

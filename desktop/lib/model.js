@@ -21,7 +21,7 @@ import {WEB_APPS, parseWebAppEntry} from '../shared/core/webapps.js';
 import {PROVIDER_LIST, PROVIDERS, parseProvider, providerConfigured, providerError, runProvider} from '../shared/core/providers.js';
 import {expireJobs, parseJob, seeJob, setJob, summarizeJobs} from '../shared/core/jobs.js';
 import {MEETING_REMIND_MINUTES, MEETING_SOON_MINUTES, meetingWhen, upcomingMeetings} from '../shared/core/meetings.js';
-import {SESSION_APPS, applyHookEvent, forgetOldSessions, herdrPanes, hookPane, markSessionSeen, seeSessionsInHerdr, summarizeApp} from '../shared/core/sessions.js';
+import {SESSION_APPS, applyHookEvent, forgetOldSessions, herdrPanes, hookPane, linkSessionsToHerdr, markSessionSeen, seeSessionsInHerdr, summarizeApp} from '../shared/core/sessions.js';
 import {
     digestDue, digestText, dndActive, isSnoozed, mayAlert, mostUrgent, orderRows, pruneSnoozed, quietActive, snoozeEnd, waitingRows,
 } from '../shared/core/qol.js';
@@ -418,7 +418,8 @@ export class Model extends EventEmitter {
     }
 
     seeHerdrSessions() {
-        if (seeSessionsInHerdr(this.sessions, herdrPanes(this.herdr.local)))
+        const linked = linkSessionsToHerdr(this.sessions, this.herdr.local);
+        if (seeSessionsInHerdr(this.sessions, herdrPanes(this.herdr.local)) || linked)
             this.saveLater('sessions.json', this.sessions);
     }
 

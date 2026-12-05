@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {applyHookEvent, forgetOldSessions, herdrPanes, hookPane, markSessionSeen, seeSessionsInHerdr, summarizeApp, SESSION_FORGET_MS} from '../sessions.js';
+import {applyHookEvent, forgetOldSessions, herdrPanes, hookPane, linkSessionsToHerdr, markSessionSeen, seeSessionsInHerdr, summarizeApp, SESSION_FORGET_MS} from '../sessions.js';
 
 const event = (name, extra = {}) => ({hook_event_name: name, session_id: 's1', cwd: '/home/u/src/api', ...extra});
 
@@ -107,4 +107,22 @@ test('a session resumed outside herdr loses its pane', () => {
     applyHookEvent(sessions, 'claude', event('UserPromptSubmit'), 1, 'w1:p1');
     assert.equal(applyHookEvent(sessions, 'claude', event('UserPromptSubmit'), 2), true);
     assert.equal(sessions.get('claude|s1').pane, '');
+});
+
+test('a Codex session whose hook names a stale pane joins the herdr pane in its folder', () => {
+    // Codex hooks run from its app server, which keeps the pane it started in.
+    const sessions = new Map();
+    applyHookEvent(sessions, 'codex', {session_id: 's', hook_event_name: 'Stop', cwd: '/work/a'}, 1, 'w16:p1');
+    const agents = [
+        {machine: null, agent: 'codex', pane: 'w1Z:p1', cwd: '/work/a'},
+        {machine: null, agent: 'codex', pane: 'wW:p1', cwd: '/work/b'},
+    ];
+    assert.equal(linkSessionsToHerdr(sessions, agents), true);
+    assert.equal(sessions.get('codex|s').pane, 'w1Z:p1');
+    assert.equal(summarizeApp(sessions, 'codex', herdrPanes(agents)).sessions.length, 0);
+    // Two panes in the same folder are left alone, as is a pane herdr knows.
+    sessions.get('codex|s').pane = 'gone:p1';
+    assert.equal(linkSessionsToHerdr(sessions, [...agents, {machine: null, agent: 'codex', pane: 'x:p1', cwd: '/work/a'}]), false);
+    sessions.get('codex|s').pane = 'wW:p1';
+    assert.equal(linkSessionsToHerdr(sessions, agents), false);
 });

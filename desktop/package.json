@@ -38,7 +38,9 @@
       "shared/icons/**",
       "assets/**",
       "package.json",
-      "shared/shell/**"
+      "shared/shell/**",
+      "native/caret.ps1",
+      "native/caret.py"
     ],
     "directories": {
       "buildResources": "build",
@@ -104,7 +106,8 @@
       "cli.js",
       "lib/**",
       "shared/core/**",
-      "shared/shell/**"
+      "shared/shell/**",
+      "native/**"
     ],
     "extraResources": [
       {

@@ -1,3 +1,4 @@
+import Atspi from 'gi://Atspi';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -45,6 +46,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/common.js
 // @include core/tour.js
 // @include core/unseen.js
+// @include core/typing.js
 
 // Updates are event driven. This slow poll only recovers from missed events.
 const SAFETY_POLL_SECONDS = 30;
@@ -71,6 +73,7 @@ const MODIFIER_NAMES = [
     [Clutter.ModifierType.SHIFT_MASK, 'Shift', 'Shift'],
 ];
 const HOVER_POLL_MS = 80;
+const TYPING_POLL_MS = 100;
 const DRAG_THRESHOLD = 6;
 const SNAP_DISTANCE = 70;
 const WEB_PORT = 47821;
@@ -364,6 +367,7 @@ export default class NotiWidget {
                 this._excludeAutoHide('auto-hide');
                 this._applyMode();
             },
+            'changed::dodge-typing', () => this._applyMode(),
             'changed::row-order', () => this._refresh(),
             'changed::snoozed', () => this._refresh(),
             'changed::dnd', () => this._syncMenu?.(),
@@ -424,6 +428,7 @@ export default class NotiWidget {
         this._armTimer = 0;
         this._stopRinging();
         this._stopHoverWatch();
+        this._stopTypingWatch();
         this._stopAutoHide();
         if (this._collapseTimer) {
             GLib.source_remove(this._collapseTimer);
@@ -583,7 +588,7 @@ export default class NotiWidget {
 
     // Registers an actor as clickable. It stays unreactive in click through mode.
     _hit(actor, onClick) {
-        actor.reactive = !this._settings.get_boolean('ghost');
+        actor.reactive = !this._settings.get_boolean('ghost') && !this._typing;
         this._hits.set(actor, onClick);
     }
 
@@ -1088,6 +1093,7 @@ export default class NotiWidget {
                 actor.reactive = true;
             this._actor.opacity = 255;
             this._stopHoverWatch();
+            this._stopTypingWatch();
             this._stopAutoHide();
             this._paint();
             this._reposition();
@@ -1099,18 +1105,23 @@ export default class NotiWidget {
         // An incoming call shows the widget even when it is hidden.
         this._actor.visible = !hidden || Boolean(this._ringing && this._settings.get_boolean('show-for-calls'));
         // Every clickable child must be unreactive too, or it would catch clicks.
-        this._actor.reactive = !ghost;
+        // Faded for typing counts as click through.
+        this._actor.reactive = !ghost && !this._typing;
         for (const actor of this._hits.keys())
-            actor.reactive = !ghost;
+            actor.reactive = !ghost && !this._typing;
         this._paint();
         this._actor.remove_all_transitions();
         this._hovered = false;
         // A click through widget looks as usual, and fades away under the pointer.
-        this._actor.opacity = 255;
+        this._actor.opacity = this._typing ? 0 : 255;
         if (ghost && !hidden)
             this._startHoverWatch();
         else
             this._stopHoverWatch();
+        if (this._settings.get_boolean('dodge-typing') && this._actor.visible)
+            this._startTypingWatch();
+        else
+            this._stopTypingWatch();
         if (this._settings.get_boolean('auto-hide') && this._actor.visible)
             this._startAutoHide();
         else
@@ -1131,7 +1142,7 @@ export default class NotiWidget {
             if (inside !== this._hovered) {
                 this._hovered = inside;
                 this._actor.ease({
-                    opacity: inside ? 0 : 255,
+                    opacity: inside || this._typing ? 0 : 255,
                     duration: 120,
                     mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                 });
@@ -1145,6 +1156,129 @@ export default class NotiWidget {
             GLib.source_remove(this._hoverTimer);
             this._hoverTimer = 0;
         }
+    }
+
+    // Out of the way of typing. Apps tell the accessibility bus when their
+    // text cursor moves, as the screen magnifier uses; the widget fades while
+    // that cursor is behind it, until it moves on or the pointer moves.
+    _startTypingWatch() {
+        if (this._typingTimer)
+            return;
+        this._dodge ??= new TypingDodge();
+        this._dodge.reset();
+        this._caret = null;
+        this._shellPid ??= new Gio.Credentials().get_unix_pid();
+        try {
+            Atspi.init();
+            this._caretListener = Atspi.EventListener.new(event => this._onCaretEvent(event));
+            this._caretListener.register('object:text-caret-moved');
+            this._caretListener.register('object:state-changed:focused');
+        } catch (e) {
+            console.warn(`Noti: the accessibility bus is not available, so the widget does not fade for typing (${e.message})`);
+            this._caretListener = null;
+            return;
+        }
+        // Another window: its text cursor is unknown until it moves.
+        this._focusSignal = global.display.connect('notify::focus-window', () => {
+            this._caret = null;
+        });
+        this._typingTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TYPING_POLL_MS, () => {
+            const [px, py] = global.get_pointer();
+            const [x, y] = this._actor.get_transformed_position();
+            const [width, height] = this._actor.get_transformed_size();
+            const keep = Boolean(this._ringing || this._openList || this._dragging);
+            if (keep)
+                this._dodge.reset();
+            const now = GLib.get_monotonic_time() / 1000;
+            this._setTyping(!keep && this._dodge.update(this._caret, {x, y, width, height}, {x: px, y: py}, now));
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _stopTypingWatch() {
+        if (this._typingTimer) {
+            GLib.source_remove(this._typingTimer);
+            this._typingTimer = 0;
+        }
+        if (this._caretListener) {
+            try {
+                this._caretListener.deregister('object:text-caret-moved');
+                this._caretListener.deregister('object:state-changed:focused');
+            } catch (_e) {
+                // The bus may be gone already.
+            }
+            this._caretListener = null;
+        }
+        if (this._focusSignal) {
+            global.display.disconnect(this._focusSignal);
+            this._focusSignal = 0;
+        }
+        this._caret = null;
+        this._dodge?.reset();
+        this._setTyping(false);
+    }
+
+    _onCaretEvent(event) {
+        try {
+            const source = event.source;
+            // The shell's own text fields: asking about them from inside the
+            // shell would wait on itself.
+            if (source.get_process_id() === this._shellPid)
+                return;
+            if (event.type.startsWith('object:state-changed:focused') && !event.detail1) {
+                this._caret = null;
+                return;
+            }
+            if (!source.get_state_set().contains(Atspi.StateType.EDITABLE)) {
+                this._caret = null;
+                return;
+            }
+            this._caret = this._caretRect(source);
+        } catch (_e) {
+            // The app went away, or does not answer.
+            this._caret = null;
+        }
+    }
+
+    // Where the text cursor is on screen. A Wayland app only knows places in
+    // its own window, so the window's place is added; an X11 app knows the screen.
+    _caretRect(source) {
+        const text = source.get_text_iface();
+        if (!text)
+            return null;
+        const window = global.display.focus_window;
+        const wayland = window && window.get_client_type() === Meta.WindowClientType.WAYLAND;
+        const kind = wayland ? Atspi.CoordType.WINDOW : Atspi.CoordType.SCREEN;
+        const offset = text.get_caret_offset();
+        let box = text.get_character_extents(offset, kind);
+        let x = box.x;
+        // After the last character there is none: use the end of the one before.
+        if ((box.height <= 0 || (box.x === 0 && box.y === 0)) && offset > 0) {
+            box = text.get_character_extents(offset - 1, kind);
+            x = box.x + box.width;
+        }
+        if (box.height <= 0 || box.height > 400 || (box.x === 0 && box.y === 0))
+            return null;
+        let y = box.y;
+        if (wayland) {
+            const frame = window.get_buffer_rect();
+            x += frame.x;
+            y += frame.y;
+        }
+        return {x, y, width: Math.max(box.width, 1), height: box.height};
+    }
+
+    // Faded for typing, clicks go to the app underneath, as in click through.
+    _setTyping(on) {
+        if (Boolean(this._typing) === on || !this._actor)
+            return;
+        this._typing = on;
+        const through = on || this._settings.get_boolean('ghost');
+        this._actor.reactive = !through;
+        for (const actor of this._hits.keys())
+            actor.reactive = !through;
+        this._actor.remove_all_transitions();
+        this._actor.ease({opacity: on || this._hovered ? 0 : 255, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
     }
 
     // Press starts a possible drag. If the pointer barely moves before release

@@ -23,7 +23,7 @@
     if (s.indexOf('win') !== -1 && s.indexOf('darwin') === -1) return 'p-windows';
     if (s.indexOf('mac') !== -1 && !/iphone|ipad/.test(s)) return 'p-macos';
     if (s.indexOf('linux') !== -1 || s.indexOf('x11') !== -1 || s.indexOf('cros') !== -1) {
-      return /gnome|ubuntu|fedora/.test(s) ? 'p-gnome' : 'p-linux';
+      return 'p-linux';
     }
     return 'p-macos';
   }

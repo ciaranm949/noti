@@ -15,19 +15,19 @@ What has been tested, and how. A feature that has only run in automated tests wi
 
 | Area | GNOME extension | Linux app | Windows | macOS |
 |---|---|---|---|---|
-| Widget, layouts, themes, auto hide | Auto | Auto (native Wayland) | Auto and Real | Auto |
-| Tray menu, settings window | Auto | Auto | Auto and Real | Auto |
-| `noti` command, jobs, shell hook | Auto | Auto | Real | Not yet |
-| Claude Code and Codex hooks | Auto | Auto | Auto | Auto |
-| Install, update and uninstall | Real | Not yet | Real | Not yet |
+| Widget, layouts, themes, auto hide | Auto | Auto (native Wayland) | Auto and Real | Auto and Real: auto hide, shortcuts, quit |
+| Tray menu, settings window | Auto | Auto | Auto and Real | Auto and Real |
+| `noti` command, jobs, shell hook | Auto | Auto and Real (AppImage, zsh) | Real | Real |
+| Claude Code and Codex hooks | Auto | Auto and Real: Codex connected on first run | Auto | Auto and Real: connected on first run, sessions shown |
+| Install, update and uninstall | Real | Not yet | Real | Install: Real (Gatekeeper was off). Update, uninstall: not yet |
 | Teams and Outlook desktop apps | Not available | Not available | Real: detected as running; counts not yet seen | Not yet |
 | Teams and Outlook in Chrome | Not yet | Not yet | Not yet | Not yet |
 | Mail and chat tabs in Chrome | Not yet | Not yet | Not yet | Not yet |
 | GitHub, Jenkins and other services | Sample data only | Sample data only | Sample data only | Sample data only |
 | Microsoft To Do sign in | Error path checked against Microsoft | Same | Same | Same |
-| Apple Reminders | Not available | Not available | Not available | Not yet |
-| Start at login | Not applicable | Auto | Real | Not yet |
-| Real KDE, XFCE, Cinnamon or Sway sessions | Not applicable | Not yet | Not applicable | Not applicable |
+| Apple Reminders | Not available | Not available | Not available | Permission prompt and denial: Real. Allowed: not yet |
+| Start at login | Not applicable | Auto | Real | Login item added: Real. Not yet seen at a login |
+| Real KDE, XFCE, Cinnamon or Sway sessions | Not applicable | Not yet. The AppImage ran on Linux Mint 22.3 under X11 with no Cinnamon shell running, so no tray | Not applicable | Not applicable |
 
 ## Before a public release
 

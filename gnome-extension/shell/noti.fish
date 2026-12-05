@@ -12,13 +12,16 @@ function _noti_preexec --on-event fish_preexec
     set -g _noti_pid
     _noti_ignored (string split ' ' -- $argv[1])[1]; and return
     set -g _noti_title $argv[1]
-    set -g _noti_count (math (string length -q -- $_noti_count; or echo 0) + 1)
+    set -q _noti_count; or set -g _noti_count 0
+    set -g _noti_count (math $_noti_count + 1)
     set -g _noti_id shell-$fish_pid-$_noti_count
     set -g _noti_flag (set -q TMPDIR; and echo $TMPDIR; or echo /tmp)/noti-shell-(id -u)-$fish_pid
     rm -f $_noti_flag
     set -l wait 10
     set -q NOTI_SHELL_MIN; and set wait $NOTI_SHELL_MIN
-    sh -c 'sleep "$1" && noti set "$2" --title "$3" --detail "$4" --status working --quiet && : > "$5"' _ $wait $_noti_id $_noti_title $PWD $_noti_flag >/dev/null 2>&1 &
+    # Once it starts reporting it ignores the prompt's kill, so the finish is
+    # never sent before the start.
+    sh -c 'sleep "$1" && trap "" TERM && : > "$5" && noti set "$2" --title "$3" --detail "$4" --status working --quiet' _ $wait $_noti_id $_noti_title $PWD $_noti_flag >/dev/null 2>&1 &
     set -g _noti_pid (jobs --last --pid)
     disown $_noti_pid 2>/dev/null
 end
@@ -26,7 +29,13 @@ end
 function _noti_postexec --on-event fish_postexec
     set -l code $status
     test -n "$_noti_pid"; or return
-    kill $_noti_pid >/dev/null 2>&1
+    # A report that has started is left to finish, at most a few seconds;
+    # one still waiting is stopped.
+    test -e $_noti_flag; or kill $_noti_pid >/dev/null 2>&1
+    for i in (seq 100)
+        kill -0 $_noti_pid 2>/dev/null; or break
+        sleep 0.05
+    end
     set -g _noti_pid
     test -e $_noti_flag; or return
     rm -f $_noti_flag

@@ -64,6 +64,7 @@ const SETTINGS = {
     alertRules: v => v !== null && typeof v === 'object' && Object.values(v).every(r => typeof r === 'string' && Object.hasOwn(ALERT_RULES, r)),
     rowOrder: v => Array.isArray(v) && v.every(s => typeof s === 'string'),
     autoHide: v => typeof v === 'boolean',
+    dodgeTyping: v => typeof v === 'boolean',
     digest: v => typeof v?.on === 'boolean' && Number.isInteger(v.hour) && v.hour >= 0 && v.hour <= 23,
     showForCalls: v => typeof v === 'boolean',
     corner: v => Number.isInteger(v) && v >= 0 && v <= 3,

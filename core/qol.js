@@ -91,27 +91,21 @@ export function putRowFirst(order, key) {
     return saved.length === 0 || saved.includes(key) ? saved : [key, ...saved];
 }
 
-// Moves a row one place up or down in the order.
-export function moveRow(keys, order, key, delta) {
+// Moves a row one place up or down in the order. shown, if given, is the
+// rows on screen (a search can hide some): the row then moves past the next
+// one of those, so each press visibly moves it.
+export function moveRow(keys, order, key, delta, shown = null) {
     const all = orderRows(keys, order);
-    const i = all.indexOf(key);
+    const visible = shown ? all.filter(k => k === key || shown.includes(k)) : all;
+    const i = visible.indexOf(key);
     const j = i + delta;
-    if (i < 0 || j < 0 || j >= all.length)
+    if (i < 0 || j < 0 || j >= visible.length)
         return all;
-    [all[i], all[j]] = [all[j], all[i]];
-    return all;
-}
-
-// Puts a row where another row is, for drag and drop.
-export function dropRow(keys, order, key, onto) {
-    const all = orderRows(keys, order).filter(k => k !== key);
-    const at = all.indexOf(onto);
-    if (at < 0)
-        return orderRows(keys, order);
-    // Dropping a row downwards lands after the target, upwards before it.
-    const before = orderRows(keys, order);
-    all.splice(before.indexOf(key) < before.indexOf(onto) ? at + 1 : at, 0, key);
-    return all;
+    const past = visible[j];
+    const rest = all.filter(k => k !== key);
+    const at = rest.indexOf(past) + (delta > 0 ? 1 : 0);
+    rest.splice(at, 0, key);
+    return rest;
 }
 
 // The most urgent look among rows, for the dot layout: 'ringing',

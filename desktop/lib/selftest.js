@@ -11,6 +11,7 @@ import {app, desktopCapturer, screen} from 'electron';
 import WebSocket from 'ws';
 
 import {setHooks} from '../cli.js';
+import {SOURCES} from '../shared/core/common.js';
 import {Settings} from './settings.js';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -96,6 +97,8 @@ export async function selfTest(noti, dir) {
         }
     };
     const {model, settings, win, port} = noti;
+    // A real text cursor must not fade the widget during the other checks.
+    settings.set('dodgeTyping', false);
     const base = `http://127.0.0.1:${port}`;
     const shot = async name => {
         await sleep(500);
@@ -250,6 +253,73 @@ export async function selfTest(noti, dir) {
         const drawn = /Agents|Connect/.test(text);
         noti.settingsWindow.close();
         report('settings', saved && mode === 0o600 && live && drawn, `saved=${saved} mode=${mode.toString(8)} live=${live} page drawn=${drawn}`);
+    });
+
+    // The rows page: the arrows reorder, the page shows the new order at
+    // once, and a search narrows the list with the arrows passing what it hides.
+    // Out of the way of typing: a text cursor behind the widget fades it and
+    // lets clicks through; moving the pointer brings it back until the next
+    // key; a cursor elsewhere leaves it. A fake cursor stands in for the helper.
+    await attempt('typing', async () => {
+        if (!noti.settingsData().typingAvailable) {
+            report('typing', true, 'no text cursor helper on this system, skipped');
+            return;
+        }
+        const cursor = screen.getCursorScreenPoint;
+        let pointer = {x: -10000, y: -10000};
+        screen.getCursorScreenPoint = () => pointer;
+        const fake = {caret: null, start() {}, stop() {}};
+        noti.stopTypingWatch();
+        noti.caretWatcher = fake;
+        settings.set('dodgeTyping', false);
+        settings.set('dodgeTyping', true);
+        const opacity = () => win.webContents.executeJavaScript('getComputedStyle(document.getElementById("widget")).opacity');
+        const b = win.getBounds();
+        fake.caret = {x: b.x - 300, y: b.y + 20, width: 2, height: 16};
+        await sleep(300);
+        const away = !model.typing;
+        fake.caret = {x: b.x + 30, y: b.y + 20, width: 2, height: 16};
+        await sleep(500);
+        const faded = model.typing && Number(await opacity()) < 0.1;
+        pointer = {x: -9000, y: -10000};
+        await sleep(400);
+        const back = !model.typing && Number(await opacity()) > 0.9;
+        fake.caret = {x: b.x + 38, y: b.y + 20, width: 2, height: 16};
+        await sleep(300);
+        const again = model.typing;
+        settings.set('dodgeTyping', false);
+        await sleep(200);
+        const off = !model.typing && !noti.typingTimer;
+        screen.getCursorScreenPoint = cursor;
+        noti.caretWatcher = null;
+        report('typing', away && faded && back && again && off, `away=${away} faded=${faded} pointer brings back=${back} next key=${again} off=${off}`);
+    });
+
+    await attempt('rows page', async () => {
+        await sleep(1000);
+        settings.set('rowOrder', []);
+        noti.openSettings('rows');
+        await sleep(1200);
+        const run = code => noti.settingsWindow.webContents.executeJavaScript(code);
+        const names = () => run('[...document.querySelectorAll("#page tbody tr td:nth-child(2)")].map(td => td.textContent).join("|")');
+        const first = (await names()).split('|');
+        await run(`document.querySelector('button[data-move="${Object.keys(SOURCES)[1]}:-1"]').click()`);
+        await sleep(300);
+        const moved = (await names()).split('|');
+        const saved = settings.get('rowOrder')[0] === Object.keys(SOURCES)[1];
+        await run('(() => { const s = document.querySelector("input.search"); s.value = "o"; s.dispatchEvent(new Event("input")); })()');
+        await sleep(200);
+        const found = (await names()).split('|');
+        // The second match moves above the first, past the rows the search hides.
+        const second = found[1];
+        await run('document.querySelectorAll("#page tbody button.move")[2].click()');
+        await sleep(300);
+        const after = (await names()).split('|');
+        const disabled = await run('document.querySelector("#page tbody button.move").disabled');
+        noti.settingsWindow.close();
+        settings.set('rowOrder', []);
+        const ok = moved[0] === first[1] && moved[1] === first[0] && saved && found.length < first.length && after[0] === second && disabled;
+        report('rows page', ok, `first=${first.slice(0, 2)} moved=${moved.slice(0, 2)} saved=${saved} search=${found.length}/${first.length} after=${after.slice(0, 2)}`);
     });
 
     // The integrations page: cards in categories, a search that narrows them,

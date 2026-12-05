@@ -68,7 +68,16 @@
         "LSUIElement": true,
         "NSAppleEventsUsageDescription": "Noti reads the Teams and Outlook badges from the Dock through System Events, and reminders that are due from the Reminders app."
       },
-      "hardenedRuntime": false
+      "hardenedRuntime": false,
+      "extraResources": [
+        {
+          "from": "shared/bin",
+          "to": "bin",
+          "filter": [
+            "noti-caret"
+          ]
+        }
+      ]
     },
     "win": {
       "target": [

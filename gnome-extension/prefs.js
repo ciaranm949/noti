@@ -543,6 +543,15 @@ export default class NotiPreferences extends ExtensionPreferences {
     _rowsPage() {
         const page = this._page('rows', 'Rows', 'view-list-symbolic');
         this._rowsPageWidget = page;
+        this._rowsQuery = '';
+        const search = new Gtk.SearchEntry({placeholder_text: 'Search rows, for example Teams or GitHub', hexpand: true});
+        const top = new Adw.PreferencesGroup({description: 'Use the arrows to reorder. Choose which rows can appear, which hide until they have something, and what each may alert you about. You can also snooze a row from the tray menu.'});
+        top.add(search);
+        page.add(top);
+        search.connect('search-changed', () => {
+            this._rowsQuery = search.get_text().trim().toLowerCase();
+            this._fillRows();
+        });
         this._fillRows();
         return page;
     }
@@ -552,12 +561,13 @@ export default class NotiPreferences extends ExtensionPreferences {
         const page = this._rowsPageWidget;
         if (this._rowsGroup)
             page.remove(this._rowsGroup);
-        const group = new Adw.PreferencesGroup({
-            title: 'Rows',
-            description: 'Use the arrows to reorder. Choose which rows can appear, which hide until they have something, and what each may alert you about. You can also snooze a row from the tray menu.',
-        });
+        const group = new Adw.PreferencesGroup({title: 'Rows'});
         const keys = Object.keys(SOURCES);
-        const order = orderRows(keys, this._settings.get_strv('row-order'));
+        const query = this._rowsQuery ?? '';
+        const order = orderRows(keys, this._settings.get_strv('row-order'))
+            .filter(key => searchMatches(SOURCES[key].name.toLowerCase(), query));
+        if (order.length === 0)
+            group.set_description('No row matches.');
         const rules = Object.keys(ALERT_RULES);
         order.forEach((key, i) => {
             const source = SOURCES[key];
@@ -566,7 +576,7 @@ export default class NotiPreferences extends ExtensionPreferences {
                 const button = new Gtk.Button({icon_name: icon, valign: Gtk.Align.CENTER, css_classes: ['flat'],
                     sensitive: delta < 0 ? i > 0 : i < order.length - 1, tooltip_text: delta < 0 ? 'Move up' : 'Move down'});
                 button.connect('clicked', () => {
-                    this._settings.set_strv('row-order', moveRow(keys, this._settings.get_strv('row-order'), key, delta));
+                    this._settings.set_strv('row-order', moveRow(keys, this._settings.get_strv('row-order'), key, delta, query ? order : null));
                     this._fillRows();
                 });
                 expander.add_suffix(button);

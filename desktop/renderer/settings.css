@@ -63,8 +63,13 @@ td select { width: 100%; max-width: 200px; min-width: 0; }
 button.small { padding: 3px 9px; font-size: 12px; }
 .dim { color: var(--dim); }
 td .switch { vertical-align: middle; }
-td.grip { color: var(--dim); cursor: grab; width: 18px; user-select: none; }
-tr[draggable="true"] { cursor: grab; }
+/* The rows page: arrows to reorder, under a search. */
+td.move-cell { width: 58px; white-space: nowrap; }
+button.move { width: 24px; height: 24px; padding: 0; margin-right: 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; font-size: 13px; line-height: 1; cursor: pointer; }
+button.move:hover:not(:disabled) { border-color: var(--accent); }
+button.move:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.move:disabled { opacity: .3; cursor: default; }
+input.search + .card { margin-top: 12px; }
 /* The integrations page: a search, category buttons and cards. */
 input.search { width: 100%; padding: 9px 12px; font-size: 14px; border-radius: 8px; }
 input.search:focus { outline: none; border-color: var(--accent); }

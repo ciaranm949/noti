@@ -34,6 +34,8 @@ export const DEFAULT_SETTINGS = {
     rowOrder: [],
     // Slide to the screen edge until the pointer touches it.
     autoHide: false,
+    // Fade while the text cursor you are typing with is behind the widget.
+    dodgeTyping: true,
     digest: {on: false, hour: 17, last: ''},
     theme: 'dark',
     // Tint each app's icon in its brand colour. Off keeps the theme's colours.

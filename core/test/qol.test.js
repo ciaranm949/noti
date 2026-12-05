@@ -69,8 +69,12 @@ test('row order', () => {
     assert.deepEqual(q.orderRows(keys, ['c', 'zzz', 'a']), ['c', 'a', 'b', 'd']);
     assert.deepEqual(q.moveRow(keys, [], 'c', -1), ['a', 'c', 'b', 'd']);
     assert.deepEqual(q.moveRow(keys, [], 'a', -1), keys);
-    assert.deepEqual(q.dropRow(keys, [], 'a', 'c'), ['b', 'c', 'a', 'd']);
-    assert.deepEqual(q.dropRow(keys, [], 'd', 'b'), ['a', 'd', 'b', 'c']);
+    assert.deepEqual(q.moveRow(keys, [], 'b', 1), ['a', 'c', 'b', 'd']);
+    assert.deepEqual(q.moveRow(keys, [], 'd', 1), keys);
+    // With a search showing only a, c and d, c moves past a, and a past c.
+    assert.deepEqual(q.moveRow(keys, [], 'c', -1, ['a', 'c', 'd']), ['c', 'a', 'b', 'd']);
+    assert.deepEqual(q.moveRow(keys, [], 'a', 1, ['a', 'c', 'd']), ['b', 'c', 'a', 'd']);
+    assert.deepEqual(q.moveRow(keys, [], 'd', 1, ['a', 'c', 'd']), keys);
 });
 
 test('urgency and waiting', () => {

@@ -5,6 +5,8 @@ let data = null;
 let current = new URLSearchParams(location.search).get('section') || 'appearance';
 // The integrations page's search and category, kept while moving between pages.
 const browse = {query: '', category: 'all'};
+// The rows page's search.
+let rowsQuery = '';
 const nav = document.getElementById('nav');
 const page = document.getElementById('page');
 
@@ -48,6 +50,8 @@ function el(tag, props = {}, ...children) {
             node.className = value;
         else if (key.startsWith('on'))
             node.addEventListener(key.slice(2), value);
+        else if (key.includes('-') && value !== undefined && value !== null)
+            node.setAttribute(key, value);
         else if (value !== undefined && value !== null)
             node[key] = value;
     }
@@ -357,6 +361,7 @@ const SECTIONS = {
                         await setSetting('autoHide', v);
                         show(current);
                     })),
+                data.typingAvailable ? settingToggle('Out of the way of typing', 'The widget fades while the text cursor you are typing with is behind it, and comes back when the cursor moves on or you move the pointer. Clicks go to the app underneath while it is faded.', 'dodgeTyping') : null,
                 field('Background opacity', 'How see through the widget is.',
                     (() => {
                         const value = data.settings.opacity;
@@ -406,36 +411,56 @@ const SECTIONS = {
             const list = key => data.settings[key];
             const flip = (key, row, add) => setSetting(key, add ? [...list(key), row] : list(key).filter(k => k !== row));
             const rule = key => data.settings.alertRules[key] ?? 'all';
-            let dragged = null;
-            const body = data.rows.map(([key, name]) => {
-                const tr = el('tr', {draggable: true},
-                    el('td', {class: 'grip', title: 'Drag to reorder'}, '⋮⋮'),
+            const tbody = el('tbody', {});
+            // Typing or moving a row redraws only the table, so the search keeps focus.
+            const draw = () => {
+                const shown = data.rows.filter(([, name]) => matches(name.toLowerCase(), rowsQuery));
+                const keys = shown.map(([key]) => key);
+                const move = async (key, delta) => {
+                    const reply = await act('move-row', {key, delta, shown: rowsQuery ? keys : null});
+                    if (!reply)
+                        return;
+                    data = reply;
+                    draw();
+                    // Keep the keyboard on the same arrow, so it can be pressed again.
+                    tbody.querySelector(`button[data-move="${key}:${delta}"]`)?.focus();
+                };
+                const arrow = (key, delta, at) => el('button', {
+                    class: 'move', textContent: delta < 0 ? '↑' : '↓', title: delta < 0 ? 'Move up' : 'Move down',
+                    'aria-label': `Move ${data.rows.find(r => r[0] === key)[1]} ${delta < 0 ? 'up' : 'down'}`,
+                    'data-move': `${key}:${delta}`, disabled: delta < 0 ? at === 0 : at === shown.length - 1,
+                    onclick: () => move(key, delta),
+                });
+                tbody.replaceChildren(...shown.map(([key, name], at) => el('tr', {},
+                    el('td', {class: 'move-cell'}, arrow(key, -1, at), arrow(key, 1, at)),
                     el('td', {}, name),
                     el('td', {class: 'check'}, toggle(!list('hiddenRows').includes(key), on => flip('hiddenRows', key, !on))),
                     el('td', {class: 'check'}, toggle(list('hideEmpty').includes(key), on => flip('hideEmpty', key, on))),
-                    el('td', {}, select(data.alertRules, rule(key), v => setSetting('alertRules', {...data.settings.alertRules, [key]: v}))));
-                tr.addEventListener('dragstart', () => {
-                    dragged = key;
-                });
-                tr.addEventListener('dragover', e => e.preventDefault());
-                tr.addEventListener('drop', e => {
-                    e.preventDefault();
-                    if (!dragged || dragged === key)
-                        return;
-                    const order = data.rows.map(r => r[0]).filter(k => k !== dragged);
-                    const from = data.rows.findIndex(r => r[0] === dragged);
-                    const to = data.rows.findIndex(r => r[0] === key);
-                    order.splice(from < to ? order.indexOf(key) + 1 : order.indexOf(key), 0, dragged);
-                    setSetting('rowOrder', order);
-                });
-                return tr;
-            });
+                    el('td', {}, select(data.alertRules, rule(key), v => setSetting('alertRules', {...data.settings.alertRules, [key]: v}))))));
+                if (shown.length === 0)
+                    tbody.append(el('tr', {}, el('td', {colSpan: 5, class: 'dim'}, 'No row matches.')));
+            };
+            const search = el('input', {type: 'search', class: 'search', value: rowsQuery, placeholder: 'Search rows, for example Teams or GitHub',
+                'aria-label': 'Search rows', autocomplete: 'off', spellcheck: false,
+                oninput: () => {
+                    rowsQuery = search.value;
+                    draw();
+                },
+                onkeydown: event => {
+                    if (event.key === 'Escape' && search.value) {
+                        event.stopPropagation();
+                        search.value = rowsQuery = '';
+                        draw();
+                    }
+                }});
+            draw();
             return [
                 el('h1', {}, 'Rows'),
-                el('p', {class: 'lead'}, 'Drag a row to reorder it. Choose which rows can appear, which hide until they have something, and what each may alert you about. You can also snooze a row from the tray menu.'),
+                el('p', {class: 'lead'}, 'Use the arrows to reorder. Choose which rows can appear, which hide until they have something, and what each may alert you about. You can also snooze a row from the tray menu.'),
+                search,
                 el('div', {class: 'card'}, el('table', {},
                     el('thead', {}, el('tr', {}, el('th', {}, ''), el('th', {}, 'Row'), el('th', {class: 'check'}, 'Show'), el('th', {class: 'check'}, 'Hide when empty'), el('th', {}, 'Alerts'))),
-                    el('tbody', {}, body))),
+                    tbody)),
             ];
         },
     },

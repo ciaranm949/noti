@@ -11,6 +11,7 @@ import {
 } from 'electron';
 
 import {hookFile, setHooks} from './cli.js';
+import {CaretWatcher, TypingDodge} from './lib/caret.js';
 import {removeIntegrations} from './lib/cleanup.js';
 import {desktopReader} from './lib/desktop/index.js';
 import {Herdr} from './lib/herdr.js';
@@ -24,7 +25,7 @@ import {brandColor, iconFor} from './shared/core/brands.js';
 import {DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
 import {HOOK_APPS, HOOK_APP_KEYS, hooksOutdated} from './shared/core/hooks.js';
 import {PROVIDER_LIST} from './shared/core/providers.js';
-import {ALERT_RULES, LAYOUTS, SNOOZES, isSnoozed, orderRows} from './shared/core/qol.js';
+import {ALERT_RULES, LAYOUTS, SNOOZES, isSnoozed, moveRow, orderRows} from './shared/core/qol.js';
 import {THEMES, paletteFor} from './shared/core/themes.js';
 import {TOUR_STEPS, stepText} from './shared/core/tour.js';
 import {CATEGORIES, catalogFor, searchText, statusKind} from './shared/core/catalog.js';
@@ -38,6 +39,9 @@ const isMac = process.platform === 'darwin';
 const isWindows = process.platform === 'win32';
 const isLinux = process.platform === 'linux';
 const HOVER_POLL_MS = 80;
+// The helper that reports where the text cursor is (native/caret.swift).
+const CARET_HELPER = app.isPackaged ? path.join(process.resourcesPath, 'bin', 'noti-caret') : path.join(here, 'shared', 'bin', 'noti-caret');
+const TYPING_POLL_MS = 100;
 const DRAG_THRESHOLD = 6;
 const SNAP_DISTANCE = 70;
 const INTEGRATIONS = [
@@ -208,8 +212,10 @@ class NotiApp {
         clearInterval(this.collapseTimer);
         this.collapseTimer = null;
         clearInterval(this.trayFlashTimer);
-        for (const timer of [this.autoTimer, this.slideTimer, this.hoverTimer, this.dragTimer])
+        for (const timer of [this.autoTimer, this.slideTimer, this.hoverTimer, this.dragTimer, this.typingTimer])
             clearInterval(timer);
+        this.typingTimer = null;
+        this.caretWatcher?.stop();
         clearTimeout(this.glowTimer);
         clearTimeout(this.menuTimer);
         this.autoTimer = this.slideTimer = this.hoverTimer = this.dragTimer = null;
@@ -475,6 +481,7 @@ class NotiApp {
             this.win.setIgnoreMouseEvents(false);
             this.stopAutoHide();
             this.stopHoverWatch();
+            this.stopTypingWatch();
             if (open && this.placed) {
                 this.reposition();
                 if (!this.win.isVisible())
@@ -487,7 +494,9 @@ class NotiApp {
         const hidden = this.settings.get('hidden');
         const ghost = this.settings.get('ghost');
         const visible = !hidden || Boolean(this.model.ringing && this.settings.get('showForCalls'));
-        this.win.setIgnoreMouseEvents(ghost, ghost ? {forward: true} : undefined);
+        // Faded for typing, clicks go to the app underneath, as in click through.
+        const passThrough = ghost || Boolean(this.model.typing);
+        this.win.setIgnoreMouseEvents(passThrough, passThrough ? {forward: true} : undefined);
         if (visible && this.placed && !this.win.isVisible())
             this.win.showInactive();
         else if (!visible && this.win.isVisible())
@@ -500,6 +509,49 @@ class NotiApp {
             this.startHoverWatch();
         else
             this.stopHoverWatch();
+        if (visible && this.settings.get('dodgeTyping') && CaretWatcher.available(CARET_HELPER))
+            this.startTypingWatch();
+        else
+            this.stopTypingWatch();
+    }
+
+    // Out of the way of typing: the widget fades while the text cursor is
+    // behind it, until the cursor leaves or the pointer moves. A call, an
+    // open list or a drag keeps it in view.
+    startTypingWatch() {
+        if (this.typingTimer)
+            return;
+        this.caretWatcher ??= new CaretWatcher(CARET_HELPER);
+        this.dodge ??= new TypingDodge();
+        this.dodge.reset();
+        this.caretWatcher.start();
+        this.typingTimer = setInterval(() => {
+            if (!this.win || this.win.isDestroyed())
+                return;
+            const keep = Boolean(this.model.ringing || this.model.openList || this.press?.dragging || this.model.tour);
+            if (keep)
+                this.dodge.reset();
+            this.setTyping(!keep && this.dodge.update(this.caretWatcher.caret, this.win.getBounds(), screen.getCursorScreenPoint(), Date.now()));
+        }, TYPING_POLL_MS);
+    }
+
+    stopTypingWatch() {
+        if (!this.typingTimer)
+            return;
+        clearInterval(this.typingTimer);
+        this.typingTimer = null;
+        this.caretWatcher?.stop();
+        this.dodge?.reset();
+        this.setTyping(false);
+    }
+
+    setTyping(on) {
+        if (Boolean(this.model.typing) === on || !this.win || this.win.isDestroyed())
+            return;
+        this.model.typing = on;
+        const passThrough = on || this.settings.get('ghost');
+        this.win.setIgnoreMouseEvents(passThrough, passThrough ? {forward: true} : undefined);
+        this.sendView();
     }
 
     // In click through mode the widget fades away while the pointer is over it.
@@ -1173,6 +1225,7 @@ class NotiApp {
             config: this.model.config,
             themes: Object.entries(THEMES).map(([id, t]) => [id, t.name, t.bg, t.text, t.accent]),
             rows: orderRows(Object.keys(SOURCES), this.settings.get('rowOrder')).map(key => [key, SOURCES[key].name]),
+            typingAvailable: CaretWatcher.available(CARET_HELPER),
             layouts: Object.entries(LAYOUTS),
             alertRules: Object.entries(ALERT_RULES),
             displays: displays.map((d, i) => ({id: d.id, label: `Display ${i + 1} (${d.bounds.width}×${d.bounds.height})${d.id === primary ? ', main' : ''}`})),
@@ -1382,6 +1435,15 @@ class NotiApp {
         case 'shortcuts':
             this.openShortcuts();
             return null;
+        case 'move-row': {
+            // arg: {key, delta: -1 or 1, shown: the rows the search shows}.
+            const keys = Object.keys(SOURCES);
+            if (!keys.includes(arg?.key) || ![-1, 1].includes(arg.delta))
+                return null;
+            const shown = Array.isArray(arg.shown) ? arg.shown.filter(k => keys.includes(k)) : null;
+            this.settings.set('rowOrder', moveRow(keys, this.settings.get('rowOrder'), arg.key, arg.delta, shown));
+            return this.settingsData();
+        }
         case 'preview-theme':
             this.setThemePreview(typeof arg === 'string' ? arg : null);
             return null;

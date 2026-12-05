@@ -100,8 +100,8 @@ function render(view) {
     widget.style.setProperty('--accent', t.accent);
     widget.style.borderColor = view.border;
     // In click through mode the widget fades away under the pointer, and
-    // looks as usual elsewhere.
-    widget.style.opacity = view.hover ? 0 : 1;
+    // looks as usual elsewhere. It also fades while you type behind it.
+    widget.style.opacity = view.hover || view.typing ? 0 : 1;
     widget.replaceChildren();
 
     if (layout === 'dot') {

@@ -1,7 +1,10 @@
-// PagerDuty: incidents that are triggered or acknowledged.
+// PagerDuty: incidents assigned to you that are triggered or acknowledged.
 // Triggered is failed (nobody has picked it up); acknowledged is waiting.
 
 const pagerdutySTATUS = {triggered: 'failed', acknowledged: 'waiting'};
+
+// User ids by token, for the session.
+const pagerdutyUSERS = new Map();
 
 export const pagerdutyProvider = {
     key: 'pagerduty',
@@ -20,18 +23,27 @@ export const pagerdutyProvider = {
     fields: [
         {key: 'token', label: 'REST API key', secret: true},
     ],
-    requests(config) {
+    // The user id comes from GET /users/me and is kept for the session, one
+    // per token, so each poll after the first makes a single request.
+    async fetch(config, get) {
+        const headers = {
+            Authorization: `Token token=${config.token}`,
+            Accept: 'application/vnd.pagerduty+json;version=2',
+        };
+        let id = pagerdutyUSERS.get(config.token);
+        if (!id) {
+            const me = await get({url: 'https://api.pagerduty.com/users/me', headers});
+            id = me?.user?.id;
+            if (!id)
+                throw new Error('PagerDuty did not say who this key belongs to');
+            pagerdutyUSERS.set(config.token, id);
+        }
         const params = new URLSearchParams();
+        params.append('user_ids[]', id);
         params.append('statuses[]', 'triggered');
         params.append('statuses[]', 'acknowledged');
         params.set('limit', '25');
-        return [{
-            url: `https://api.pagerduty.com/incidents?${params}`,
-            headers: {
-                Authorization: `Token token=${config.token}`,
-                Accept: 'application/vnd.pagerduty+json;version=2',
-            },
-        }];
+        return [await get({url: `https://api.pagerduty.com/incidents?${params}`, headers})];
     },
     parse(responses) {
         const list = Array.isArray(responses[0]?.incidents) ? responses[0].incidents : [];

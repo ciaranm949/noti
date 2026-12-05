@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {PROVIDERS, parseProvider, providerConfigured, providerDefaults} from '../providers.js';
+import {MAX_REQUESTS, PROVIDERS, parseProvider, providerConfigured, providerDefaults, runProvider} from '../providers.js';
 
 function setup(key, extra = {}) {
     const provider = PROVIDERS[key];
@@ -11,6 +11,16 @@ function dayOffset(days) {
     const d = new Date();
     d.setDate(d.getDate() + days);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// A fake get() that answers each request from a function and records them.
+function fakeGet(answer) {
+    const calls = [];
+    const get = async request => {
+        calls.push(request);
+        return answer(request, calls.length);
+    };
+    return {get, calls};
 }
 
 const statuses = out => out.items.map(i => [i.id, i.status]);
@@ -86,18 +96,37 @@ test('todoist compares the local day of times written in UTC', () => {
     assert.notEqual(out.items[2].note, 'due today');
 });
 
-test('asana needs a workspace and hides tasks that are not due', () => {
+test('asana reads the user task list, follows next_page and hides tasks that are not due', async () => {
     const {provider, config} = setup('asana');
-    assert.deepEqual(provider.requests(config), []);
+    assert.deepEqual(await provider.fetch(config, async () => assert.fail('no request without a workspace')), []);
     const full = {...config, workspace: '1200'};
-    const [request] = provider.requests(full);
-    const url = new URL(request.url);
-    assert.equal(url.origin + url.pathname, 'https://app.asana.com/api/1.0/tasks');
-    assert.equal(url.searchParams.get('assignee'), 'me');
-    assert.equal(url.searchParams.get('workspace'), '1200');
-    assert.equal(url.searchParams.get('completed_since'), 'now');
-    assert.equal(url.searchParams.get('opt_fields'), 'name,due_on,permalink_url');
-    assert.equal(request.headers.Authorization, 'Bearer tok');
+    const pages = [
+        {data: [{gid: '1', name: 'Late', due_on: dayOffset(-1), permalink_url: 'https://app.asana.com/0/1/1'}],
+            next_page: {offset: 'o', uri: 'https://app.asana.com/api/1.0/user_task_lists/77/tasks?offset=o'}},
+        {data: [{gid: '9', name: 'Done', due_on: dayOffset(-1), completed: true}, {gid: '2', name: 'Today', due_on: dayOffset(0)}], next_page: null},
+    ];
+    const {get, calls} = fakeGet((request, n) => n === 1 ? {data: {gid: '77'}} : pages[n - 2]);
+    const responses = await provider.fetch(full, get);
+    assert.equal(calls.length, 3);
+    const first = new URL(calls[0].url);
+    assert.equal(first.origin + first.pathname, 'https://app.asana.com/api/1.0/users/me/user_task_list');
+    assert.equal(first.searchParams.get('workspace'), '1200');
+    const second = new URL(calls[1].url);
+    assert.equal(second.origin + second.pathname, 'https://app.asana.com/api/1.0/user_task_lists/77/tasks');
+    assert.equal(second.searchParams.get('completed_since'), 'now');
+    assert.equal(second.searchParams.get('opt_fields'), 'name,due_on,due_at,permalink_url,completed');
+    assert.equal(calls[2].url, 'https://app.asana.com/api/1.0/user_task_lists/77/tasks?offset=o');
+    assert.equal(calls[0].headers.Authorization, 'Bearer tok');
+    assert.equal(responses[0].data.length, 3);
+    assert.deepEqual(statuses(parseProvider(provider, responses, full)), [['1', 'failed'], ['2', 'waiting']]);
+    const outside = fakeGet((request, n) => n === 1 ? {data: {gid: '77'}} : {data: [], next_page: {uri: 'https://evil.example/x'}});
+    await provider.fetch(full, outside.get);
+    assert.equal(outside.calls.length, 2);
+    const endless = fakeGet((request, n) => n === 1 ? {data: {gid: '77'}} : {data: [], next_page: {uri: 'https://app.asana.com/api/1.0/next'}});
+    await provider.fetch(full, endless.get);
+    assert.equal(endless.calls.length, 4);
+    const timed = parseProvider(provider, [{data: [{gid: '5', name: 'Timed', due_at: new Date(Date.now() - 2 * 86400000).toISOString()}]}], full);
+    assert.deepEqual(statuses(timed), [['5', 'failed']]);
     const data = [
         {gid: '1', name: 'Late', due_on: dayOffset(-1), permalink_url: 'https://app.asana.com/0/1/1'},
         {gid: '2', name: 'Today', due_on: dayOffset(0), permalink_url: 'https://app.asana.com/0/1/2'},
@@ -109,15 +138,23 @@ test('asana needs a workspace and hides tasks that are not due', () => {
         [['1', 'failed'], ['2', 'waiting'], ['3', 'idle'], ['4', 'idle']]);
 });
 
-test('pagerduty sends the v2 headers and maps incident status', () => {
-    const {provider, config} = setup('pagerduty');
-    const [request] = provider.requests(config);
-    assert.equal(request.headers.Authorization, 'Token token=tok');
-    assert.equal(request.headers.Accept, 'application/vnd.pagerduty+json;version=2');
-    const url = new URL(request.url);
+test('pagerduty asks for the incidents assigned to you and maps incident status', async () => {
+    const {provider, config} = setup('pagerduty', {token: 'pd-key'});
+    const {get, calls} = fakeGet(request => request.url.endsWith('/users/me') ? {user: {id: 'U1'}} : {incidents: []});
+    await provider.fetch(config, get);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].url, 'https://api.pagerduty.com/users/me');
+    assert.equal(calls[0].headers.Authorization, 'Token token=pd-key');
+    assert.equal(calls[0].headers.Accept, 'application/vnd.pagerduty+json;version=2');
+    const url = new URL(calls[1].url);
     assert.equal(url.origin + url.pathname, 'https://api.pagerduty.com/incidents');
+    assert.deepEqual(url.searchParams.getAll('user_ids[]'), ['U1']);
     assert.deepEqual(url.searchParams.getAll('statuses[]'), ['triggered', 'acknowledged']);
     assert.equal(url.searchParams.get('limit'), '25');
+    // The user id is kept, so the next poll makes one request.
+    await provider.fetch(config, get);
+    assert.equal(calls.length, 3);
+    await assert.rejects(provider.fetch({...config, token: 'other'}, async () => ({})), /who this key belongs to/);
     const out = parseProvider(provider, [{incidents: [
         {id: 'P1', incident_number: 12, title: 'Ack', status: 'acknowledged', html_url: 'https://x.pagerduty.com/incidents/P1', service: {summary: 'API'}},
         {id: 'P2', incident_number: 13, title: 'Down', status: 'triggered', html_url: 'https://x.pagerduty.com/incidents/P2', service: {summary: 'Web'}},
@@ -167,24 +204,52 @@ test('netlify makes one sites request and maps the published deploy', () => {
     assert.equal(out.items.find(i => i.id === 'a').url, 'https://app.netlify.com/sites/site-a');
 });
 
-test('notion queries the database and hides done pages', () => {
+test('notion reads the database, filters by its property type and follows next_cursor', async () => {
     const database = '0123456789abcdef0123456789abcdef';
     const {provider, config} = setup('notion', {database: '01234567-89ab-cdef-0123-456789abcdef'});
-    const [request] = provider.requests(config);
-    assert.equal(request.url, `https://api.notion.com/v1/databases/${database}/query`);
-    assert.equal(request.method, 'POST');
-    assert.equal(request.headers.Authorization, 'Bearer tok');
-    assert.ok(request.headers['Notion-Version']);
-    assert.equal(JSON.parse(request.body).page_size, 100);
-    assert.deepEqual(provider.requests({...config, database: 'nope'}), []);
-    assert.equal(JSON.parse(request.body).filter, undefined);
-    const box = JSON.parse(provider.requests({...config, propertyDone: 'Done', doneValue: 'true'})[0].body);
-    assert.deepEqual(box.filter, {property: 'Done', checkbox: {equals: false}});
+    assert.deepEqual(await provider.fetch({...config, database: 'nope'}, async () => assert.fail('no request')), []);
+    const properties = {Name: {type: 'title'}, Status: {type: 'status'}, Due: {type: 'date'}, Tag: {type: 'select'}, Box: {type: 'checkbox'}};
+    const run = async (extra, pages = [{results: [], has_more: false}]) => {
+        const fake = fakeGet((request, n) => n === 1 ? {properties} : pages[n - 2]);
+        const responses = await provider.fetch({...config, ...extra}, fake.get);
+        return {...fake, responses, queries: fake.calls.slice(1).map(c => JSON.parse(c.body))};
+    };
+    const status = await run({});
+    assert.equal(status.calls[0].url, `https://api.notion.com/v1/databases/${database}`);
+    assert.equal(status.calls[0].method, undefined);
+    assert.equal(status.calls[0].headers.Authorization, 'Bearer tok');
+    assert.ok(status.calls[0].headers['Notion-Version']);
+    assert.equal(status.calls[1].url, `https://api.notion.com/v1/databases/${database}/query`);
+    assert.equal(status.calls[1].method, 'POST');
+    assert.deepEqual(status.queries[0], {
+        page_size: 100,
+        filter: {property: 'Status', status: {does_not_equal: 'Done'}},
+        sorts: [{property: 'Due', direction: 'ascending'}],
+    });
+    assert.deepEqual((await run({propertyDone: 'Tag', doneValue: 'Closed'})).queries[0].filter, {property: 'Tag', select: {does_not_equal: 'Closed'}});
+    assert.deepEqual((await run({propertyDone: 'Box', doneValue: 'true'})).queries[0].filter, {property: 'Box', checkbox: {equals: false}});
+    assert.equal((await run({propertyDone: 'Name'})).queries[0].filter, undefined);
+    const named = await run({propertyDue: 'Other'});
+    assert.deepEqual(named.queries[0].sorts, [{property: 'Due', direction: 'ascending'}]);
+    const noDate = fakeGet((request, n) => n === 1 ? {properties: {Status: {type: 'status'}}} : {results: []});
+    await provider.fetch(config, noDate.get);
+    assert.deepEqual(JSON.parse(noDate.calls[1].body).sorts, [{timestamp: 'last_edited_time', direction: 'descending'}]);
     const page = (id, name, state, extra = {}) => ({
         id, url: `https://www.notion.so/${id}`,
         properties: {Name: {type: 'title', title: [{plain_text: name}]}, Status: {type: 'status', status: {name: state}}},
         ...extra,
     });
+    const paged = await run({}, [
+        {results: [page('p1', 'Write docs', 'In progress')], has_more: true, next_cursor: 'c2'},
+        {results: [page('p4', 'Plan', 'Not started')], has_more: false, next_cursor: null},
+    ]);
+    assert.equal(paged.queries.length, 2);
+    assert.equal(paged.queries[0].start_cursor, undefined);
+    assert.equal(paged.queries[1].start_cursor, 'c2');
+    assert.deepEqual(statuses(parseProvider(provider, paged.responses, config)), [['p1', 'waiting'], ['p4', 'waiting']]);
+    const endless = fakeGet((request, n) => n === 1 ? {properties} : {results: [], has_more: true, next_cursor: 'again'});
+    await provider.fetch(config, endless.get);
+    assert.equal(endless.calls.length, 4);
     const out = parseProvider(provider, [{results: [
         page('p1', 'Write docs', 'In progress'),
         page('p2', 'Ship', 'Done'),
@@ -201,4 +266,23 @@ test('the new providers start unconfigured and need their fields', () => {
         const {provider} = setup(key);
         assert.equal(providerConfigured(provider, providerDefaults(provider)), false, key);
     }
+});
+
+test('runProvider limits requests per poll and keeps requests() providers working', async () => {
+    const sent = [];
+    const send = async request => {
+        sent.push(request.url);
+        return {};
+    };
+    const greedy = {name: 'Greedy', async fetch(config, get) {
+        for (let i = 0; i < 9; i++)
+            await get({url: `u${i}`});
+        return [{}];
+    }};
+    await assert.rejects(runProvider(greedy, {}, send), /more than 5 requests/);
+    assert.equal(sent.length, MAX_REQUESTS);
+    const plain = {name: 'Plain', requests: () => [{url: 'a'}, {url: 'b'}], parse: () => ({items: []})};
+    assert.deepEqual(await runProvider(plain, {}, send), [{}, {}]);
+    assert.equal(await runProvider({name: 'None', requests: () => []}, {}, send), null);
+    assert.equal(await runProvider({name: 'None', fetch: async () => []}, {}, send), null);
 });

@@ -10,6 +10,11 @@
 // returning [{url, method, headers, body}], and parse(responses, config)
 // returning {items: [{id, title, note, status, url}]}. Item statuses are
 // failed, waiting, working, done and idle.
+//
+// A provider whose requests depend on earlier answers has fetch(config, get)
+// in place of requests(config). get(request) sends one request and returns
+// its parsed JSON; fetch returns the array parse() takes, or [] when the
+// config cannot be used. runProvider below limits it to MAX_REQUESTS calls.
 
 import {gitlabProvider} from './providers/gitlab.js';
 import {sentryProvider} from './providers/sentry.js';
@@ -62,6 +67,28 @@ export function summarizeProvider(items) {
         attention: items.filter(i => i.status === 'failed' || i.status === 'waiting').length,
         working: items.filter(i => i.status === 'working').length,
     };
+}
+
+// The most requests one provider may make in one poll.
+export const MAX_REQUESTS = 5;
+
+// Runs a provider's requests and returns the responses for parse, or null
+// when there is nothing to ask. send(request) does one HTTP request with the
+// poller's headers, timeout and error handling, and returns the parsed JSON.
+export async function runProvider(provider, config, send) {
+    let responses;
+    if (provider.fetch) {
+        let count = 0;
+        responses = await provider.fetch(config, async request => {
+            if (++count > MAX_REQUESTS)
+                throw new Error(`${provider.name} needed more than ${MAX_REQUESTS} requests`);
+            return send(request);
+        });
+    } else {
+        const requests = provider.requests(config);
+        responses = await Promise.all(requests.slice(0, MAX_REQUESTS).map(send));
+    }
+    return responses?.length > 0 ? responses : null;
 }
 
 export function parseProvider(provider, responses, config) {

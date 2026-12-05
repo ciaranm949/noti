@@ -2,9 +2,12 @@
 // Overdue is failed, due today is waiting; later or undated tasks are idle
 // and only shown when "Show all" is on.
 
-function asanaToday() {
-    const now = new Date();
+function asanaDay(now) {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function asanaToday() {
+    return asanaDay(new Date());
 }
 
 export const asanaProvider = {
@@ -27,29 +30,42 @@ export const asanaProvider = {
         {key: 'workspace', label: 'Workspace ID', placeholder: '1200000000000000', hint: 'The gid of your workspace.'},
         {key: 'showAll', type: 'toggle', label: 'Show all', default: false},
     ],
-    requests(config) {
-        if (!/^\d+$/.test(String(config.workspace ?? '').trim()))
+    // The user task list of the workspace holds the tasks assigned to you.
+    // Its id comes first, then its tasks are read up to three pages of 100.
+    async fetch(config, get) {
+        const workspace = String(config.workspace ?? '').trim();
+        if (!/^\d+$/.test(workspace))
             return [];
+        const headers = {Authorization: `Bearer ${config.token}`, Accept: 'application/json'};
+        const list = await get({url: `https://app.asana.com/api/1.0/users/me/user_task_list?${new URLSearchParams({workspace})}`, headers});
+        const gid = list?.data?.gid;
+        if (!gid)
+            throw new Error('Asana did not return your task list');
         const params = new URLSearchParams({
-            assignee: 'me',
-            workspace: String(config.workspace).trim(),
             completed_since: 'now',
-            opt_fields: 'name,due_on,permalink_url',
+            opt_fields: 'name,due_on,due_at,permalink_url,completed',
             limit: '100',
         });
-        return [{
-            url: `https://app.asana.com/api/1.0/tasks?${params}`,
-            headers: {Authorization: `Bearer ${config.token}`, Accept: 'application/json'},
-        }];
+        let url = `https://app.asana.com/api/1.0/user_task_lists/${encodeURIComponent(gid)}/tasks?${params}`;
+        const data = [];
+        for (let page = 0; url && page < 3; page++) {
+            const response = await get({url, headers});
+            data.push(...(Array.isArray(response?.data) ? response.data : []));
+            const next = response?.next_page?.uri;
+            // The token is only ever sent to Asana.
+            url = typeof next === 'string' && next.startsWith('https://app.asana.com/api/1.0/') ? next : '';
+        }
+        return [{data}];
     },
     parse(responses, config) {
         const day = asanaToday();
         const list = Array.isArray(responses[0]?.data) ? responses[0].data : [];
         const items = [];
         for (const task of list) {
-            if (!task?.gid)
+            if (!task?.gid || task.completed)
                 continue;
-            const due = task.due_on ?? '';
+            // A task with a time has due_at and no due_on.
+            const due = task.due_on ?? (task.due_at ? asanaDay(new Date(task.due_at)) : '');
             let status = 'idle';
             let note = due ? `due ${due}` : 'no due date';
             if (due && due < day) {

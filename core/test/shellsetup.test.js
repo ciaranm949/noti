@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {hasBlock, shellPlan, withBlock, withoutBlock} from '../shellsetup.js';
+import {BLOCK_END, BLOCK_START, documentsFolder, hasBlock, shellPlan, withBlock, withoutBlock} from '../shellsetup.js';
 
 test('the startup file for each shell', () => {
     assert.equal(shellPlan('/bin/zsh', '/h').file, '/h/.zshrc');
@@ -26,4 +26,48 @@ test('adding and removing the block leaves the file as it was', () => {
         assert.equal(withoutBlock(added), original.endsWith('\n') || original === '' ? original : `${original}\n`);
     }
     assert.equal(withoutBlock('nothing here\n'), 'nothing here\n');
+});
+
+test('the hook lines send the errors of a missing app nowhere', () => {
+    assert.match(withBlock('', 'zsh'), /eval "\$\(noti shell-hook zsh 2>\/dev\/null\)"/);
+    assert.match(withBlock('', 'bash'), /shell-hook bash 2>\/dev\/null\)"/);
+    assert.match(withBlock('', 'fish'), /shell-hook fish 2>\/dev\/null \| source/);
+    assert.match(withBlock('', 'powershell'), /shell-hook powershell 2>\$null/);
+});
+
+test('a block whose end line was deleted keeps the user lines', () => {
+    const broken = `export A=1\n${BLOCK_START}\nexport PATH="$PATH:/x"\nexport B=2\nalias x=y\n`;
+    assert.equal(hasBlock(broken), false);
+    assert.equal(withoutBlock(broken), broken);
+    const added = withBlock(broken, 'zsh');
+    assert.equal(added.split(BLOCK_START).length - 1, 1, 'one start line only');
+    assert.ok(hasBlock(added));
+    const removed = withoutBlock(added);
+    assert.match(removed, /export B=2\n/);
+    assert.match(removed, /alias x=y\n/);
+    assert.doesNotMatch(removed, /noti shell hook/);
+    // A stray end line before a start is not a block either.
+    assert.equal(withoutBlock(`${BLOCK_END}\nexport B=2\n${BLOCK_START}\n`), `${BLOCK_END}\nexport B=2\n${BLOCK_START}\n`);
+});
+
+test('bash on macOS uses the first login file that exists', () => {
+    const has = names => ({exists: file => names.map(n => `/h/${n}`).includes(file)});
+    assert.equal(shellPlan('/bin/bash', '/h', 'darwin', has([])).file, '/h/.bash_profile');
+    assert.equal(shellPlan('/bin/bash', '/h', 'darwin', has(['.profile'])).file, '/h/.profile');
+    assert.equal(shellPlan('/bin/bash', '/h', 'darwin', has(['.profile', '.bash_login'])).file, '/h/.bash_login');
+    assert.equal(shellPlan('/bin/bash', '/h', 'darwin', has(['.profile', '.bash_profile'])).file, '/h/.bash_profile');
+    assert.equal(shellPlan('/bin/bash', '/h', 'linux', has(['.profile'])).file, '/h/.bashrc');
+});
+
+test('the PowerShell profile follows a Documents folder moved to OneDrive', () => {
+    const home = 'C:\\Users\\a';
+    const onedrive = 'C:\\Users\\a\\OneDrive';
+    const exists = paths => file => paths.includes(file);
+    assert.equal(documentsFolder(home, {}, exists([])), `${home}\\Documents`);
+    assert.equal(documentsFolder(home, {OneDrive: onedrive}, exists([])), `${home}\\Documents`);
+    assert.equal(documentsFolder(home, {OneDrive: onedrive}, exists([`${onedrive}\\Documents\\WindowsPowerShell`])), `${onedrive}\\Documents`);
+    assert.equal(documentsFolder(home, {OneDrive: onedrive}, exists([`${onedrive}\\Documents\\PowerShell`])), `${onedrive}\\Documents`);
+    const documents = `${onedrive}\\Documents`;
+    assert.equal(shellPlan(undefined, home, 'win32', {documents}).file, `${documents}\\WindowsPowerShell\\Microsoft.PowerShell_profile.ps1`);
+    assert.equal(shellPlan(undefined, home, 'win32', {documents, pwsh: true}).file, `${documents}\\PowerShell\\Microsoft.PowerShell_profile.ps1`);
 });

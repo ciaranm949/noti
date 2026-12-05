@@ -128,6 +128,64 @@ if $uninstall; then
             python3 "$root/gnome-extension/noti-cli.py" disconnect "$app" > /dev/null
         fi
     done
+    # The terminal hook that "noti setup shell" adds, only the marked block.
+    python3 - "$HOME" "${ZDOTDIR:-$HOME}" <<'PY'
+import os
+import sys
+
+home, zdot = sys.argv[1], sys.argv[2]
+START = "# >>> noti shell hook >>>"
+END = "# <<< noti shell hook <<<"
+
+
+def without_block(text):
+    # The first start that has an end after it, as core/shellsetup.js finds it.
+    pos = 0
+    while True:
+        start = text.find(START, pos)
+        if start < 0:
+            return text
+        end = text.find(END, start + len(START))
+        if end < 0:
+            return text
+        nxt = text.find(START, start + len(START))
+        if 0 <= nxt < end:
+            pos = nxt
+            continue
+        break
+    after = end + len(END)
+    if text[after:after + 1] == "\n":
+        after += 1
+    before = text[:start]
+    if before.endswith("\n\n"):
+        before = before[:-1]
+    return before + text[after:]
+
+
+files = [os.path.join(zdot, ".zshrc"), os.path.join(home, ".zshrc")]
+files += [os.path.join(home, n) for n in (".bashrc", ".bash_profile", ".bash_login", ".profile")]
+for path in dict.fromkeys(files):
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError):
+        continue
+    updated = without_block(text)
+    if updated != text:
+        print("Removing the terminal hook from " + path)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(updated)
+
+# fish reads every file in conf.d, so the hook there is a file of Noti's own.
+fish = os.path.join(home, ".config", "fish", "conf.d", "noti.fish")
+try:
+    with open(fish, encoding="utf-8") as f:
+        if START in f.read():
+            print("Removing " + fish)
+            os.remove(fish)
+except (OSError, UnicodeDecodeError):
+    pass
+PY
     if [ -f "$cli_bin" ] && grep -qs "noti-cli.py" "$cli_bin"; then
         rm "$cli_bin"
     fi

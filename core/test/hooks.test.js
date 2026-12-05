@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {HOOK_EVENTS, hasHooks, hookCommand, hooksOutdated, withCodexHooksFeature, withHooks} from '../hooks.js';
+import {HOOK_EVENTS, hasHooks, hookCommand, hooksOutdated, codexHooksOn, withCodexHooksFeature, withHooks} from '../hooks.js';
 
 test('connecting adds one hook per event and keeps other hooks', () => {
     const own = {hooks: [{type: 'command', command: 'echo mine'}]};
@@ -29,7 +29,8 @@ test('disconnecting removes only Noti, and an empty hooks key', () => {
 test('the Windows hook names curl.exe and avoids shell redirects', () => {
     const command = hookCommand('claude', 'win32');
     assert.match(command, /^curl\.exe /);
-    assert.doesNotMatch(command, /\/dev\/null|\|\|/);
+    assert.doesNotMatch(command, /\/dev\/null|\|\| true/);
+    assert.match(command, / \|\| exit 0$/, 'a missing Noti never fails the tool call');
     assert.match(hookCommand('codex', 'darwin'), /\|\| true$/);
 });
 
@@ -73,4 +74,22 @@ test('hooks send the herdr pane, and older hooks are found to be outdated', () =
     assert.equal(hooksOutdated('', 'claude', 'darwin'), false);
     // herdr does not run on Windows, so its hook stays as it is.
     assert.equal(hooksOutdated(JSON.stringify(withHooks({}, 'claude', true, 'win32')), 'claude', 'win32'), false);
+});
+
+test('the Codex hooks feature in the dotted and inline forms', () => {
+    const off = 'model = "o3"\nfeatures.hooks = false\nfeatures.web = true\n';
+    assert.equal(withCodexHooksFeature(off), 'model = "o3"\nfeatures.hooks = true\nfeatures.web = true\n');
+    assert.equal(codexHooksOn(withCodexHooksFeature(off)), true);
+    const on = 'features.hooks = true\n';
+    assert.equal(withCodexHooksFeature(on), on);
+    // Other dotted keys and inline tables are left alone, never given a second [features].
+    const other = 'features.web = true\nmodel = "o3"\n';
+    assert.equal(withCodexHooksFeature(other), other);
+    assert.equal(codexHooksOn(other), false);
+    const inline = 'features = { web = true }\n';
+    assert.equal(withCodexHooksFeature(inline), inline);
+    assert.equal(codexHooksOn(inline), false);
+    assert.equal(codexHooksOn('features = { hooks = true }\n'), true);
+    assert.equal(codexHooksOn('[features]\nhooks = true\n'), true);
+    assert.equal(codexHooksOn(withCodexHooksFeature('')), true);
 });

@@ -23,7 +23,11 @@ if (-not $global:__notiHooked) {
                 $notiFirst = ($notiHistory.CommandLine.Trim() -split '\s+')[0]
                 if ($notiSeconds -ge $global:NotiShellMin -and $global:NotiShellIgnore -notcontains $notiFirst) {
                     $notiStatus = if ($notiOk) { 'done' } else { 'failed' }
-                    & noti set "shell-$PID-$($notiHistory.Id)" --title $notiHistory.CommandLine --detail "$PWD" --status $notiStatus 2>&1 | Out-Null
+                    # The command line goes in an environment variable: noti.cmd would
+                    # read quotes, & | < > and ^ in an argument as cmd syntax.
+                    $env:NOTI_TITLE = $notiHistory.CommandLine
+                    & noti set "shell-$PID-$($notiHistory.Id)" --title NOTI_TITLE_ENV --detail "$PWD" --status $notiStatus 2>&1 | Out-Null
+                    $env:NOTI_TITLE = $null
                 }
             }
         } catch {

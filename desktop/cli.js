@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-import {HOOK_PORT, hasHooks, withCodexHooksFeature, withHooks} from './shared/core/hooks.js';
+import {HOOK_PORT, codexHooksOn, hasHooks, withCodexHooksFeature, withHooks} from './shared/core/hooks.js';
 
 const BASE = `http://127.0.0.1:${process.env.NOTI_PORT || HOOK_PORT}`;
 const STATUSES = ['working', 'waiting', 'done', 'failed', 'idle'];
@@ -27,6 +27,11 @@ you click it, and clears itself after a day.`;
 
 export function hookFile(app, home = os.homedir()) {
     return app === 'claude' ? path.join(home, '.claude', 'settings.json') : path.join(home, '.codex', 'hooks.json');
+}
+
+// JSON saved by Windows tools can start with a byte order mark.
+function parseJson(text) {
+    return JSON.parse(text.replace(/^\uFEFF/, ''));
 }
 
 function hooksConnected(app) {
@@ -60,7 +65,7 @@ export function setHooks(app, connect, {home = os.homedir(), platform = process.
     if (!fs.existsSync(path.dirname(file)))
         throw new Error(`${path.dirname(file)} not found; is ${app} installed?`);
     const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-    const data = withHooks(text.trim() ? JSON.parse(text) : {}, app, connect, platform);
+    const data = withHooks(text.trim() ? parseJson(text) : {}, app, connect, platform);
     writeKeepingBackup(file, `${JSON.stringify(data, null, 2)}\n`);
     if (app === 'codex' && connect) {
         const config = path.join(home, '.codex', 'config.toml');
@@ -131,9 +136,15 @@ export async function main(argv) {
         return command ? 0 : 2;
     }
     if (command === 'set') {
-        const {options, rest} = parseOptions(args, ['title', 'status', 'detail', 'url', 'ttl']);
+        const {options, rest} = parseOptions(args, ['title', 'title-b64', 'status', 'detail', 'url', 'ttl']);
         if (rest.length !== 1)
             throw new Error('set needs one job ID');
+        // A title that quotes and cmd operators cannot garble: base64 in
+        // --title-b64, or the NOTI_TITLE variable when --title is NOTI_TITLE_ENV.
+        if (options['title-b64'] !== undefined)
+            options.title = Buffer.from(options['title-b64'], 'base64').toString('utf8');
+        else if (options.title === 'NOTI_TITLE_ENV')
+            options.title = process.env.NOTI_TITLE ?? '';
         const status = options.status ?? 'working';
         if (!STATUSES.includes(status))
             throw new Error(`status must be one of ${STATUSES.join(', ')}`);
@@ -193,6 +204,11 @@ export async function main(argv) {
         console.log(`${command === 'connect' ? 'Connected' : 'Disconnected'} ${app} (${file})`);
         if (app === 'codex' && command === 'connect')
             console.log('Codex asks you to approve the new hooks the next time it starts.');
+        if (app === 'codex' && command === 'connect') {
+            const config = path.join(os.homedir(), '.codex', 'config.toml');
+            if (fs.existsSync(config) && !codexHooksOn(fs.readFileSync(config, 'utf8')))
+                console.log(`Add "hooks = true" to the features in ${config} yourself; Noti did not change its features setting.`);
+        }
         return 0;
     }
     if (command === 'setup') {
@@ -224,7 +240,7 @@ export async function main(argv) {
         // Kept for hooks written by other versions; the hooks Noti writes post with curl.
         try {
             const input = fs.readFileSync(0, 'utf8');
-            await request('POST', `/hook/${args[0]}`, JSON.parse(input || '{}'));
+            await request('POST', `/hook/${args[0]}`, parseJson(input || '{}'));
         } catch (_e) {
             // Never fail the agent.
         }

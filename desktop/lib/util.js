@@ -72,7 +72,7 @@ export async function fetchText(url, {method = 'GET', headers = {}, body = null,
 
 export function readJson(file) {
     try {
-        return JSON.parse(fs.readFileSync(file, 'utf8'));
+        return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
     } catch (_e) {
         return null;
     }

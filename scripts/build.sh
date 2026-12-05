@@ -14,6 +14,8 @@ mkdir -p "$dist"
 
 cp -r "$root/gnome-extension/." "$stage/"
 rm -f "$stage/schemas/gschemas.compiled"
+find "$stage" -name __pycache__ -type d -prune -exec rm -rf {} +
+find "$stage" -name '*.pyc' -delete
 cp -r "$root/chrome-extension" "$stage/chrome-extension"
 python3 "$root/scripts/inline-core.py" "$root" "$stage/widget.js"
 python3 "$root/scripts/inline-core.py" "$root" "$stage/prefs.js"

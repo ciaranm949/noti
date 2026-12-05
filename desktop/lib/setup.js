@@ -4,14 +4,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import {hasBlock, shellPlan, withBlock, withoutBlock} from '../shared/core/shellsetup.js';
+import {documentsFolder, hasBlock, shellPlan, withBlock, withoutBlock} from '../shared/core/shellsetup.js';
 import {run, which} from './util.js';
 
 // The shell's startup file, or null for an unsupported shell.
 export function currentShell(home = os.homedir(), env = process.env, platform = process.platform) {
-    // PowerShell 7 keeps its profile in Documents\\PowerShell.
-    const pwsh = platform === 'win32' && fs.existsSync(path.join(home, 'Documents', 'PowerShell'));
-    return shellPlan(env.SHELL, home, platform, {...env, pwsh});
+    // Documents may be redirected to OneDrive. PowerShell 7 keeps its profile
+    // in Documents\\PowerShell.
+    const documents = platform === 'win32' ? documentsFolder(home, env, fs.existsSync) : '';
+    const pwsh = platform === 'win32' && fs.existsSync(`${documents}\\PowerShell`);
+    return shellPlan(env.SHELL, home, platform, {...env, pwsh, documents, exists: fs.existsSync});
 }
 
 export function shellInstalled(plan = currentShell()) {

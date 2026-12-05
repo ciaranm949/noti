@@ -20,11 +20,12 @@ export const HERDR_HEADERS = `-H "X-Herdr-Pane: $HERDR_PANE_ID" -H "X-Herdr-Sock
 // The command a hook runs: post the event and never hold the agent up.
 // Windows ships curl.exe; naming the .exe skips PowerShell's curl alias, and
 // double quotes work in cmd, PowerShell and Git Bash alike. herdr does not
-// run on Windows. A failed post exits with an error code, which both apps
-// ignore for these events.
+// run on Windows. exit 0 after a failed post, such as when Noti is gone,
+// keeps the user's tool call from failing; cmd, PowerShell 7 and Git Bash
+// all understand it.
 export function hookCommand(app, platform) {
     if (platform === 'win32')
-        return `curl.exe -s -m 2 -o NUL -H "X-Noti: 1" -H "Content-Type: application/json" --data-binary @- http://${HOOK_MARK}${app}`;
+        return `curl.exe -s -m 2 -o NUL -H "X-Noti: 1" -H "Content-Type: application/json" --data-binary @- http://${HOOK_MARK}${app} || exit 0`;
     return `curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' ${HERDR_HEADERS} --data-binary @- http://${HOOK_MARK}${app} >/dev/null 2>&1 || true`;
 }
 
@@ -76,8 +77,28 @@ export function hooksOutdated(text, app, platform) {
 }
 
 // Codex runs hooks only with the hooks feature on in config.toml. Returns
-// the text unchanged when it already is.
+// the text unchanged when it already is. When the file cannot be changed
+// safely, codexHooksOn still says false for the result.
+// A features table written in the dotted form (features.hooks = true) or as
+// an inline table (features = {...}) cannot get a [features] section as well.
+export function codexFeaturesInline(text) {
+    return /^\s*features\s*[.=]/m.test(text) && !/^\[[ \t]*features[ \t]*\]/m.test(text);
+}
+
+// Whether config.toml turns the hooks feature on, in any of the three forms.
+export function codexHooksOn(text) {
+    if (codexFeaturesInline(text))
+        return /^\s*features\.hooks\s*=\s*true\b/m.test(text) || /^\s*features\s*=\s*\{[^}\n]*\bhooks\s*=\s*true\b/m.test(text);
+    const section = /^\[[ \t]*features[ \t]*\][ \t]*(?:#.*)?\r?$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text);
+    return Boolean(section) && /^\s*hooks\s*=\s*true\b/m.test(section[1]);
+}
+
 export function withCodexHooksFeature(text) {
+    if (codexFeaturesInline(text)) {
+        // Only features.hooks = false is changed. Anything else is left for the
+        // user, as a second features table would make the file invalid.
+        return text.replace(/^(\s*features\.hooks\s*=\s*)false\b/m, '$1true');
+    }
     const section = /^\[[ \t]*features[ \t]*\][ \t]*(?:#.*)?\r?$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text);
     if (section && /^\s*hooks\s*=\s*true\b/m.test(section[1]))
         return text;

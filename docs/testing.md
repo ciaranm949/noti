@@ -17,6 +17,7 @@ What has been tested, and how. A feature that has only run in automated tests wi
 |---|---|---|---|---|
 | Widget, layouts, themes, auto hide | Auto | Auto (native Wayland) | Auto and Real: auto hide, quit with auto hide on | Auto and Real: auto hide, shortcuts, quit |
 | Tray menu, settings window | Auto | Auto | Auto and Real | Auto and Real |
+| Integrations page: categories and search | Auto: the page opens and integration pages open on top with a back button. Search not driven by the test | Auto | Auto | Auto: cards, category buttons, search, empty result, card to page and back |
 | `noti` command, jobs, shell hook | Auto | Auto and Real (AppImage, zsh) | Command: Real. PowerShell hook: scripts are off by default, so Noti leaves it out; not yet seen with scripts allowed | Real |
 | Claude Code and Codex hooks | Auto | Auto and Real: Codex connected on first run | Auto | Auto and Real: connected on first run, sessions shown |
 | Welcome window and tour | Auto: headless GNOME Shell 46, opens by itself on first run, tour taken with real clicks, panel fits on screen beside the widget. Not yet seen on a real GNOME desktop | Real (0.5.11, Cinnamon): what was set up, every tour step tried with real clicks and shortcuts, real rows back after it; app menu entry added | Auto | Auto |

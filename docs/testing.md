@@ -19,7 +19,7 @@ What has been tested, and how. A feature that has only run in automated tests wi
 | Tray menu, settings window | Auto | Auto | Auto and Real | Auto and Real |
 | `noti` command, jobs, shell hook | Auto | Auto and Real (AppImage, zsh) | Command: Real. PowerShell hook: scripts are off by default, so Noti leaves it out; not yet seen with scripts allowed | Real |
 | Claude Code and Codex hooks | Auto | Auto and Real: Codex connected on first run | Auto | Auto and Real: connected on first run, sessions shown |
-| Welcome window and tour | Not available yet | Real (0.5.11, Cinnamon): what was set up, every tour step tried with real clicks and shortcuts, real rows back after it; app menu entry added | Auto | Auto |
+| Welcome window and tour | Auto: headless GNOME Shell 46, opens by itself on first run, tour taken with real clicks, panel fits on screen beside the widget. Not yet seen on a real GNOME desktop | Real (0.5.11, Cinnamon): what was set up, every tour step tried with real clicks and shortcuts, real rows back after it; app menu entry added | Auto | Auto |
 | Install, update and uninstall | Real | First run of a downloaded AppImage: Real. Update and uninstall: not yet | Real: 0.5.5 installed, updated from the tray to 0.5.6, 0.5.7 and 0.5.8, uninstalled (0.5.8) | Install: Real (Gatekeeper was off). Update: Real, 0.5.5 to 0.5.6, and a broken download leaves the app as it was. Uninstall: not yet |
 | Teams and Outlook desktop apps | Not available | Not available | Real: detected as running; counts not yet seen | Not yet |
 | Teams and Outlook in Chrome | Not yet | Not yet | Not yet | Not yet |

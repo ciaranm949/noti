@@ -14,6 +14,19 @@ test('title counts', () => {
     assert.equal(titleCount('• Discord | #general'), 1);
     assert.equal(titleCount('Telegram'), 0);
     assert.equal(titleCount(''), 0);
+    assert.equal(titleCount('Q3 (2024) - Slack'), 0);
+    assert.equal(titleCount('Roadmap [2] draft - Slack'), 0);
+    assert.equal(titleCount('  • (5) Discord'), 5);
+});
+
+test('the extension copy of titleCount matches core', () => {
+    const source = read('chrome-extension/webapps.js');
+    const start = source.indexOf('function titleCount');
+    const end = source.indexOf('\n}\n', start) + 3;
+    const copy = new Function(`${source.slice(start, end)}; return titleCount;`)();
+    for (const title of ['(3) WhatsApp', 'Inbox (12) - me@example.com - Gmail', '[4] general - Slack', '3 new items - Acme - Slack',
+        '• Discord | #general', 'Telegram', '', 'Q3 (2024) - Slack', '  * (5) Discord', '12 unread - Chat'])
+        assert.equal(copy(title), titleCount(title), title);
 });
 
 test('entries are sanitised', () => {

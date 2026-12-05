@@ -385,7 +385,7 @@ export function eventsBetween(text, from, to) {
         }
         const rule = parseRule(ruleProp.value);
         const until = rule.UNTIL ? parseFields(rule.UNTIL) : null;
-        const untilUtc = until ? (until.date ? fieldsToUtcGuess(until) + DAY_MS - 1 : toUtc(until, basics.start.resolver)) : Infinity;
+        const untilUtc = until ? (until.date ? new Date(until.y, until.mo - 1, until.d + 1).getTime() - 1 : toUtc(until, basics.start.resolver)) : Infinity;
         const count = rule.COUNT ? +rule.COUNT : Infinity;
         const excluded = new Set();
         for (const ex of props(c, 'EXDATE')) {
@@ -397,7 +397,9 @@ export function eventsBetween(text, from, to) {
         }
         let n = 0;
         for (const fields of occurrences(basics.start, rule, from)) {
-            const startUtc = fields.date || basics.start.fields.utc ? fieldsToUtcGuess(fields) : toUtc(fields, basics.start.resolver);
+            // All day occurrences start at local midnight, like a single all day event.
+            const startUtc = fields.date ? new Date(fields.y, fields.mo - 1, fields.d).getTime()
+                : basics.start.fields.utc ? fieldsToUtcGuess(fields) : toUtc(fields, basics.start.resolver);
             if (startUtc > untilUtc || n >= count || startUtc >= to)
                 break;
             n++;

@@ -68,6 +68,24 @@ test('todoist asks the v1 filter endpoint', () => {
     assert.equal(out.items[0].url, 'https://app.todoist.com/app/task/8002');
 });
 
+test('todoist compares the local day of times written in UTC', () => {
+    const {provider, config} = setup('todoist');
+    const at = (days, h, m) => {
+        const d = new Date();
+        d.setDate(d.getDate() + days);
+        d.setHours(h, m, 0, 0);
+        return d.toISOString();
+    };
+    const out = parseProvider(provider, [{results: [
+        {id: '1', content: 'Late', due: {date: at(-1, 23, 30)}},
+        {id: '2', content: 'Today', due: {date: at(0, 0, 30)}},
+        {id: '3', content: 'Later', due: {date: at(2, 12, 0)}},
+    ]}], config);
+    assert.deepEqual(out.items.map(i => [i.id, i.status, i.note.split(' ')[0]]), [['1', 'failed', 'overdue'], ['2', 'waiting', 'due'], ['3', 'waiting', 'due']]);
+    assert.equal(out.items[1].note, 'due today');
+    assert.notEqual(out.items[2].note, 'due today');
+});
+
 test('asana needs a workspace and hides tasks that are not due', () => {
     const {provider, config} = setup('asana');
     assert.deepEqual(provider.requests(config), []);
@@ -114,7 +132,8 @@ test('vercel shows only the latest deployment per project', () => {
     const [request] = provider.requests(config);
     const url = new URL(request.url);
     assert.equal(url.origin + url.pathname, 'https://api.vercel.com/v6/deployments');
-    assert.equal(url.searchParams.get('limit'), '20');
+    assert.equal(url.searchParams.get('limit'), '100');
+    assert.equal(url.searchParams.get('target'), 'production');
     assert.equal(url.searchParams.get('teamId'), 'team_1');
     assert.equal(request.headers.Authorization, 'Bearer tok');
     const dep = (uid, name, state, created) => ({uid, name, readyState: state, state, created, url: `${name}-${uid}.vercel.app`, inspectorUrl: `https://vercel.com/acme/${name}/${uid}`, target: 'production'});
@@ -158,6 +177,9 @@ test('notion queries the database and hides done pages', () => {
     assert.ok(request.headers['Notion-Version']);
     assert.equal(JSON.parse(request.body).page_size, 100);
     assert.deepEqual(provider.requests({...config, database: 'nope'}), []);
+    assert.equal(JSON.parse(request.body).filter, undefined);
+    const box = JSON.parse(provider.requests({...config, propertyDone: 'Done', doneValue: 'true'})[0].body);
+    assert.deepEqual(box.filter, {property: 'Done', checkbox: {equals: false}});
     const page = (id, name, state, extra = {}) => ({
         id, url: `https://www.notion.so/${id}`,
         properties: {Name: {type: 'title', title: [{plain_text: name}]}, Status: {type: 'status', status: {name: state}}},

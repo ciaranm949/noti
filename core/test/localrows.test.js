@@ -43,3 +43,15 @@ test('reminders', () => {
     assert.throws(() => l.parseReminders('oops', now, end), /unexpected/);
     assert.equal(l.parseReminders('', now, end).items.length, 0);
 });
+
+test('all day reminders are overdue only before today', () => {
+    const end = new Date(2026, 11, 5).getTime();
+    const now = new Date(2026, 11, 4, 10).getTime();
+    const day = d => new Date(2026, 11, d).toISOString();
+    const text = JSON.stringify([
+        {id: 'a', title: 'Yesterday', due: day(3), allDay: true},
+        {id: 'b', title: 'Today', due: day(4), allDay: true},
+    ]);
+    const out = l.parseReminders(text, now, end);
+    assert.deepEqual(out.items.map(i => `${i.id}:${i.status}`), ['a:failed', 'b:waiting']);
+});

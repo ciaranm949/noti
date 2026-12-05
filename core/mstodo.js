@@ -51,25 +51,24 @@ export function parseTokenReply(json) {
 }
 
 // Graph dates are {dateTime: '2026-12-05T00:00:00.0000000', timeZone: 'UTC'}.
+// A due date without a time comes as midnight UTC, so the calendar date is
+// taken from the text and turned into local midnight of that date. That
+// keeps "due today" right west of UTC.
 function dueTime(task) {
-    const d = task?.dueDateTime;
-    if (!d?.dateTime)
-        return null;
-    const time = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(d.dateTime) ? d.dateTime : `${d.dateTime}Z`);
-    return Number.isNaN(time) ? null : time;
+    const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(task?.dueDateTime?.dateTime ?? '');
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() : null;
 }
 
-// lists: [{list, tasks}]. Tasks due before the end of today count; one that
-// was due earlier than today is overdue.
+// lists: [{list, tasks}]. Tasks due today or earlier count; one that was due
+// before today is overdue. Dates are compared as local calendar dates.
 export function parseTodo(lists, now, endOfToday) {
     const items = [];
+    const startOfToday = new Date(new Date(endOfToday - 1).setHours(0, 0, 0, 0)).getTime();
     for (const {list, tasks} of lists) {
         for (const task of tasks ?? []) {
             const due = dueTime(task);
             if (!task?.id || task.status === 'completed' || due === null || due >= endOfToday)
                 continue;
-            // To Do stores a date without a time as midnight, so today's tasks are not late.
-            const startOfToday = endOfToday - 24 * 3600 * 1000;
             items.push({
                 id: task.id, title: String(task.title ?? 'Task').slice(0, 80), list: list?.displayName ?? '', due,
                 url: 'https://to-do.live.com/tasks/', status: due < startOfToday ? 'failed' : 'waiting',

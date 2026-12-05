@@ -29,6 +29,22 @@ async function loadReadings() {
 // for example from a tab that was closed or reloaded mid ring.
 const CALL_STALE_MS = 5000;
 
+// Content scripts resend their reading at least every minute or so, even in
+// a background tab. A reading much older than that comes from a discarded tab
+// or a script that stopped, so its count is dropped.
+const READING_STALE_MS = 2 * 60 * 1000;
+
+// The hosts of PATTERNS, to tell a tab Noti watches from any other tab.
+const WATCHED_HOSTS = new Set(Object.values(PATTERNS).flat().map(pattern => new URL(pattern.replace('/*', '/')).hostname));
+
+function isWatchedUrl(url) {
+    try {
+        return WATCHED_HOSTS.has(new URL(url).hostname);
+    } catch (_e) {
+        return false;
+    }
+}
+
 async function report() {
     const readings = await loadReadings();
     const state = {};
@@ -40,7 +56,7 @@ async function report() {
         let meetings = null;
         for (const tab of tabs) {
             const reading = readings[tab.id];
-            if (!reading || reading.app !== app)
+            if (!reading || reading.app !== app || Date.now() - reading.callAt > READING_STALE_MS)
                 continue;
             if (app === 'teams' && (sections.length === 0 || reading.count > count))
                 sections = reading.sections ?? [];
@@ -206,10 +222,16 @@ chrome.tabs.onRemoved.addListener(id => {
         delete readings[id];
     }).then(report);
 });
-chrome.tabs.onCreated.addListener(report);
-chrome.tabs.onUpdated.addListener((_id, change) => {
-    if (change.url || change.status === 'complete')
+// Other tabs are skipped, unless Noti had a reading for the tab, so
+// navigating away from a watched page still updates the widget.
+async function reportForTab(tab) {
+    if (isWatchedUrl(tab.url || tab.pendingUrl) || (await loadReadings())[tab.id])
         report();
+}
+chrome.tabs.onCreated.addListener(reportForTab);
+chrome.tabs.onUpdated.addListener((_id, change, tab) => {
+    if (change.url || change.status === 'complete')
+        reportForTab(tab);
 });
 chrome.alarms.create('heartbeat', {periodInMinutes: 0.5});
 chrome.alarms.onAlarm.addListener(report);

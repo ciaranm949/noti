@@ -98,7 +98,10 @@ function teamsSections() {
         // The badge can sit beside the button rather than inside it.
         const item = el.closest('li, [role="listitem"]') ?? el.parentElement ?? el;
         const count = labelCount(label) ?? leafNumber(el) ?? leafNumber(item) ?? 0;
-        const dot = count === 0 && (hasDot(item) || (NEW_WORDS.test(label) && !/\b0\b/.test(label)));
+        // Only the words after the section name count, so a filter tab called
+        // "Unread" or a "New chat" button is not a dot forever.
+        const extra = label.slice(label.indexOf(name) + name.length);
+        const dot = count === 0 && (hasDot(item) || (NEW_WORDS.test(extra) && !/\b0\b/.test(extra)));
         sections.set(name.toLowerCase(), {name, count, dot});
     }
     if (sections.size === 0)

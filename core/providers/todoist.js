@@ -7,9 +7,23 @@
 
 const todoistDEFAULT_FILTER = 'today | overdue';
 
+function todoistLocalDay(date) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 function todoistToday() {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    return todoistLocalDay(new Date());
+}
+
+// The local calendar day of a due value. A date or a floating time is
+// already local; a time with Z or an offset is parsed and converted.
+function todoistDueDay(value) {
+    const text = String(value ?? '');
+    if (/T.*(?:[zZ]|[+-]\d\d:?\d\d)$/.test(text)) {
+        const time = Date.parse(text);
+        return Number.isNaN(time) ? text.slice(0, 10) : todoistLocalDay(new Date(time));
+    }
+    return text.slice(0, 10);
 }
 
 export const todoistProvider = {
@@ -42,12 +56,13 @@ export const todoistProvider = {
         const list = Array.isArray(responses[0]) ? responses[0] : responses[0]?.results;
         const day = todoistToday();
         const items = (Array.isArray(list) ? list : []).filter(t => t?.id && !t.checked).map(task => {
-            const due = String(task.due?.date ?? '').slice(0, 10);
+            const due = todoistDueDay(task.due?.datetime ?? task.due?.date);
             const overdue = Boolean(due) && due < day;
+            const today = due === day;
             return {
                 id: String(task.id),
                 title: String(task.content ?? 'Task').slice(0, 100),
-                note: overdue ? `overdue ${due}` : 'due today',
+                note: overdue ? `overdue ${due}` : today ? 'due today' : due ? `due ${due}` : '',
                 status: overdue ? 'failed' : 'waiting',
                 url: `https://app.todoist.com/app/task/${task.id}`,
             };

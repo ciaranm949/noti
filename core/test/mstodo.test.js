@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import * as m from '../mstodo.js';
 
 test('sign in requests', () => {
@@ -22,8 +23,8 @@ test('device code and token replies', () => {
 });
 
 test('tasks due today or earlier', () => {
-    const end = Date.parse('2026-12-05T00:00:00Z');
-    const now = Date.parse('2026-12-04T10:00:00Z');
+    const end = new Date(2026, 11, 5).getTime();
+    const now = new Date(2026, 11, 4, 10).getTime();
     const lists = [{list: {displayName: 'Work'}, tasks: [
         {id: '1', title: 'Late', status: 'notStarted', dueDateTime: {dateTime: '2026-12-02T00:00:00.0000000', timeZone: 'UTC'}},
         {id: '2', title: 'Today', status: 'notStarted', dueDateTime: {dateTime: '2026-12-04T00:00:00.0000000', timeZone: 'UTC'}},
@@ -34,4 +35,16 @@ test('tasks due today or earlier', () => {
     const out = m.parseTodo(lists, now, end);
     assert.deepEqual(out.items.map(i => `${i.title}:${i.status}`), ['Late:failed', 'Today:waiting']);
     assert.equal(out.overdue, 1);
+});
+
+test('date only due dates compare as calendar dates west of UTC', () => {
+    const script = `
+        import * as m from ${JSON.stringify(new URL('../mstodo.js', import.meta.url).href)};
+        const end = new Date(2026, 11, 5).getTime();
+        const task = (id, day) => ({id, title: id, status: 'notStarted', dueDateTime: {dateTime: day + 'T00:00:00.0000000', timeZone: 'UTC'}});
+        const out = m.parseTodo([{list: {}, tasks: [task('yesterday', '2026-12-03'), task('today', '2026-12-04'), task('tomorrow', '2026-12-05')]}], end - 3600000, end);
+        console.log(out.items.map(i => i.id + ':' + i.status).join(','));`;
+    const run = zone => execFileSync(process.execPath, ['--input-type=module', '-e', script], {env: {...process.env, TZ: zone}}).toString().trim();
+    for (const zone of ['America/Los_Angeles', 'Pacific/Auckland', 'UTC'])
+        assert.equal(run(zone), 'yesterday:failed,today:waiting', zone);
 });

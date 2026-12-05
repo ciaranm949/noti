@@ -12,8 +12,11 @@ const APPS = {
 const app = APPS[location.hostname];
 
 function titleCount(title) {
-    const number = title.match(/\((\d[\d,]{0,6})\+?\)/) ?? title.match(/\[(\d[\d,]{0,6})\+?\]/) ??
-        title.match(/\b(\d[\d,]{0,6})\+?\s+(?:new|unread)\b/i);
+    // The number must start the title, after a bullet or Gmail's "Inbox", so
+    // "Q3 (2024) - Slack" is not a count.
+    const number = title.match(/^\s*(?:[•*!]\s*)?(?:Inbox\s*)?\((\d[\d,]{0,6})\+?\)/i) ??
+        title.match(/^\s*(?:[•*!]\s*)?(?:Inbox\s*)?\[(\d[\d,]{0,6})\+?\]/i) ??
+        title.match(/^\s*(?:[•*!]\s*)?(\d[\d,]{0,6})\+?\s+(?:new|unread)\b/i);
     if (number)
         return parseInt(number[1].replace(/,/g, ''), 10);
     return /^\s*[•*!]/.test(title) ? 1 : 0;
@@ -32,19 +35,31 @@ function gmailCount() {
     return null;
 }
 
-// An incoming WhatsApp Web call: a panel with Accept and Decline buttons
-// that mentions a voice or video call. Returns the caller, '' when the name
-// is unknown, or null when nothing rings.
+// An incoming WhatsApp Web call: the nearest panel holding both an Accept and
+// a Decline button, small enough to be a call prompt, whose own text mentions
+// a voice or video call. Returns the caller, '' when the name is unknown, or
+// null when nothing rings.
 const CALL_WORDS = /\b(incoming|voice call|video call|calling)\b/i;
+const NOT_A_CALL = /message request|invit|join (the )?(group|community)/i;
 const ACCEPT = /^(accept|answer)\b/i;
 const DECLINE = /^(decline|reject)\b/i;
+const MAX_PANEL_BUTTONS = 6;
+const MAX_LABEL_TEXT = 40;
+const MAX_PANEL_TEXT = 400;
 
+// The aria-label or title first, and the text only for a short element, so a
+// large container is never read.
 function labelOf(element) {
-    return (element.getAttribute('aria-label') || element.getAttribute('title') || element.textContent || '').trim();
+    const label = (element.getAttribute('aria-label') || element.getAttribute('title') || '').trim();
+    if (label)
+        return label;
+    const text = element.textContent ?? '';
+    return text.length <= MAX_LABEL_TEXT ? text.trim() : '';
 }
 
 function whatsappCall() {
-    for (const accept of document.querySelectorAll('button, [role="button"]')) {
+    const buttons = [...document.querySelectorAll('button, [role="button"]')];
+    for (const accept of buttons) {
         if (!ACCEPT.test(labelOf(accept)))
             continue;
         const box = accept.getBoundingClientRect();
@@ -54,6 +69,11 @@ function whatsappCall() {
             const controls = [...panel.querySelectorAll('button, [role="button"]')].map(labelOf);
             if (!controls.some(text => DECLINE.test(text)))
                 continue;
+            // This is the nearest panel with both buttons; it either is the call or nothing is.
+            const dialog = panel.matches('[role="dialog"], [role="alertdialog"]') || Boolean(panel.closest('[role="dialog"], [role="alertdialog"]'));
+            const panelText = panel.textContent ?? '';
+            if ((controls.length > MAX_PANEL_BUTTONS && !dialog) || panelText.length > MAX_PANEL_TEXT || NOT_A_CALL.test(panelText))
+                break;
             const texts = [...panel.querySelectorAll('*')].filter(n => n.children.length === 0)
                 .map(n => (n.textContent ?? '').trim()).filter(Boolean);
             if (!CALL_WORDS.test(`${texts.join(' ')} ${controls.join(' ')}`))
@@ -78,9 +98,18 @@ function report(message) {
 let lastSent = -1;
 let lastSentAt = 0;
 let lastCall = null;
+// WhatsApp is only scanned for a call when the page changed since the last
+// scan, or while a call is ringing so its end is noticed.
+let pageChanged = true;
 function tick() {
     const count = (app === 'gmail' ? gmailCount() : null) ?? titleCount(document.title);
-    const call = app === 'whatsapp' ? whatsappCall() : null;
+    let call = lastCall;
+    if (app !== 'whatsapp') {
+        call = null;
+    } else if (pageChanged || lastCall !== null) {
+        pageChanged = false;
+        call = whatsappCall();
+    }
     const now = Date.now();
     // Every second while a call rings, so the widget knows when it stops.
     if (count !== lastSent || call !== lastCall || now - lastSentAt > (call === null ? 20000 : 1000)) {
@@ -101,7 +130,29 @@ if (app) {
             globalThis.notiGmailTimer = setTimeout(tick, 500);
         }).observe(document.documentElement, {subtree: true, childList: true, attributes: true, attributeFilter: ['aria-label']});
     }
-    // WhatsApp is checked every second for an incoming call.
+    if (app === 'whatsapp') {
+        // Chrome slows timers in background tabs to about one a minute, but
+        // observer callbacks still run, so a ringing call is caught from them.
+        // At most one scan every 500 ms.
+        let lastScan = 0;
+        let scanTimer = null;
+        new MutationObserver(() => {
+            pageChanged = true;
+            const wait = 500 - (Date.now() - lastScan);
+            if (wait <= 0) {
+                lastScan = Date.now();
+                tick();
+            } else if (scanTimer === null) {
+                scanTimer = setTimeout(() => {
+                    scanTimer = null;
+                    lastScan = Date.now();
+                    tick();
+                }, wait);
+            }
+        }).observe(document.body ?? document.documentElement, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-label', 'title']});
+    }
+    // A timer still checks every second while a call rings, and every so
+    // often otherwise, so the report is renewed.
     setInterval(tick, app === 'whatsapp' ? 1000 : 30000);
     tick();
 }

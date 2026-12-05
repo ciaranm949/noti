@@ -21,6 +21,18 @@ function notionPropertyValue(property) {
     return Array.isArray(text) ? text.map(t => t.plain_text ?? '').join('') : '';
 }
 
+// A checkbox done property can be filtered by Notion itself, so open pages
+// are not crowded out by the 100 most recently edited ones. A status or
+// select property is checked in parse, because the request cannot know which
+// of the two it is and a wrong filter type makes Notion refuse the query.
+function notionQuery(config) {
+    const query = {page_size: 100, sorts: [{timestamp: 'last_edited_time', direction: 'descending'}]};
+    const done = String(config.doneValue || 'Done').toLowerCase();
+    if (done === 'true' || done === 'false')
+        query.filter = {property: String(config.propertyDone || 'Status'), checkbox: {equals: done !== 'true'}};
+    return query;
+}
+
 export const notionProvider = {
     key: 'notion',
     name: 'Notion',
@@ -54,7 +66,7 @@ export const notionProvider = {
                 'Notion-Version': notionNOTION_VERSION,
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify({page_size: 100, sorts: [{timestamp: 'last_edited_time', direction: 'descending'}]}),
+            body: JSON.stringify(notionQuery(config)),
         }];
     },
     parse(responses, config) {

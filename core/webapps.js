@@ -18,8 +18,11 @@ export const WEB_APPS = {
 // unread" and counts as one.
 export function titleCount(title) {
     const text = String(title ?? '');
-    const number = text.match(/\((\d[\d,]{0,6})\+?\)/) ?? text.match(/\[(\d[\d,]{0,6})\+?\]/) ??
-        text.match(/\b(\d[\d,]{0,6})\+?\s+(?:new|unread)\b/i);
+    // The number must start the title, after a bullet or Gmail's "Inbox", so
+    // "Q3 (2024) - Slack" is not a count.
+    const number = text.match(/^\s*(?:[•*!]\s*)?(?:Inbox\s*)?\((\d[\d,]{0,6})\+?\)/i) ??
+        text.match(/^\s*(?:[•*!]\s*)?(?:Inbox\s*)?\[(\d[\d,]{0,6})\+?\]/i) ??
+        text.match(/^\s*(?:[•*!]\s*)?(\d[\d,]{0,6})\+?\s+(?:new|unread)\b/i);
     if (number)
         return parseInt(number[1].replace(/,/g, ''), 10);
     return /^\s*[•*!]/.test(text) ? 1 : 0;

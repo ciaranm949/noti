@@ -35,7 +35,7 @@ export const asanaProvider = {
             workspace: String(config.workspace).trim(),
             completed_since: 'now',
             opt_fields: 'name,due_on,permalink_url',
-            limit: '50',
+            limit: '100',
         });
         return [{
             url: `https://app.asana.com/api/1.0/tasks?${params}`,

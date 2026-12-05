@@ -41,6 +41,10 @@ test('snooze', () => {
     const tomorrow = new Date(q.snoozeEnd('tomorrow', now));
     assert.equal(tomorrow.getDate(), 6);
     assert.equal(tomorrow.getHours(), 8);
+    // Early in the morning, tomorrow means 8:00 the same morning.
+    const early = new Date(q.snoozeEnd('tomorrow', at(3).getTime()));
+    assert.equal(early.getDate(), 5);
+    assert.equal(early.getHours(), 8);
     assert.equal(q.isSnoozed({a: now + 1}, 'a', now), true);
     assert.equal(q.isSnoozed({a: now}, 'a', now), false);
     assert.deepEqual(q.pruneSnoozed({a: now - 1, b: now + 5}, now), {b: now + 5});

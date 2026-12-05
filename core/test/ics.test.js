@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {test} from 'node:test';
 
 import {eventsBetween} from '../ics.js';
@@ -121,6 +122,8 @@ test('upcoming meetings, join links and the badge', () => {
 
 const feed = (...lines) => ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:t', 'SUMMARY:T', ...lines, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
 const day = text => new Date(text).getTime();
+// Local calendar date of a start time, for all day events, which start at local midnight.
+const localDate = t => `${new Date(t).getFullYear()}-${String(new Date(t).getMonth() + 1).padStart(2, '0')}-${String(new Date(t).getDate()).padStart(2, '0')}`;
 
 test('repeating events starting in UTC stay at the same UTC time', () => {
     const events = eventsBetween(feed('DTSTART:20261201T090000Z', 'DTEND:20261201T093000Z', 'RRULE:FREQ=DAILY;COUNT=3'), day('2026-11-30'), day('2026-12-10'));
@@ -136,18 +139,34 @@ test('old repeating events still appear, and unknown frequencies show once', () 
 
 test('yearly rules skip days a month lacks and respect BYMONTHDAY', () => {
     const leap = eventsBetween(feed('DTSTART;VALUE=DATE:20240229', 'RRULE:FREQ=YEARLY;COUNT=3'), day('2024-01-01'), day('2040-01-01'));
-    assert.deepEqual(leap.map(e => new Date(e.start).getUTCFullYear()), [2024, 2028, 2032]);
+    assert.deepEqual(leap.map(e => new Date(e.start).getFullYear()), [2024, 2028, 2032]);
     const monthday = eventsBetween(feed('DTSTART;VALUE=DATE:20261215', 'RRULE:FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=5;COUNT=2'), day('2026-01-01'), day('2030-01-01'));
-    assert.deepEqual(monthday.map(e => new Date(e.start).toISOString().slice(0, 10)), ['2027-01-05', '2028-01-05']);
+    assert.deepEqual(monthday.map(e => localDate(e.start)), ['2027-01-05', '2028-01-05']);
 });
 
 test('monthly weekdays without a number expand, and BYSETPOS picks one', () => {
     const last = eventsBetween(feed('DTSTART;VALUE=DATE:20261201', 'RRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;COUNT=2'), day('2026-11-01'), day('2027-03-01'));
-    assert.deepEqual(last.map(e => new Date(e.start).toISOString().slice(0, 10)), ['2026-12-31', '2027-01-29']);
+    assert.deepEqual(last.map(e => localDate(e.start)), ['2026-12-31', '2027-01-29']);
 });
 
 test('join links need a real zoom or webex domain', async () => {
     const {joinLink} = await import('../meetings.js');
     assert.equal(joinLink({description: 'https://evilzoom.us/j/1'}), '');
     assert.match(joinLink({description: 'https://us02web.zoom.us/j/123'}), /zoom\.us/);
+});
+
+test('repeating all day events use local midnight, so EXDATE, UNTIL and moved days match west of UTC', () => {
+    const script = `
+        import {eventsBetween} from ${JSON.stringify(new URL('../ics.js', import.meta.url).href)};
+        const lines = [
+            'BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:a', 'SUMMARY:A', 'DTSTART;VALUE=DATE:20261201', 'DTEND;VALUE=DATE:20261202',
+            'RRULE:FREQ=DAILY;UNTIL=20261205', 'EXDATE;VALUE=DATE:20261203', 'END:VEVENT',
+            'BEGIN:VEVENT', 'UID:a', 'SUMMARY:Moved', 'RECURRENCE-ID;VALUE=DATE:20261204', 'DTSTART;VALUE=DATE:20261204', 'DTEND;VALUE=DATE:20261205', 'END:VEVENT',
+            'END:VCALENDAR'];
+        const events = eventsBetween(lines.join('\\r\\n'), new Date(2026, 10, 25).getTime(), new Date(2026, 11, 20).getTime());
+        console.log(events.map(e => e.title + '@' + new Date(e.start).getDate() + '@' + new Date(e.start).getHours()).join(','));`;
+    for (const zone of ['America/Los_Angeles', 'Pacific/Auckland', 'UTC']) {
+        const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], {env: {...process.env, TZ: zone}}).toString().trim();
+        assert.equal(out, 'A@1@0,A@2@0,Moved@4@0,A@5@0', zone);
+    }
 });

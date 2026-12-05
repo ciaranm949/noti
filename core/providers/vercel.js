@@ -1,4 +1,4 @@
-// Vercel: the latest deployment of each project.
+// Vercel: the latest production deployment of each project.
 // ERROR is failed, BUILDING, QUEUED and INITIALIZING are working, READY is
 // done. Anything else (canceled, blocked) is idle.
 //
@@ -32,7 +32,8 @@ export const vercelProvider = {
         {key: 'projects', type: 'lines', label: 'Projects', hint: 'One project name per line. Empty means all.', default: []},
     ],
     requests(config) {
-        const params = new URLSearchParams({limit: '20'});
+        // Production only, so a failed preview does not mark the project failed.
+        const params = new URLSearchParams({limit: '100', target: 'production'});
         if (String(config.teamId ?? '').trim())
             params.set('teamId', String(config.teamId).trim());
         return [{

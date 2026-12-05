@@ -53,7 +53,9 @@ export function snoozeEnd(kind, now) {
     if (kind === 'hour')
         return now + 3600 * 1000;
     const d = new Date(now);
-    d.setDate(d.getDate() + 1);
+    // Before 8 in the morning, tomorrow morning means this morning.
+    if (d.getHours() >= 8)
+        d.setDate(d.getDate() + 1);
     d.setHours(8, 0, 0, 0);
     return d.getTime();
 }

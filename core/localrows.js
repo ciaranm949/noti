@@ -104,13 +104,15 @@ export function parseReminders(text, now, endOfToday) {
         throw new Error('Reminders answered something unexpected');
     }
     const items = [];
+    const startOfToday = new Date(endOfToday - 1).setHours(0, 0, 0, 0);
     for (const r of Array.isArray(list) ? list : []) {
         const due = Date.parse(r?.due);
         if (!r?.id || typeof r.title !== 'string' || Number.isNaN(due) || due >= endOfToday)
             continue;
         items.push({
             id: String(r.id), title: r.title.slice(0, 80) || 'Reminder', list: String(r.list ?? ''), due,
-            status: due < now && !r.allDay ? 'failed' : 'waiting', url: 'x-apple-reminderkit://',
+            // An all day reminder is late only once its day is over.
+            status: (r.allDay ? due < startOfToday : due < now) ? 'failed' : 'waiting', url: 'x-apple-reminderkit://',
         });
     }
     items.sort((a, b) => a.due - b.due);

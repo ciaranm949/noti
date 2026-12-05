@@ -51,7 +51,7 @@ export const CATALOG = [
     {key: 'netlify', page: 'netlify', name: 'Netlify', icon: 'deploy', category: 'developer',
         about: 'Failed and running deploys.', words: 'deploy deployments hosting'},
     {key: 'pagerduty', page: 'pagerduty', name: 'PagerDuty', icon: 'alert', category: 'developer',
-        about: 'Open incidents assigned to you.', words: 'incidents on call alerts oncall'},
+        about: 'Open incidents in your PagerDuty account.', words: 'incidents on call alerts oncall'},
     {key: 'claude', page: 'agents', name: 'Claude Code', icon: 'claude', category: 'agents',
         about: 'Whether each session is working, waiting for you or done.', words: 'anthropic ai agent sessions hooks'},
     {key: 'codex', page: 'agents', name: 'Codex', icon: 'codex', category: 'agents',

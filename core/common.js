@@ -61,11 +61,17 @@ export const DEFAULT_CONFIG = {
     ...Object.fromEntries(PROVIDER_LIST.map(p => [p.key, providerDefaults(p)])),
 };
 
+// A section of the settings file when it is an object; anything else (a
+// string, a number, a list) is ignored, so it cannot spread into odd keys.
+function plainSection(section) {
+    return section !== null && typeof section === 'object' && !Array.isArray(section) ? section : {};
+}
+
 // Fills in missing sections of a settings file from the defaults.
 export function mergeConfig(config) {
     const merged = {};
     for (const [key, value] of Object.entries(DEFAULT_CONFIG))
-        merged[key] = typeof value === 'object' ? {...value, ...(config?.[key] ?? {})} : value;
+        merged[key] = typeof value === 'object' ? {...value, ...plainSection(config?.[key])} : value;
     return merged;
 }
 

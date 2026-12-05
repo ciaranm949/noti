@@ -23,6 +23,9 @@ test('reports and settings are cleaned up', () => {
     assert.deepEqual(parseWebEntry({open: true, count: -2, call: {caller: 'Ann'}, sections: [{name: ' Chat ', count: 2}, {name: 'Calls'}]}),
         {open: true, count: 0, call: {caller: 'Ann'}, sections: [{name: 'Chat', count: 2, dot: false}]});
     assert.equal(mergeConfig({jenkins: {url: 'x'}}).jenkins.jobs.length, 0);
+    const odd = mergeConfig({jenkins: 'oops', teams: 5});
+    assert.deepEqual(odd.jenkins, mergeConfig({}).jenkins);
+    assert.deepEqual(odd.teams, mergeConfig({}).teams);
     assert.equal(callerFrom('Jane Doe is calling', ''), 'Jane Doe');
     assert.equal(callerFrom('Teams', 'Incoming call from Bob '), 'Bob');
 });

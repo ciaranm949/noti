@@ -599,6 +599,7 @@ class NotiApp {
         const notes = {
             idle: '', checking: ' · checking…', current: ' · up to date', available: ` · ${update.latest} available`,
             installing: ` · installing ${update.latest}…`, 'no-token': ' · add a GitHub token to check for updates', error: ' · update check failed',
+            'install-failed': ` · ${update.latest} could not be installed`,
         };
         const shortcuts = this.settings.get('shortcuts');
         return [
@@ -1265,7 +1266,7 @@ class NotiApp {
         } catch (e) {
             console.error(`noti: update failed: ${e.message}`);
             fs.rmSync(folder, {recursive: true, force: true});
-            this.model.setUpdate('error');
+            this.model.setUpdate('install-failed');
         }
     }
 }

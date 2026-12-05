@@ -826,8 +826,10 @@ export async function selfTest(noti, dir) {
         noti.moveTo(before.x, before.y);
         model.prs = prs;
         settings.set('layout', 'standard');
-        const migrated = new Settings(fs.mkdtempSync(path.join(os.tmpdir(), 'noti-mig-')));
+        const migratedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-mig-'));
+        const migrated = new Settings(migratedDir);
         const ok = seen.dot === 'dot' && dot.dot.total > 0 && open.layout === 'standard' && open.expanded && migrated.get('layout') === 'standard' && opened && closed && listClosed;
+        fs.rmSync(migratedDir, {recursive: true, force: true});
         report('layouts', ok, `layouts=${JSON.stringify(seen)} dot total=${dot.dot.total} kind=${dot.dot.kind} expands=${open.expanded} closes=${opened && closed} compact list closes=${listClosed}`);
     });
 

@@ -1177,7 +1177,7 @@ class NotiApp {
             } else {
                 // /usr/local/bin is on every shell's PATH but belongs to root.
                 const script = `mkdir -p /usr/local/bin && ln -sf '${this.cliLauncher().replace(/'/g, "'\\''")}' /usr/local/bin/noti`;
-                await run('/usr/bin/osascript', ['-e', `do shell script "${script.replace(/["\\]/g, '\\$&')}" with administrator privileges`], {timeout: 120});
+                await run('/usr/bin/osascript', ['-e', `do shell script "${script.replace(/["\\]/g, '\\$&')}" with prompt "Noti wants to add the noti command to /usr/local/bin." with administrator privileges`], {timeout: 120});
             }
             this.settings.set('cliWanted', true);
             if (!quiet)

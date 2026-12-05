@@ -199,7 +199,7 @@ def widget_gif(parts, path, factor=0.9, pad=64, caption=None, size=None, bg=FLAT
 PAPER = {'': (243, 240, 232), '-dark': (24, 23, 20)}
 
 
-def corner_gif(frames, path, bg, factor=0.75, pad=44):
+def corner_gif(frames, path, bg, factor=1.0, pad=56):
     """The widget held in the bottom right corner, as on a screen, while its
     size changes from one layout to another."""
     shown = [scaled(f, factor) for f in frames]

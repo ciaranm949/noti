@@ -63,7 +63,6 @@ export class WindowsReader extends DesktopReader {
     }
 
     start() {
-        this.tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-'));
         const every = (ms, fn) => {
             fn();
             this.timers.push(setInterval(fn, ms));
@@ -78,9 +77,6 @@ export class WindowsReader extends DesktopReader {
         for (const timer of this.timers)
             clearInterval(timer);
         this.timers = [];
-        if (this.tmp)
-            fs.rmSync(this.tmp, {recursive: true, force: true});
-        this.tmp = null;
     }
 
     async loadStartApps() {
@@ -154,25 +150,30 @@ export class WindowsReader extends DesktopReader {
         }).join('|');
         if (stamp === this.lastStamp && this.rows)
             return this.rows;
-        for (const file of files) {
-            const copy = path.join(this.tmp, path.basename(file));
-            fs.rmSync(copy, {force: true});
-            if (fs.existsSync(file))
-                fs.copyFileSync(file, copy);
-        }
-        const db = new DatabaseSync(path.join(this.tmp, path.basename(this.db)));
+        // The copy holds the text of every notification, so it is removed
+        // at once, and a Noti that is killed leaves none behind.
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-'));
         try {
-            const statement = db.prepare(`SELECT h.PrimaryId AS app, n.Type AS type, n.Payload AS payload, n.ArrivalTime AS arrival
-                FROM Notification n JOIN NotificationHandler h ON n.HandlerId = h.RecordId WHERE n.Type IN ('badge', 'toast')`);
-            statement.setReadBigInts(true);
-            this.rows = statement.all().map(r => ({
-                app: String(r.app),
-                type: String(r.type),
-                payload: Buffer.from(r.payload ?? []).toString('utf8'),
-                arrival: r.arrival ? filetimeToMs(r.arrival) : 0,
-            }));
+            for (const file of files) {
+                if (fs.existsSync(file))
+                    fs.copyFileSync(file, path.join(tmp, path.basename(file)));
+            }
+            const db = new DatabaseSync(path.join(tmp, path.basename(this.db)));
+            try {
+                const statement = db.prepare(`SELECT h.PrimaryId AS app, n.Type AS type, n.Payload AS payload, n.ArrivalTime AS arrival
+                    FROM Notification n JOIN NotificationHandler h ON n.HandlerId = h.RecordId WHERE n.Type IN ('badge', 'toast')`);
+                statement.setReadBigInts(true);
+                this.rows = statement.all().map(r => ({
+                    app: String(r.app),
+                    type: String(r.type),
+                    payload: Buffer.from(r.payload ?? []).toString('utf8'),
+                    arrival: r.arrival ? filetimeToMs(r.arrival) : 0,
+                }));
+            } finally {
+                db.close();
+            }
         } finally {
-            db.close();
+            fs.rmSync(tmp, {recursive: true, force: true});
         }
         this.lastStamp = stamp;
         return this.rows;

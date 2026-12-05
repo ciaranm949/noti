@@ -448,16 +448,19 @@ export async function selfTest(noti, dir) {
             return;
         }
         if (process.platform === 'win32') {
-            reader.tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-'));
+            // The copy of the notification database must not stay on disk.
+            const copies = () => fs.readdirSync(os.tmpdir()).filter(n => n.startsWith('noti-') && fs.existsSync(path.join(os.tmpdir(), n, 'wpndatabase.db')));
+            const before = copies();
             try {
                 await reader.pollProcesses();
                 const rows = reader.readDatabase();
                 reader.poll();
+                const left = copies().filter(n => !before.includes(n));
                 const types = {};
                 for (const row of rows)
                     types[row.type] = (types[row.type] ?? 0) + 1;
                 const apps = [...new Set(rows.map(r => r.app))].slice(0, 8).join(', ');
-                report('reader', !reader.error, `rows=${JSON.stringify(types)} apps=${apps} state=${JSON.stringify(reader.state)}`);
+                report('reader', !reader.error && left.length === 0, `rows=${JSON.stringify(types)} apps=${apps} left=${left.length} state=${JSON.stringify(reader.state)}`);
             } finally {
                 reader.stop();
             }

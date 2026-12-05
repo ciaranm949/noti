@@ -2964,6 +2964,11 @@ export default class NotiWidget {
         source.addNotification(notification);
     }
 
+    // The owner/name of this extension's GitHub repo, from metadata.json.
+    _repo() {
+        return (this._metadata.url ?? '').match(/github\.com\/([^/]+\/[^/]+?)(\.git)?\/?$/)?.[1] ?? null;
+    }
+
     _setUpdate(state, extra = {}) {
         this._update = {...this._update, state, ...extra};
         this._syncMenu?.();

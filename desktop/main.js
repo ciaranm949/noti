@@ -1239,19 +1239,29 @@ class NotiApp {
             return;
         }
         this.syncChromeFolder();
+        // The folder is in a hidden place (Library on a Mac, AppData on
+        // Windows), so its path goes on the clipboard to paste in Chrome's
+        // folder picker, and the folder itself is shown to drag instead.
+        const folder = this.chromeFolder();
+        clipboard.writeText(folder);
+        const pick = {
+            darwin: 'Click Load unpacked, press ⌘⇧G, paste and press Return, then click Select.',
+            win32: 'Click Load unpacked, paste into the address bar at the top of the window, press Enter, then click Select Folder.',
+        }[process.platform] ?? 'Click Load unpacked, press Ctrl+L, paste and press Enter, then click Select.';
         const {response} = await dialog.showMessageBox({
             type: 'info', title: 'Set up Noti for Chrome', message: 'Add Noti for Chrome',
-            detail: 'Noti reads Teams and Outlook in Chrome through its Chrome extension.\n\n' +
-                '1. In Chrome, open chrome://extensions and turn on Developer mode.\n' +
-                '2. Click Load unpacked and choose the folder Noti shows you.\n\n' +
-                'Noti keeps that folder up to date, and the extension reloads itself after Noti updates.',
+            detail: 'Noti reads Teams and Outlook in Chrome through its Chrome extension. Noti has copied the path of the extension\'s folder:\n\n' +
+                `${folder}\n\n` +
+                '1. In Chrome, open chrome://extensions and turn on Developer mode, at the top right.\n' +
+                `2. ${pick}\n\n` +
+                'Or drag the folder Noti shows you onto the extensions page. Leave the folder where it is: Chrome runs the extension from it, and Noti keeps it up to date.',
             buttons: ['Open Chrome extensions', 'Show folder', 'Cancel'], defaultId: 0, cancelId: 2,
         });
         if (response === 0) {
             openChromeExtensions();
-            shell.showItemInFolder(path.join(this.chromeFolder(), 'manifest.json'));
+            shell.showItemInFolder(folder);
         } else if (response === 1) {
-            shell.showItemInFolder(path.join(this.chromeFolder(), 'manifest.json'));
+            shell.showItemInFolder(folder);
         }
     }
 

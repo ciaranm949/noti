@@ -32,6 +32,7 @@ import {
 } from '../shared/core/mstodo.js';
 import {paletteFor} from '../shared/core/themes.js';
 import {TICKTICK_API, TICKTICK_AUTHORIZE, TICKTICK_TOKEN, dueTasks} from '../shared/core/ticktick.js';
+import {TOUR_LISTS, TOUR_ROWS} from '../shared/core/tour.js';
 import {clock, endOfToday, fetchText, readJson, run, which, writePrivate} from './util.js';
 
 export const PORT = 47821;
@@ -840,6 +841,10 @@ export class Model extends EventEmitter {
     listFor(key) {
         const item = (id, text, note, status, action, icon) =>
             ({id, text, note, status, icon: icon ?? statusIcon(status), action});
+        if (this.tour && key !== 'quick') {
+            const lines = TOUR_LISTS[key];
+            return lines && [{title: null, items: lines.map(([text, note, status]) => item(text, text, note, status, () => {}))}];
+        }
         switch (key) {
         case 'quick': {
             const waiting = waitingRows(Object.keys(SOURCES).filter(k => this.rows[k]?.visible).map(k => ({key: k, ...this.rows[k]})));
@@ -967,8 +972,9 @@ export class Model extends EventEmitter {
         let total = 0;
         this.visibleRows = new Set();
         for (const key of Object.keys(SOURCES)) {
-            const state = this.rowState(key, call);
-            const visible = state.available && !hiddenRows.includes(key) && !isSnoozed(snoozed, key, Date.now()) &&
+            // The tour shows its sample rows, whatever is hidden or snoozed.
+            const state = this.tour ? TOUR_ROWS[key] ?? {available: false, count: 0, kind: 'idle'} : this.rowState(key, call);
+            const visible = this.tour ? state.available : state.available && !hiddenRows.includes(key) && !isSnoozed(snoozed, key, Date.now()) &&
                 !(hideEmpty.includes(key) && rowIsEmpty(state));
             this.rows[key] = {...state, visible};
             this.counts[key] = state.count;
@@ -976,6 +982,8 @@ export class Model extends EventEmitter {
                 total += state.count;
             if (visible)
                 this.visibleRows.add(key);
+            if (this.tour)
+                continue;
             if (this.pulseArmed && visible && state.count > (this.prevCounts[key] ?? 0)) {
                 this.tally[key] = (this.tally[key] ?? 0) + state.count - (this.prevCounts[key] ?? 0);
                 if (!this.dndNow() && mayAlert(this.settings.get('alertRules'), key, state.kind === 'urgent' || state.kind === 'ringing'))
@@ -1050,6 +1058,13 @@ export class Model extends EventEmitter {
 
     // What the window draws. Colours come from the theme here, so the page
     // only lays things out.
+    // The tour's sample rows in place of the real ones, or back again.
+    setTour(on) {
+        this.tour = on;
+        this.openList = null;
+        this.changed();
+    }
+
     view() {
         const t = paletteFor(this.settings.get('theme'), this.look());
         const ghost = this.settings.get('ghost');

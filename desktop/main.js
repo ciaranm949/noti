@@ -7,7 +7,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import {
-    BrowserWindow, Menu, Notification, clipboard, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen, shell,
+    BrowserWindow, Menu, Notification, clipboard, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen, shell, systemPreferences,
 } from 'electron';
 
 import {hookFile, setHooks} from './cli.js';
@@ -23,7 +23,8 @@ import {hooksOutdated} from './shared/core/hooks.js';
 import {PROVIDER_LIST} from './shared/core/providers.js';
 import {ALERT_RULES, LAYOUTS, SNOOZES, isSnoozed, orderRows} from './shared/core/qol.js';
 import {SESSION_APPS} from './shared/core/sessions.js';
-import {THEMES} from './shared/core/themes.js';
+import {THEMES, paletteFor} from './shared/core/themes.js';
+import {TOUR_STEPS, stepText} from './shared/core/tour.js';
 import {makeBundle, readBundle} from './shared/core/transfer.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -605,6 +606,7 @@ class NotiApp {
         const shortcuts = this.settings.get('shortcuts');
         return [
             {label: 'Settings…', click: () => this.openSettings()},
+            {label: 'Take the tour…', click: () => this.openWelcome('tour')},
             {type: 'separator'},
             {label: 'Show widget', type: 'checkbox', checked: !s.get('hidden'), click: () => s.toggle('hidden')},
             {label: 'Click through', type: 'checkbox', checked: s.get('ghost'), click: () => this.toggle('ghost')},
@@ -777,6 +779,98 @@ class NotiApp {
         });
     }
 
+    // Welcome window: after the first run it says what Noti set up and what
+    // is left, then offers the tour. From the menu it starts at the tour.
+    openWelcome(start = null) {
+        if (this.welcomeWindow && !this.welcomeWindow.isDestroyed()) {
+            this.welcomeWindow.show();
+            this.welcomeWindow.focus();
+            return;
+        }
+        const size = {width: 440, height: 560};
+        const win = new BrowserWindow({
+            ...size, ...this.besideWidget(size), resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+            title: 'Welcome to Noti', autoHideMenuBar: true, show: false, alwaysOnTop: true,
+            webPreferences: {preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false},
+        });
+        this.welcomeWindow = win;
+        win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
+        win.webContents.on('will-navigate', event => event.preventDefault());
+        win.loadFile(path.join(here, 'renderer', 'welcome.html'), {query: start ? {start} : {}});
+        win.once('ready-to-show', () => {
+            win.show();
+            if (isMac)
+                app.focus({steal: true});
+        });
+        win.on('closed', () => {
+            this.welcomeWindow = null;
+            if (this.model.tour)
+                this.model.setTour(false);
+        });
+    }
+
+    // A place for a window next to the widget, on the side towards the
+    // middle of the screen, so the widget stays in view during the tour.
+    besideWidget({width, height}) {
+        const widget = this.win.getBounds();
+        const area = screen.getDisplayMatching(widget).workArea;
+        const gap = 16;
+        const right = widget.x + widget.width / 2 > area.x + area.width / 2;
+        const x = right ? widget.x - width - gap : widget.x + widget.width + gap;
+        const y = Math.min(Math.max(widget.y, area.y), area.y + area.height - height);
+        return {x: Math.round(Math.min(Math.max(x, area.x), area.x + area.width - width)), y: Math.round(y)};
+    }
+
+    welcomeData() {
+        const shortcuts = this.settings.get('shortcuts');
+        const t = paletteFor(this.settings.get('theme'), this.model.look());
+        return {
+            setup: this.setupItems().filter(i => i.state !== 'unavailable'),
+            steps: TOUR_STEPS.map(step => ({...step, text: stepText(step, shortcuts, process.platform)})),
+            palette: {urgent: t.urgent, accent: t.accent, ghost: t.ghost, dim: t.dim},
+            autoHide: this.settings.get('autoHide'),
+        };
+    }
+
+    async welcomeAction(name, arg) {
+        switch (name) {
+        case 'setup':
+            try {
+                await this.setupStep(arg?.key, arg?.on !== false);
+                this.model.changed();
+                this.updateMenuSoon();
+                return {data: this.welcomeData()};
+            } catch (e) {
+                return {error: e.message};
+            }
+        case 'tour':
+            // The widget in plain view, so each step can be tried.
+            if (arg) {
+                this.settings.set('hidden', false);
+                this.settings.set('ghost', false);
+            }
+            this.model.setTour(Boolean(arg));
+            return true;
+        case 'auto-hide':
+            this.settings.set('autoHide', Boolean(arg));
+            return this.settings.get('autoHide');
+        case 'settings':
+            this.openSettings('setup');
+            return true;
+        case 'close':
+            this.welcomeWindow?.close();
+            return true;
+        default:
+            return null;
+        }
+    }
+
+    // What the tour watches to see that a step was tried.
+    welcomeState() {
+        const s = this.settings;
+        return {openList: this.model.openList, corner: s.get('corner'), x: s.get('x'), y: s.get('y'), hidden: s.get('hidden'), ghost: s.get('ghost')};
+    }
+
     // Everything the settings window shows.
     settingsData() {
         const displays = screen.getAllDisplays();
@@ -888,6 +982,9 @@ class NotiApp {
                 return {message: e.message};
             }
         }
+        case 'tour':
+            this.openWelcome('tour');
+            return null;
         case 'setup': {
             const key = arg?.key;
             if (key === 'all')
@@ -954,12 +1051,14 @@ class NotiApp {
         this.updateMenuSoon();
     }
 
-    // Setup Noti can do for the user, shown on the Setup page: [{key, name,
-    // hint, state}] where state is done, todo or unavailable (with a reason).
+    // Setup Noti can do for the user, shown on the Setup page and when Noti
+    // first starts: [{key, name, hint, state, reason, ask}] where state is
+    // done, todo or unavailable (with a reason). A step with ask changes
+    // something the user should decide, so it waits for their click.
     setupItems() {
         const plan = currentShell();
         const hooks = key => ({installed: this.model.hookApps[key], connected: this.model.hooks[key]});
-        const item = (key, name, hint, state, reason = '') => ({key, name, hint, state, reason});
+        const item = (key, name, hint, state, reason = '', ask = false) => ({key, name, hint, state, reason, ask});
         const claude = hooks('claude');
         const codex = hooks('codex');
         return [
@@ -967,17 +1066,22 @@ class NotiApp {
                 !claude.installed ? 'unavailable' : (claude.connected ? 'done' : 'todo'), 'Claude Code is not installed.'),
             item('codex', 'Codex', 'Sessions report to Noti. Codex asks you to approve the hook once.',
                 !codex.installed ? 'unavailable' : (codex.connected ? 'done' : 'todo'), 'Codex is not installed.'),
-            item('shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs, then turn done or failed.',
-                !plan || this.profileBlocked ? 'unavailable' : (shellInstalled(plan) ? 'done' : 'todo'),
-                this.profileBlocked
-                    ? 'PowerShell scripts are turned off on this computer. To allow them, run Set-ExecutionPolicy -Scope CurrentUser RemoteSigned in PowerShell, then restart Noti.'
-                    : 'Your shell is not zsh, bash, fish or PowerShell.'),
-            item('command', 'The noti command', 'Lets terminals and scripts report to Noti.', this.cliInstalled() || (!isWindows && shellInstalled(plan)) ? 'done' : 'todo'),
+            this.profileBlocked
+                ? item('shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs. PowerShell scripts are turned off on this computer, so setting this up allows them for your user (the RemoteSigned policy, as PowerShell 7 has) and adds the hook.',
+                    'todo', '', true)
+                : item('shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs, then turn done or failed.',
+                    !plan ? 'unavailable' : (shellInstalled(plan) ? 'done' : 'todo'), 'Your shell is not zsh, bash, fish or PowerShell.'),
+            item('command', 'The noti command', isMac ? 'Lets terminals and scripts report to Noti. macOS asks for your password to add it to /usr/local/bin.' : 'Lets terminals and scripts report to Noti.',
+                this.cliInstalled() || (!isWindows && shellInstalled(plan)) ? 'done' : 'todo', '', isMac),
             item('github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
                 this.model.config.github.token ? 'done' : (which('gh') ? 'todo' : 'unavailable'),
                 'Install the GitHub CLI and run gh auth login, or add a token on the GitHub page.'),
             item('chrome', 'Chrome extension', 'Teams, Outlook, mail and chat tabs.', this.model.webLive() ? 'done' : 'todo'),
             item('login', 'Start at login', 'Noti starts with your computer.', openAtLogin() ? 'done' : 'todo'),
+            ...(isMac ? [item('accessibility', 'Teams and Outlook counts', 'Noti reads their badges from the Dock, which macOS allows only once you turn Noti on under Accessibility.',
+                systemPreferences.isTrustedAccessibilityClient(false) ? 'done' : 'todo', '', true)] : []),
+            ...(process.env.APPIMAGE ? [item('menu', 'App menu', 'Adds Noti to your app menu, so you can start it like any other app.',
+                fs.existsSync(menuEntryFile()) ? 'done' : 'todo')] : []),
         ];
     }
 
@@ -997,6 +1101,12 @@ class NotiApp {
         case 'shell':
             // The launcher folder goes on the path inside the block, so no
             // password is needed for /usr/local/bin.
+            if (on && this.profileBlocked) {
+                await allowPowerShellScripts();
+                this.profileBlocked = await profileBlocked();
+                if (this.profileBlocked)
+                    throw new Error('PowerShell scripts are still turned off, perhaps by your organisation');
+            }
             if (on)
                 this.writeCliLauncher();
             setShell(on, currentShell(), on && !isWindows && !this.cliInstalled() ? path.dirname(this.cliLauncher()) : '');
@@ -1018,6 +1128,14 @@ class NotiApp {
         case 'login':
             this.setOpenAtLogin(on);
             return '';
+        case 'accessibility':
+            // Shows macOS's own prompt, which opens the Accessibility settings.
+            if (on && !systemPreferences.isTrustedAccessibilityClient(true))
+                shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
+            return '';
+        case 'menu':
+            setMenuEntry(on);
+            return on ? 'added Noti to the app menu' : '';
         default:
             return '';
         }
@@ -1035,7 +1153,9 @@ class NotiApp {
         this.updateHooks();
         if (!this.settings.get('autoSetup')) {
             this.settings.set('autoSetup', app.getVersion());
-            await this.autoSetup();
+            // The welcome window says what was done, so no notification.
+            await this.autoSetup({announce: true});
+            this.openWelcome();
         }
     }
 
@@ -1067,10 +1187,10 @@ class NotiApp {
         // Hooks, the terminal hook (its own folder goes on the path, so no
         // password is needed) and the GitHub CLI's sign in. On Windows the
         // command goes on the user's path instead.
-        const quiet = isWindows ? ['claude', 'codex', 'command', 'shell', 'github'] : ['claude', 'codex', 'github', 'shell'];
+        const quiet = isWindows ? ['claude', 'codex', 'command', 'shell', 'github'] : ['claude', 'codex', 'github', 'shell', 'menu'];
         for (const key of quiet) {
             const item = this.setupItems().find(i => i.key === key);
-            if (item?.state !== 'todo')
+            if (item?.state !== 'todo' || item.ask)
                 continue;
             try {
                 const text = await this.setupStep(key, true);
@@ -1300,6 +1420,37 @@ function loginOptions() {
     return isWindows ? {name: 'Noti', path: process.execPath} : {};
 }
 
+// An AppImage is not installed, so Noti adds its own app menu entry, with
+// the icon kept beside its data.
+function menuEntryFile() {
+    return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'applications', 'noti.desktop');
+}
+
+function appIcon() {
+    if (!process.env.APPIMAGE)
+        return 'noti';
+    const icon = path.join(app.getPath('userData'), 'noti.png');
+    if (!fs.existsSync(icon))
+        fs.copyFileSync(path.join(here, 'assets', 'icon.png'), icon);
+    return icon;
+}
+
+function setMenuEntry(on) {
+    if (!on) {
+        fs.rmSync(menuEntryFile(), {force: true});
+        return;
+    }
+    fs.mkdirSync(path.dirname(menuEntryFile()), {recursive: true});
+    fs.writeFileSync(menuEntryFile(), `[Desktop Entry]\nType=Application\nName=Noti\nComment=A floating widget for what needs you\nExec=${startCommand()}\nIcon=${appIcon()}\nTerminal=false\nCategories=Utility;\n`);
+}
+
+// Windows PowerShell runs no scripts until allowed. RemoteSigned for the
+// user is what PowerShell 7 does by default.
+function allowPowerShellScripts() {
+    const exe = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    return run(exe, ['-NoProfile', '-NonInteractive', '-Command', 'Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force'], {timeout: 30});
+}
+
 // Linux has no login item API: an autostart entry does the same.
 function autostartFile() {
     return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'autostart', 'noti.desktop');
@@ -1344,7 +1495,7 @@ function setOpenAtLogin(on) {
         return;
     }
     fs.mkdirSync(path.dirname(autostartFile()), {recursive: true});
-    fs.writeFileSync(autostartFile(), `[Desktop Entry]\nType=Application\nName=Noti\nComment=A floating widget for what needs you\nExec=${startCommand()}\nIcon=noti\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`);
+    fs.writeFileSync(autostartFile(), `[Desktop Entry]\nType=Application\nName=Noti\nComment=A floating widget for what needs you\nExec=${startCommand()}\nIcon=${appIcon()}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`);
 }
 
 // <Control>+Alt+H style accelerators, as the menu shows them.
@@ -1413,6 +1564,10 @@ app.whenReady().then(async () => {
         return noti.settingsData();
     });
     ipcMain.handle('settings:action', (event, {name, arg}) => (fromSettings(event) ? noti.settingsAction(name, arg) : null));
+    const fromWelcome = event => noti.welcomeWindow && !noti.welcomeWindow.isDestroyed() && event.sender === noti.welcomeWindow.webContents;
+    ipcMain.handle('welcome:get', event => (fromWelcome(event) ? noti.welcomeData() : null));
+    ipcMain.handle('welcome:state', event => (fromWelcome(event) ? noti.welcomeState() : null));
+    ipcMain.handle('welcome:action', (event, {name, arg}) => (fromWelcome(event) ? noti.welcomeAction(name, arg) : null));
     ipcMain.handle('shortcuts', () => ({
         list: SHORTCUTS, values: noti.settings.get('shortcuts'), mac: isMac,
     }));

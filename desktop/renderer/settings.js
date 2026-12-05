@@ -231,20 +231,21 @@ const SECTIONS = {
                 drawNav();
                 show('setup');
             };
-            const todo = data.setup.filter(i => i.state === 'todo').length;
+            // Steps that need a decision are left to their own button.
+            const todo = data.setup.filter(i => i.state === 'todo' && !i.ask).length;
             const rows = data.setup.map(item => {
                 let control;
                 if (item.state === 'unavailable') {
                     control = el('span', {class: 'result'}, item.reason);
                 } else if (item.state === 'done') {
-                    const undo = ['claude', 'codex', 'shell'].includes(item.key);
+                    const undo = ['claude', 'codex', 'shell', 'menu'].includes(item.key);
                     control = el('div', {class: 'row-actions', style: 'padding:0'}, el('span', {class: 'result ok'}, 'Done'),
                         undo ? el('button', {class: 'action', textContent: 'Undo', onclick: async () => {
                             data = await act('setup', {key: item.key, on: false});
                             setTimeout(refresh, 600);
                         }}) : null);
                 } else {
-                    control = el('button', {class: 'action primary', textContent: 'Set up', onclick: async () => {
+                    control = el('button', {class: 'action primary', textContent: item.ask ? 'Allow' : 'Set up', onclick: async () => {
                         data = await act('setup', {key: item.key, on: true});
                         setTimeout(refresh, 600);
                     }});
@@ -260,6 +261,8 @@ const SECTIONS = {
                         setTimeout(refresh, 800);
                     }}))),
                 el('div', {class: 'card'}, ...rows),
+                el('div', {class: 'card'}, field('The tour', 'A short walk through the widget, its lists, shortcuts and menu.',
+                    el('button', {class: 'action', textContent: 'Take the tour', onclick: () => act('tour')}))),
             ];
         },
     },

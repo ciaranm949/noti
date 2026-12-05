@@ -21,7 +21,7 @@ Noti sits above your windows in a corner of the screen. Rows appear when they ha
 - **Mail and chat:** Gmail, Slack, Discord, WhatsApp Web and Telegram Web, plus badges from other desktop apps.
 - **Your own jobs:** the `noti` command reports any script or long running terminal command.
 - **Calm by design:** four layouts, 16 themes, auto hide with an edge glow, click through mode, do not disturb, quiet hours and snooze.
-- **Sets itself up:** Noti connects Claude Code and Codex, the terminal hook and GitHub sign in for you on first run.
+- **Sets itself up:** Noti connects Claude Code and Codex, the terminal hook and GitHub sign in for you on first run, then shows what it did, what is left for you, and a short tour you can skip.
 - **One widget everywhere:** the same rows, lists and settings on Windows, macOS and Linux.
 
 ## Install
@@ -39,11 +39,13 @@ All downloads are on the [releases page](https://github.com/ciaranm949/noti/rele
 
 ### Windows
 
-Run the installer. It installs for your user, starts Noti and starts it at login. The app is not signed yet, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**.
+Run the installer. It installs for your user, starts Noti and starts it at login. The app is not signed yet, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**. If PowerShell scripts are turned off, as they are by default in Windows PowerShell, the welcome window offers to allow them for your user so the terminal hook can run.
 
 ### macOS
 
-Open the `.dmg` and drag **Noti** to Applications. The app is not notarised yet, so the first time, right click it and choose **Open**. macOS asks once to let Noti use Accessibility and System Events, which it needs to read Teams and Dock badges. Allow both under Privacy & Security.
+Open the `.dmg` and drag **Noti** to Applications. The app is not notarised yet, so macOS stops it the first time. Open it once, then go to System Settings › Privacy & Security, scroll down and click **Open Anyway** beside Noti. On macOS 14 and earlier you can instead right click Noti and choose **Open**.
+
+To show Teams and Outlook counts, Noti reads their badges from the Dock, which needs Accessibility. The welcome window has an **Allow** button that opens the right settings page: turn Noti on there. macOS asks separately the first time Noti reads Reminders.
 
 ### Linux with GNOME: the extension
 
@@ -58,7 +60,7 @@ To build from source instead, run `./install.sh` in a clone of this repository. 
 ### Linux with any other desktop: the app
 
 - **Debian, Ubuntu and derivatives:** `sudo apt install ./Noti-VERSION-linux-amd64.deb`
-- **Any other distribution:** make the AppImage executable and run it: `chmod +x Noti-*.AppImage && ./Noti-*.AppImage`. Fedora, openSUSE and Arch users can use this directly.
+- **Any other distribution:** make the AppImage executable and run it: `chmod +x Noti-*.AppImage && ./Noti-*.AppImage`. Fedora, openSUSE and Arch users can use this directly. On first run Noti adds itself to your app menu, so keep the AppImage where it is, or run it once more after moving it.
 
 The app needs a system tray (KDE, XFCE, Cinnamon, MATE and most others have one) and an X11 session or XWayland, which Wayland desktops provide. It shows the widget above your windows, starts at login if you choose, and updates itself when installed as an AppImage. If you run it on GNOME it tells you to use the extension instead. On Ubuntu 24.04 and later an AppImage needs `--no-sandbox` because of an AppArmor restriction; use the `.deb` there to avoid that.
 
@@ -117,7 +119,7 @@ To remove Noti, first run `noti disconnect claude` and `noti disconnect codex` t
 - **Windows:** **Settings > Apps**. This also removes the `noti` command and start at login. The terminal hook block in your PowerShell profile stays and does nothing without `noti`.
 - **macOS:** delete Noti.app, and `/usr/local/bin/noti` if you installed the command.
 - **GNOME extension:** `./install.sh --uninstall` removes the extension, the Chrome policy and Noti's data, and keeps `~/.config/noti/config.json` (your saved credentials) until you delete it.
-- **Linux app:** `sudo apt remove noti` for the `.deb`, or delete the AppImage. Also delete `~/.config/autostart/noti.desktop` and `~/.local/bin/noti`.
+- **Linux app:** `sudo apt remove noti` for the `.deb`, or delete the AppImage. Also delete `~/.config/autostart/noti.desktop`, `~/.local/share/applications/noti.desktop` and `~/.local/bin/noti`.
 
 On every system, remove the `# >>> noti shell hook >>>` block from your shell startup file if you no longer want it, or run `noti setup no-shell` first.
 

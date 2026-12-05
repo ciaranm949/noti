@@ -240,6 +240,46 @@ export async function selfTest(noti, dir) {
         report('settings', saved && mode === 0o600 && live && drawn, `saved=${saved} mode=${mode.toString(8)} live=${live} page drawn=${drawn}`);
     });
 
+    // The welcome window, then the tour with its sample rows in place of
+    // the real ones, which come back when it ends.
+    await attempt('welcome', async () => {
+        const capture = async (contents, name) => {
+            try {
+                const image = await Promise.race([contents.capturePage(), sleep(10000).then(() => {
+                    throw new Error('capture timed out');
+                })]);
+                fs.writeFileSync(path.join(dir, `${name}.png`), image.toPNG());
+            } catch (e) {
+                report(`shot ${name}`, false, e.message);
+            }
+        };
+        const realRows = model.view().rows.map(r => r.key).join(' ');
+        noti.openWelcome();
+        await sleep(1200);
+        const welcome = noti.welcomeWindow.webContents;
+        await capture(welcome, 'welcome-setup');
+        const setupText = await welcome.executeJavaScript('document.body.innerText');
+        await welcome.executeJavaScript('[...document.querySelectorAll("button")].find(b => b.textContent === "Take the tour").click()');
+        await sleep(800);
+        const tourRows = model.view().rows.map(r => r.key).join(' ');
+        await shot('widget-tour');
+        await capture(welcome, 'welcome-tour');
+        // Step two ticks itself off once a row's list opens.
+        await welcome.executeJavaScript('[...document.querySelectorAll("button")].find(b => b.textContent === "Next").click()');
+        model.clickRow('teams');
+        await sleep(1000);
+        const list = model.listFor('teams')?.[0]?.items.map(i => i.text).join(',');
+        const ticked = await welcome.executeJavaScript('document.querySelector(".try.done") !== null');
+        await capture(welcome, 'welcome-try');
+        model.clickRow('teams');
+        noti.welcomeWindow.close();
+        await sleep(500);
+        const back = model.view().rows.map(r => r.key).join(' ');
+        const ok = /Welcome to Noti/.test(setupText) && tourRows === 'teams meeting claude jobs prs' && list === 'Chat,Activity,Open Teams' &&
+            ticked && back === realRows && !model.tour;
+        report('welcome', ok, `tour rows=${tourRows} list=${list} ticked=${ticked} restored=${back === realRows}`);
+    });
+
     await attempt('services', async () => {
         // A local stand in for Sentry, and the Chrome extension reporting a Gmail tab.
         const stub = http.createServer((req, res) => {
@@ -601,7 +641,9 @@ export async function selfTest(noti, dir) {
         const keys = items.map(i => i.key).join(',');
         const data = noti.settingsData();
         const states = items.every(i => ['done', 'todo', 'unavailable'].includes(i.state));
-        report('setup', keys === 'claude,codex,shell,command,github,chrome,login' && states && data.setup.length === items.length, `items=${keys}`);
+        // Then a Mac's Accessibility step, or an AppImage's app menu entry.
+        const extra = process.platform === 'darwin' ? ',accessibility' : (process.env.APPIMAGE ? ',menu' : '');
+        report('setup', keys === `claude,codex,shell,command,github,chrome,login${extra}` && states && data.setup.length === items.length, `items=${keys}`);
     });
 
     await attempt('tray', async () => {

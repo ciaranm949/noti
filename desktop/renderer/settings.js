@@ -221,7 +221,7 @@ const SECTIONS = {
             el('p', {class: 'lead'}, 'How the widget looks and where it sits.'),
             el('div', {class: 'card'},
                 field('Theme', null, select(data.themes, data.settings.theme, v => setSetting('theme', v))),
-                field('Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle in the colour of the most urgent thing, and a click opens the rows.',
+                field('Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle in the colour of the most urgent thing, and a click opens the rows. System tray keeps Noti in the tray: its icon blinks when something new arrives, a click opens the rows under it, and a call opens them by itself.',
                     select(data.layouts, data.settings.layout, v => setSetting('layout', v))),
                 settingToggle('Auto hide at the screen edge', 'The widget slides to the side of the screen and comes back when the pointer touches it. When something new arrives, that edge glows softly.', 'autoHide'),
                 field('Background opacity', 'How see through the widget is.',

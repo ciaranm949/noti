@@ -483,6 +483,43 @@ export async function selfTest(noti, dir) {
         report('call', hiddenBefore && shown && hiddenAfter, `hidden before=${hiddenBefore} shown=${shown} hidden after=${hiddenAfter}`);
     });
 
+    // The System tray layout: hidden until the icon is clicked, then under
+    // the icon; it opens by itself for a call, and the icon blinks for
+    // something new.
+    await attempt('tray layout', async () => {
+        settings.set('layout', 'tray');
+        await sleep(400);
+        const hiddenBefore = !win.isVisible();
+        noti.toggleTrayOpen();
+        await sleep(600);
+        const opened = win.isVisible() && model.view().layout === 'standard';
+        const b = win.getBounds();
+        const icon = noti.tray.getBounds();
+        const underIcon = icon.width === 0 || Math.abs(b.x + b.width / 2 - (icon.x + icon.width / 2)) < b.width;
+        await shot('widget-tray');
+        noti.toggleTrayOpen();
+        await sleep(300);
+        const closed = !win.isVisible();
+        model.desktop.state = {...model.desktop.state, teams: {running: true, count: 3, call: {caller: 'Ann Smith'}}};
+        model.refresh();
+        await sleep(600);
+        const forCall = win.isVisible() && model.rows.teams.kind === 'ringing';
+        await shot('widget-tray-call');
+        model.desktop.state = {...model.desktop.state, teams: {running: true, count: 3, call: null}};
+        model.refresh();
+        await sleep(400);
+        const afterCall = !win.isVisible();
+        model.glow = Date.now();
+        noti.flashTray();
+        const blinking = Boolean(noti.trayFlashTimer);
+        const menuOnRight = noti.tray && !noti.menuTemplate().find(i => i.label === 'Show widget')?.visible;
+        settings.set('layout', 'standard');
+        await sleep(400);
+        const back = win.isVisible();
+        const ok = hiddenBefore && opened && underIcon && closed && forCall && afterCall && blinking && menuOnRight && back;
+        report('tray layout', ok, `hidden=${hiddenBefore} opened=${opened} under icon=${underIcon} (${b.x},${b.y} icon ${icon.x},${icon.y}) closed=${closed} call=${forCall} after call=${afterCall} blinking=${blinking} menu=${menuOnRight} back=${back}`);
+    });
+
     await attempt('hooks', async () => {
         const home = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-home-'));
         try {

@@ -99,6 +99,8 @@ export class Model extends EventEmitter {
         this.alerting = false;
         this.hover = false;
         this.expanded = false;
+        // In the System tray layout: whether the rows are open under the icon.
+        this.trayOpen = false;
         this.total = 0;
         this.tally = {};
         this.glow = 0;
@@ -1151,7 +1153,8 @@ export class Model extends EventEmitter {
         return {
             theme: t, ghost, border, hover: this.hover && this.settings.get('fadeOnHover'),
             fade: ghost && this.settings.get('fadeOnHover'),
-            layout: this.settings.get('layout') === 'dot' && this.expanded ? 'standard' : this.settings.get('layout'),
+            // The tray layout shows the rows in full when they open under the icon.
+            layout: (this.settings.get('layout') === 'dot' && this.expanded) || this.settings.get('layout') === 'tray' ? 'standard' : this.settings.get('layout'),
             expanded: this.settings.get('layout') === 'dot' && this.expanded,
             dnd: this.dndNow(),
             dot: this.dotLook(t, rows),

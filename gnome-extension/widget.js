@@ -89,6 +89,8 @@ const AUTO_HIDE_DELAY_US = 1200 * 1000;
 // How long the pointer is away before an opened dot or compact widget goes
 // back to its small look.
 const COLLAPSE_DELAY_US = 1500 * 1000;
+const TRAY_BLINKS = 4;
+const TRAY_BLINK_MS = 350;
 const SLIVER = 4;
 const GLOW_WIDTH = 90;
 
@@ -239,6 +241,8 @@ export default class NotiWidget {
         this._pulseArmed = false;
         this._expanded = false;
         this._tally = {};
+        // In the System tray layout: whether the rows are open under the icon.
+        this._trayOpen = false;
         this._slideGoal = 0;
         this._trackedSources = new Set();
         this._hovered = false;
@@ -299,7 +303,11 @@ export default class NotiWidget {
             'changed::border-color', () => this._refresh(),
             'changed::locked-border-color', () => this._refresh(),
             'changed::fade-on-hover', () => this._applyMode(),
-            'changed::layout', () => this._refresh(),
+            'changed::layout', () => {
+                this._trayOpen = false;
+                this._refresh();
+                this._applyMode();
+            },
             'changed::auto-hide', () => this._applyMode(),
             'changed::row-order', () => this._refresh(),
             'changed::snoozed', () => this._refresh(),
@@ -311,7 +319,7 @@ export default class NotiWidget {
         // Shortcuts are off while a menu is open, so the tray menu can
         // record a new one without the old one firing.
         const actions = {
-            'toggle-hidden': () => this._toggle('hidden'),
+            'toggle-hidden': () => (this._isTray() ? this._toggleTrayOpen() : this._toggle('hidden')),
             'toggle-ghost': () => this._toggle('ghost'),
             'toggle-teams': () => this._rowShortcut('teams'),
             'toggle-agents': () => this._rowShortcut('agents'),
@@ -852,6 +860,8 @@ export default class NotiWidget {
 
     // Where the widget sits when shown: its saved spot or its corner.
     _shownPosition() {
+        if (this._isTray())
+            return this._trayPosition();
         const monitor = this._monitor();
         const savedX = this._settings.get_int('x');
         const savedY = this._settings.get_int('y');
@@ -887,6 +897,20 @@ export default class NotiWidget {
     _applyMode() {
         if (!this._actor)
             return;
+        if (this._isTray()) {
+            // Only the rows under the top bar icon, when opened or for a call.
+            this._actor.visible = this._trayOpen || Boolean(this._ringing);
+            this._actor.reactive = true;
+            for (const actor of this._hits.keys())
+                actor.reactive = true;
+            this._actor.opacity = 255;
+            this._stopHoverWatch();
+            this._stopAutoHide();
+            this._paint();
+            this._reposition();
+            this._syncMenu?.();
+            return;
+        }
         const hidden = this._settings.get_boolean('hidden');
         const ghost = this._settings.get_boolean('ghost');
         // An incoming call shows the widget even when it is hidden.
@@ -964,7 +988,7 @@ export default class NotiWidget {
         global.stage.connectObject(
             'motion-event', () => {
                 const [x, y] = global.get_pointer();
-                if (!dragging && Math.hypot(x - px, y - py) > DRAG_THRESHOLD) {
+                if (!dragging && !this._isTray() && Math.hypot(x - px, y - py) > DRAG_THRESHOLD) {
                     dragging = true;
                     this._dragging = true;
                 }
@@ -1177,7 +1201,8 @@ export default class NotiWidget {
             this._updateSeenItems();
         const hiddenRows = this._settings.get_strv('hidden-rows');
         const hideEmpty = this._settings.get_strv('hide-empty-rows');
-        const layout = this._settings.get_string('layout');
+        // The tray layout shows the rows in full when they open under the icon.
+        const layout = this._isTray() ? 'standard' : this._settings.get_string('layout');
         const snoozed = pruneSnoozed(this._json('snoozed'), Date.now());
         if (Object.keys(snoozed).length !== Object.keys(this._json('snoozed')).length)
             this._settings.set_string('snoozed', JSON.stringify(snoozed));
@@ -1358,6 +1383,7 @@ export default class NotiWidget {
         }
         this._alerting = true;
         this._flashEdge(urgent);
+        this._flashIndicator();
         if (this._alertTimer)
             GLib.source_remove(this._alertTimer);
         this._alertTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1800, () => {
@@ -1508,11 +1534,60 @@ export default class NotiWidget {
         });
     }
 
+    _isTray() {
+        return this._settings.get_string('layout') === 'tray';
+    }
+
+    _toggleTrayOpen() {
+        this._trayOpen = !this._trayOpen;
+        this._openList = null;
+        this._refresh();
+        this._applyMode();
+    }
+
+    // Under the top bar icon, kept on its monitor.
+    _trayPosition() {
+        const [w] = this._actor.get_size();
+        const [ix, iy] = this._indicator.get_transformed_position();
+        const [iw, ih] = this._indicator.get_transformed_size();
+        const monitor = Main.layoutManager.monitors[Main.layoutManager.findIndexForActor(this._indicator)] ?? Main.layoutManager.primaryMonitor;
+        const x = Math.min(Math.max(ix + iw / 2 - w / 2, monitor.x + 4), monitor.x + monitor.width - w - 4);
+        return [Math.round(x), Math.round(iy + ih + 4)];
+    }
+
+    _nearIndicator(x, y) {
+        if (!this._indicator)
+            return false;
+        const [ix, iy] = this._indicator.get_transformed_position();
+        const [iw, ih] = this._indicator.get_transformed_size();
+        return x >= ix - 4 && x <= ix + iw + 4 && y >= iy - 4 && y <= iy + ih + 4;
+    }
+
+    // The top bar icon blinks for something new in the System tray layout.
+    _flashIndicator() {
+        if (!this._indicator || !this._isTray())
+            return;
+        const box = this._indicator.get_first_child();
+        box.remove_all_transitions();
+        let step = 0;
+        const blink = () => {
+            step++;
+            if (step > TRAY_BLINKS * 2) {
+                box.opacity = 255;
+                return;
+            }
+            box.ease({opacity: step % 2 ? 40 : 255, duration: TRAY_BLINK_MS, mode: Clutter.AnimationMode.EASE_IN_OUT_QUAD, onComplete: blink});
+        };
+        blink();
+    }
+
     // A dot opened into rows, or a list opened from the compact or strip
     // look, closes once the pointer has been away for a moment. A list
     // opened from the keyboard stays until it is closed.
     _openedSmall() {
         const layout = this._settings.get_string('layout');
+        if (layout === 'tray')
+            return this._trayOpen;
         if (layout === 'dot')
             return this._expanded || Boolean(this._openList);
         return (layout === 'compact' || layout === 'strip') && Boolean(this._openList);
@@ -1533,12 +1608,15 @@ export default class NotiWidget {
             const near = x >= ax - 2 && x <= ax + aw + 2 && y >= ay - 2 && y <= ay + ah + 2;
             const now = GLib.get_monotonic_time();
             const keyList = this._keyList && this._openList === this._keyList;
-            if (near || keyList || this._dragging || this._openList === 'quick' || this._tour)
+            const onIcon = this._isTray() && this._nearIndicator(x, y);
+            if (near || onIcon || keyList || this._dragging || this._openList === 'quick' || this._tour || (this._isTray() && this._ringing))
                 this._collapseLeftAt = now;
             if (now - this._collapseLeftAt > COLLAPSE_DELAY_US) {
                 this._expanded = false;
+                this._trayOpen = false;
                 this._openList = null;
                 this._refresh();
+                this._applyMode();
             }
             return GLib.SOURCE_CONTINUE;
         });
@@ -1614,6 +1692,16 @@ export default class NotiWidget {
         this._indicatorLabel = new St.Label({text: '', y_align: Clutter.ActorAlign.CENTER});
         box.add_child(this._indicatorLabel);
         this._indicator.add_child(box);
+        // In the System tray layout a left click opens the rows and a right
+        // click the menu.
+        this._indicator.connect('event', (_actor, event) => {
+            const type = event.type();
+            const press = type === Clutter.EventType.BUTTON_PRESS && event.get_button() === Clutter.BUTTON_PRIMARY;
+            if (!this._isTray() || !(press || type === Clutter.EventType.TOUCH_BEGIN))
+                return Clutter.EVENT_PROPAGATE;
+            this._toggleTrayOpen();
+            return Clutter.EVENT_STOP;
+        });
 
         const menu = this._indicator.menu;
         const switches = {};
@@ -1689,6 +1777,8 @@ export default class NotiWidget {
         this._syncMenu = () => {
             if (!this._indicator)
                 return;
+            for (const key of ['show', 'ghost', 'autohide'])
+                switches[key].visible = !this._isTray();
             switches.show.setToggleState(!this._settings.get_boolean('hidden'));
             switches.ghost.setToggleState(this._settings.get_boolean('ghost'));
             switches.autohide.setToggleState(this._settings.get_boolean('auto-hide'));

@@ -357,7 +357,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         this._combo(look, 'Theme', null, themeIds.map(id => THEMES[id].name), Math.max(0, themeIds.indexOf(this._settings.get_string('theme'))),
             i => this._settings.set_string('theme', themeIds[i]));
         const layoutIds = Object.keys(LAYOUTS);
-        this._combo(look, 'Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle in the colour of the most urgent thing; click it to open the rows.',
+        this._combo(look, 'Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle in the colour of the most urgent thing; click it to open the rows. System tray keeps Noti in the top bar: its icon blinks when something new arrives, a click opens the rows under it, and a call opens them by itself.',
             layoutIds.map(id => LAYOUTS[id]), Math.max(0, layoutIds.indexOf(this._settings.get_string('layout'))),
             i => this._settings.set_string('layout', layoutIds[i]));
         this._setting(look, 'Auto hide at the screen edge', 'The widget slides to the side of the screen and comes back when the pointer touches it. When something new arrives, that edge glows softly.', 'auto-hide');

@@ -2,7 +2,7 @@
 // Pure functions, shared by the GNOME widget and the desktop app. Times are
 // passed in, so they are easy to test.
 
-export const LAYOUTS = {standard: 'Standard', compact: 'Compact', strip: 'Strip', dot: 'Dot'};
+export const LAYOUTS = {standard: 'Standard', compact: 'Compact', strip: 'Strip', dot: 'Dot', tray: 'System tray'};
 export const SNOOZES = {hour: 'For an hour', tomorrow: 'Until tomorrow'};
 // What a row may alert about: everything new, only urgent things (a call, a
 // blocked agent, a failed build, an overdue task), or nothing.

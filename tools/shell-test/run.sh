@@ -33,11 +33,11 @@ env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
 cat "$work/shots/report.txt" 2>/dev/null || { tail -20 "$work/shots/shell.log"; exit 1; }
 # The socket test needs port 47821, which a running Noti holds on a desktop,
 # so it may be skipped locally but must pass in CI.
-required='rows|welcome|click|teams|shortcut|call|chrome pack|menu|seen|reload'
-count=10
+required='rows|welcome|click|teams|shortcut|call|chrome pack|menu|seen|tray layout|reload'
+count=11
 if [ -n "${CI:-}" ]; then
     required="$required|socket|endpoints"
-    count=12
+    count=13
 fi
 passes="$(grep -c -E "^($required) test: PASS" "$work/shots/report.txt" || true)"
 if grep -q -E '^(ERROR|[a-z ]+ test: FAIL)' "$work/shots/report.txt" || [ "$passes" != "$count" ]; then

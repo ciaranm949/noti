@@ -258,6 +258,7 @@ export default class ShotsDriver extends Extension {
         report(`menu test: ${essentials && trimmed ? 'PASS' : 'FAIL'} (${labels.join(', ')})`);
 
         await this._seenTest(ext);
+        await this._trayTest(ext, shot);
 
         // The widget packs a signed copy of the Chrome extension at start.
         for (let i = 0; i < 50 && !/^[a-p]{32}$/.test(ext._chromeId ?? ''); i++)
@@ -265,6 +266,39 @@ export default class ShotsDriver extends Extension {
         report(`chrome pack test: ${/^[a-p]{32}$/.test(ext._chromeId ?? '') ? 'PASS' : 'FAIL'} (id=${ext._chromeId})`);
 
         await this._reloadTest();
+    }
+
+    // The System tray layout: hidden until the top bar icon is clicked,
+    // then under it; a call opens it by itself.
+    async _trayTest(ext, shot) {
+        const s = ext._settings;
+        s.set_string('layout', 'tray');
+        await sleep(300);
+        const hiddenBefore = !ext._actor.visible;
+        ext._toggleTrayOpen();
+        await sleep(400);
+        const [x, y] = ext._actor.get_transformed_position();
+        const [, iy] = ext._indicator.get_transformed_position();
+        const opened = ext._actor.visible && ext._full.visible && y > iy && x >= 0;
+        await shot('widget-tray', ext._actor, 4);
+        ext._toggleTrayOpen();
+        await sleep(300);
+        const closed = !ext._actor.visible;
+        ext._web.teams.call = {caller: 'Ann Smith'};
+        ext._webSeen = GLib.get_monotonic_time();
+        ext._refresh();
+        await sleep(300);
+        const ringing = Boolean(ext._ringing);
+        const forCall = ringing && ext._actor.visible && ext._rows.teams.name.text === 'Ann Smith';
+        ext._web.teams.call = null;
+        ext._refresh();
+        await sleep(300);
+        const afterCall = !ext._actor.visible;
+        s.set_string('layout', 'standard');
+        await sleep(300);
+        const back = ext._actor.visible;
+        const ok = hiddenBefore && opened && closed && forCall && afterCall && back;
+        report(`tray layout test: ${ok ? 'PASS' : 'FAIL'} (hidden=${hiddenBefore}, opened=${opened} at ${Math.round(x)},${Math.round(y)} below ${Math.round(iy)}, closed=${closed}, call seen=${ringing}, shown for call=${forCall}, after call=${afterCall}, back=${back})`);
     }
 
     // A row with a list counts only what is new: opening the list takes the

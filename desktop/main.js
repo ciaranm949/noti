@@ -79,6 +79,8 @@ const AUTO_HIDE_DELAY_MS = 1200;
 // How long the pointer is away before an opened dot or compact widget goes
 // back to its small look.
 const COLLAPSE_DELAY_MS = 1500;
+const TRAY_BLINKS = 4;
+const TRAY_BLINK_MS = 350;
 const GLOW_WIDTH = 90;
 const GLOW_MS = 2600;
 
@@ -134,14 +136,20 @@ class NotiApp {
                 this.quickKeys(false);
             if (this.model.glow !== this.seenGlow) {
                 this.seenGlow = this.model.glow;
-                if (this.model.glow)
+                if (this.model.glow) {
                     this.flashEdge();
+                    this.flashTray();
+                }
             }
         });
         this.model.on('menu', () => this.updateMenuSoon());
         this.settings.on('changed', key => {
             if (key === 'shortcuts')
                 this.registerShortcuts();
+            if (key === 'layout') {
+                this.model.trayOpen = false;
+                this.model.refresh();
+            }
             this.applyMode();
             this.updateMenuSoon();
         });
@@ -172,6 +180,7 @@ class NotiApp {
         // The polls use the widget window, which is gone once quitting closes it.
         clearInterval(this.collapseTimer);
         this.collapseTimer = null;
+        clearInterval(this.trayFlashTimer);
         for (const timer of [this.autoTimer, this.slideTimer, this.hoverTimer, this.dragTimer])
             clearInterval(timer);
         clearTimeout(this.glowTimer);
@@ -247,6 +256,8 @@ class NotiApp {
 
     // Where the widget sits when shown: its saved spot or its corner.
     shownBounds() {
+        if (this.isTray())
+            return this.trayBounds();
         const area = this.workArea();
         const {width, height} = this.size;
         const x = this.settings.get('x');
@@ -322,6 +333,8 @@ class NotiApp {
     // opened from the keyboard stays until it is closed.
     openedSmall() {
         const layout = this.settings.get('layout');
+        if (layout === 'tray')
+            return this.model.trayOpen;
         if (layout === 'dot')
             return this.model.expanded || Boolean(this.model.openList);
         return (layout === 'compact' || layout === 'strip') && Boolean(this.model.openList);
@@ -341,12 +354,15 @@ class NotiApp {
             const b = this.win.getBounds();
             const near = point.x >= b.x - 2 && point.x <= b.x + b.width + 2 && point.y >= b.y - 2 && point.y <= b.y + b.height + 2;
             const keyList = this.keyList && this.model.openList === this.keyList;
-            if (near || keyList || this.press?.dragging || this.model.openList === 'quick' || this.model.tour)
+            const onIcon = this.isTray() && this.nearTrayIcon(point);
+            if (near || onIcon || keyList || this.press?.dragging || this.model.openList === 'quick' || this.model.tour || (this.isTray() && this.model.ringing))
                 this.collapseLeftAt = Date.now();
             if (Date.now() - this.collapseLeftAt > COLLAPSE_DELAY_MS) {
                 this.model.expanded = false;
+                this.model.trayOpen = false;
                 this.model.openList = null;
                 this.model.refresh();
+                this.applyMode();
             }
         }, 150);
     }
@@ -417,6 +433,21 @@ class NotiApp {
     applyMode() {
         if (!this.win || this.win.isDestroyed())
             return;
+        if (this.isTray()) {
+            // Only the rows under the tray icon, when opened or for a call.
+            const open = this.model.trayOpen || Boolean(this.model.ringing);
+            this.win.setIgnoreMouseEvents(false);
+            this.stopAutoHide();
+            this.stopHoverWatch();
+            if (open && this.placed) {
+                this.reposition();
+                if (!this.win.isVisible())
+                    this.win.showInactive();
+            } else if (!open && this.win.isVisible()) {
+                this.win.hide();
+            }
+            return;
+        }
         const hidden = this.settings.get('hidden');
         const ghost = this.settings.get('ghost');
         const visible = !hidden || Boolean(this.model.ringing && this.settings.get('showForCalls'));
@@ -461,6 +492,10 @@ class NotiApp {
     }
 
     toggle(key) {
+        if (key === 'hidden' && this.isTray()) {
+            this.toggleTrayOpen();
+            return;
+        }
         this.settings.toggle(key);
         // Toggling click through while hidden should reveal the widget.
         if (key === 'ghost' && this.settings.get('hidden'))
@@ -476,7 +511,7 @@ class NotiApp {
         this.press = {target, dragging: false};
         this.dragTimer = setInterval(() => {
             const point = screen.getCursorScreenPoint();
-            if (!this.press.dragging && Math.hypot(point.x - start.x, point.y - start.y) > DRAG_THRESHOLD)
+            if (!this.press.dragging && !this.isTray() && Math.hypot(point.x - start.x, point.y - start.y) > DRAG_THRESHOLD)
                 this.press.dragging = true;
             if (this.press.dragging)
                 this.moveTo(wx + point.x - start.x, wy + point.y - start.y);
@@ -605,14 +640,77 @@ class NotiApp {
             : nativeImage.createFromPath(path.join(here, 'assets', 'tray.png'));
         if (isMac)
             image.setTemplateImage(true);
+        this.trayImage = image;
+        // The same size with nothing drawn, for blinking.
+        const {width, height} = image.getSize();
+        this.trayBlank = nativeImage.createFromBitmap(Buffer.alloc(width * height * 4), {width, height});
         this.tray = new Tray(image);
         this.tray.setToolTip('Noti');
-        // On Windows a left click shows the menu too.
+        // In the System tray layout a left click opens the rows and a right
+        // click the menu. Otherwise a left click shows the menu on Windows
+        // too. Linux tray icons only offer the menu.
         this.tray.on('click', () => {
-            if (!isMac)
+            if (this.isTray())
+                this.toggleTrayOpen();
+            else if (!isMac)
                 this.tray.popUpContextMenu();
         });
+        this.tray.on('right-click', () => {
+            if (this.isTray())
+                this.tray.popUpContextMenu(this.trayMenu);
+        });
         this.updateMenu();
+    }
+
+    isTray() {
+        return this.settings.get('layout') === 'tray';
+    }
+
+    toggleTrayOpen() {
+        this.model.trayOpen = !this.model.trayOpen;
+        this.model.openList = null;
+        this.model.refresh();
+        this.applyMode();
+    }
+
+    // Under the tray icon, or above it when the taskbar is at the bottom.
+    // Where the icon is not known, as on Linux, the top right corner.
+    trayBounds() {
+        const {width, height} = this.size;
+        const icon = this.tray?.getBounds();
+        const known = icon && icon.width > 0;
+        const point = known ? {x: icon.x + Math.round(icon.width / 2), y: icon.y} : screen.getCursorScreenPoint();
+        const display = screen.getDisplayNearestPoint(point);
+        const area = display.workArea;
+        const below = !known || icon.y < display.bounds.y + display.bounds.height / 2;
+        const x = known ? point.x - Math.round(width / 2) : area.x + area.width - width - 8;
+        return {
+            x: Math.round(Math.min(Math.max(x, area.x + 4), area.x + area.width - width - 4)),
+            y: Math.round(below ? area.y + 4 : area.y + area.height - height - 4),
+            width, height,
+        };
+    }
+
+    nearTrayIcon(point) {
+        const b = this.tray?.getBounds();
+        return Boolean(b && b.width > 0 && point.x >= b.x - 4 && point.x <= b.x + b.width + 4 && point.y >= b.y - 4 && point.y <= b.y + b.height + 4);
+    }
+
+    // The tray icon blinks for something new in the System tray layout.
+    flashTray() {
+        if (!this.tray || !this.isTray() || this.model.dndNow())
+            return;
+        clearInterval(this.trayFlashTimer);
+        let step = 0;
+        this.trayFlashTimer = setInterval(() => {
+            step++;
+            const done = step >= TRAY_BLINKS * 2;
+            this.tray.setImage(done || step % 2 === 0 ? this.trayImage : this.trayBlank);
+            if (done) {
+                clearInterval(this.trayFlashTimer);
+                this.trayFlashTimer = null;
+            }
+        }, TRAY_BLINK_MS);
     }
 
     updateTray() {
@@ -631,6 +729,7 @@ class NotiApp {
 
     menuTemplate() {
         const s = this.settings;
+        const tray = this.isTray();
         const chromeOutdated = this.model.webLive() && this.model.chromeVersion !== app.getVersion();
         const update = this.model.update;
         const notes = {
@@ -643,9 +742,11 @@ class NotiApp {
         return [
             {label: 'Settings…', click: () => this.openSettings()},
             {type: 'separator'},
-            {label: 'Show widget', type: 'checkbox', checked: !s.get('hidden'), click: () => s.toggle('hidden')},
-            {label: 'Click through', type: 'checkbox', checked: s.get('ghost'), click: () => this.toggle('ghost')},
-            {label: 'Auto hide at the screen edge', type: 'checkbox', checked: s.get('autoHide'), click: () => s.toggle('autoHide')},
+            // Linux tray icons give no left click, so the rows open from here.
+            {label: 'Show the rows', visible: tray && isLinux, click: () => this.toggleTrayOpen()},
+            {label: 'Show widget', type: 'checkbox', visible: !tray, checked: !s.get('hidden'), click: () => s.toggle('hidden')},
+            {label: 'Click through', type: 'checkbox', visible: !tray, checked: s.get('ghost'), click: () => this.toggle('ghost')},
+            {label: 'Auto hide at the screen edge', type: 'checkbox', visible: !tray, checked: s.get('autoHide'), click: () => s.toggle('autoHide')},
             {label: 'Do not disturb', type: 'checkbox', checked: s.get('dnd').on, click: () => this.toggleDnd()},
             {
                 label: 'Snooze a row', submenu: Object.entries(SOURCES).filter(([key]) => this.model.rows[key]?.visible || isSnoozed(s.get('snoozed'), key, Date.now()))
@@ -674,7 +775,10 @@ class NotiApp {
         if (signature === this.menuSignature)
             return;
         this.menuSignature = signature;
-        this.tray.setContextMenu(Menu.buildFromTemplate(template));
+        this.trayMenu = Menu.buildFromTemplate(template);
+        // In the System tray layout a left click opens the rows, so the menu
+        // is shown from a right click instead, except on Linux.
+        this.tray.setContextMenu(this.isTray() && !isLinux ? null : this.trayMenu);
     }
 
     displayItems() {

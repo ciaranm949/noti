@@ -292,6 +292,19 @@ export default class ShotsDriver extends Extension {
                 `widget at ${ext._actor.get_transformed_position().map(Math.round)})`;
         }
         const tourRows = visibleRows();
+        await sleep(300);
+        // The panel sits wholly on the screen, beside the widget rather than over it.
+        const box = actor => {
+            const [x, y] = actor.get_transformed_position();
+            const [w, h] = actor.get_transformed_size();
+            return {x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h)};
+        };
+        const panel = box(ext._welcome);
+        const widget = box(ext._actor);
+        const screen = global.stage;
+        const onScreen = panel.x >= 0 && panel.y >= 0 && panel.x + panel.w <= screen.width && panel.y + panel.h <= screen.height;
+        const apart = panel.x >= widget.x + widget.w || panel.x + panel.w <= widget.x;
+        const placed = `panel ${panel.x},${panel.y} ${panel.w}x${panel.h}, widget ${widget.x},${widget.y} ${widget.w}x${widget.h}`;
         await shot('welcome-tour', ext._welcome, 4);
         await shot('widget-tour');
         await click(find(ext._welcome, 'Next'));
@@ -305,8 +318,8 @@ export default class ShotsDriver extends Extension {
         await click(find(ext._welcome, 'End tour'));
         await sleep(300);
         const back = visibleRows();
-        const ok = tourRows === 'teams meeting claude jobs prs' && listed && ticked && back === realRows && !ext._tour && !ext._welcome;
-        return `${ok ? 'PASS' : 'FAIL'} (tour rows=${tourRows}, listed=${listed}, ticked=${ticked}, restored=${back === realRows})`;
+        const ok = tourRows === 'teams meeting claude jobs prs' && onScreen && apart && listed && ticked && back === realRows && !ext._tour && !ext._welcome;
+        return `${ok ? 'PASS' : 'FAIL'} (tour rows=${tourRows}, ${placed}, listed=${listed}, ticked=${ticked}, restored=${back === realRows})`;
     }
 
     // Layouts, do not disturb, snooze, alert rules, row order and the quick

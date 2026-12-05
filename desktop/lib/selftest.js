@@ -243,9 +243,11 @@ export async function selfTest(noti, dir) {
     // The welcome window, then the tour with its sample rows in place of
     // the real ones, which come back when it ends.
     await attempt('welcome', async () => {
+        // A new window may never paint on a headless Linux runner, so the
+        // shots wait less than the check's own time limit allows.
         const capture = async (contents, name) => {
             try {
-                const image = await Promise.race([contents.capturePage(), sleep(10000).then(() => {
+                const image = await Promise.race([contents.capturePage(), sleep(3000).then(() => {
                     throw new Error('capture timed out');
                 })]);
                 fs.writeFileSync(path.join(dir, `${name}.png`), image.toPNG());
@@ -254,6 +256,16 @@ export async function selfTest(noti, dir) {
             }
         };
         const realRows = model.view().rows.map(r => r.key).join(' ');
+        try {
+            await runWelcome(capture, realRows);
+        } finally {
+            // The sample rows must not outlast this check.
+            if (noti.welcomeWindow && !noti.welcomeWindow.isDestroyed())
+                noti.welcomeWindow.close();
+            model.setTour(false);
+        }
+    });
+    async function runWelcome(capture, realRows) {
         noti.openWelcome();
         await sleep(1200);
         const welcome = noti.welcomeWindow.webContents;
@@ -278,7 +290,7 @@ export async function selfTest(noti, dir) {
         const ok = /Welcome to Noti/.test(setupText) && tourRows === 'teams meeting claude jobs prs' && list === 'Chat,Activity,Open Teams' &&
             ticked && back === realRows && !model.tour;
         report('welcome', ok, `tour rows=${tourRows} list=${list} ticked=${ticked} restored=${back === realRows}`);
-    });
+    }
 
     await attempt('services', async () => {
         // A local stand in for Sentry, and the Chrome extension reporting a Gmail tab.

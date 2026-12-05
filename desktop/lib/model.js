@@ -850,7 +850,7 @@ export class Model extends EventEmitter {
             const waiting = waitingRows(Object.keys(SOURCES).filter(k => this.rows[k]?.visible).map(k => ({key: k, ...this.rows[k]})));
             return [{
                 title: waiting.length > 0 ? 'Press Enter to jump to the first' : 'Nothing waiting',
-                items: waiting.map(r => item(`quick-${r.key}`, r.name ?? SOURCES[r.key].name, r.badge ?? `${r.count}`,
+                items: waiting.map(r => item(`quick-${r.key}`, r.name ?? SOURCES[r.key].name, r.badge ?? (r.count > 0 ? `${r.count}` : 'running'),
                     r.kind === 'ringing' || r.kind === 'urgent' ? 'blocked' : 'waiting', () => this.jumpTo(r.key), r.icon ?? SOURCES[r.key].icon)),
             }];
         }

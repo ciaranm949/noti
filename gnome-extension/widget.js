@@ -593,7 +593,7 @@ export default class NotiWidget {
         if (key === 'quick') {
             const waiting = waitingRows(Object.keys(SOURCES).filter(k => this._state[k]?.visible).map(k => ({key: k, kind: this._state[k].kind})));
             const item = (r) => ({
-                id: `quick-${r.key}`, text: SOURCES[r.key].name, note: `${this._counts[r.key] ?? 0}`,
+                id: `quick-${r.key}`, text: SOURCES[r.key].name, note: (this._counts[r.key] ?? 0) > 0 ? `${this._counts[r.key]}` : 'running',
                 status: r.kind === 'ringing' || r.kind === 'urgent' ? 'blocked' : 'waiting', icon: statusIcon(r.kind === 'urgent' ? 'blocked' : 'waiting'),
                 action: () => this._jumpTo(r.key),
             });

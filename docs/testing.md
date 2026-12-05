@@ -19,7 +19,8 @@ What has been tested, and how. A feature that has only run in automated tests wi
 | Tray menu, settings window | Auto | Auto | Auto and Real | Auto and Real |
 | `noti` command, jobs, shell hook | Auto | Auto and Real (AppImage, zsh) | Command: Real. PowerShell hook: scripts are off by default, so Noti leaves it out; not yet seen with scripts allowed | Real |
 | Claude Code and Codex hooks | Auto | Auto and Real: Codex connected on first run | Auto | Auto and Real: connected on first run, sessions shown |
-| Install, update and uninstall | Real | Not yet | Real: 0.5.5 installed, updated from the tray to 0.5.6, 0.5.7 and 0.5.8, uninstalled (0.5.8) | Install: Real (Gatekeeper was off). Update: Real, 0.5.5 to 0.5.6, and a broken download leaves the app as it was. Uninstall: not yet |
+| Welcome window and tour | Not available yet | Real (0.5.11, Cinnamon): what was set up, every tour step tried with real clicks and shortcuts, real rows back after it; app menu entry added | Auto | Auto |
+| Install, update and uninstall | Real | First run of a downloaded AppImage: Real. Update and uninstall: not yet | Real: 0.5.5 installed, updated from the tray to 0.5.6, 0.5.7 and 0.5.8, uninstalled (0.5.8) | Install: Real (Gatekeeper was off). Update: Real, 0.5.5 to 0.5.6, and a broken download leaves the app as it was. Uninstall: not yet |
 | Teams and Outlook desktop apps | Not available | Not available | Real: detected as running; counts not yet seen | Not yet |
 | Teams and Outlook in Chrome | Not yet | Not yet | Not yet | Not yet |
 | Mail and chat tabs in Chrome | Not yet | Not yet | Not yet | Not yet |
@@ -27,7 +28,7 @@ What has been tested, and how. A feature that has only run in automated tests wi
 | Microsoft To Do sign in | Error path checked against Microsoft | Same | Same | Same |
 | Apple Reminders | Not available | Not available | Not available | Permission prompt and denial: Real. Allowed: not yet |
 | Start at login | Not applicable | Auto | Real | Login item added: Real. Not yet seen at a login |
-| Real KDE, XFCE, Cinnamon or Sway sessions | Not applicable | Not yet. The AppImage ran on Linux Mint 22.3 under X11 with no Cinnamon shell running, so no tray | Not applicable | Not applicable |
+| Real KDE, XFCE, Cinnamon or Sway sessions | Not applicable | Cinnamon on Linux Mint 22.3: widget, welcome window and shortcuts Real (0.5.11); tray menu not yet checked. KDE, XFCE and Sway: not yet | Not applicable | Not applicable |
 
 ## Before a public release
 

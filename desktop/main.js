@@ -13,7 +13,7 @@ import {
 import {setHooks} from './cli.js';
 import {desktopReader} from './lib/desktop/index.js';
 import {Herdr} from './lib/herdr.js';
-import {currentShell, ghToken, setShell, shellInstalled} from './lib/setup.js';
+import {currentShell, ghToken, profileBlocked, setShell, shellInstalled} from './lib/setup.js';
 import {Model, PORT} from './lib/model.js';
 import {Server} from './lib/server.js';
 import {DEFAULT_SETTINGS, SHORTCUTS, Settings} from './lib/settings.js';
@@ -143,10 +143,7 @@ class NotiApp {
             this.desktop.start();
             this.herdr.start();
             this.registerShortcuts();
-            if (!this.settings.get('autoSetup')) {
-                this.settings.set('autoSetup', app.getVersion());
-                this.autoSetup().catch(e => console.error(`noti: setup: ${e.message}`));
-            }
+            this.startSetup().catch(e => console.error(`noti: setup: ${e.message}`));
             this.syncChromeFolder();
             this.refreshCliLauncher();
             // An update's old uninstaller on Windows can take the command away; put it back.
@@ -969,7 +966,10 @@ class NotiApp {
             item('codex', 'Codex', 'Sessions report to Noti. Codex asks you to approve the hook once.',
                 !codex.installed ? 'unavailable' : (codex.connected ? 'done' : 'todo'), 'Codex is not installed.'),
             item('shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs, then turn done or failed.',
-                !plan ? 'unavailable' : (shellInstalled(plan) ? 'done' : 'todo'), 'Your shell is not zsh, bash, fish or PowerShell.'),
+                !plan || this.profileBlocked ? 'unavailable' : (shellInstalled(plan) ? 'done' : 'todo'),
+                this.profileBlocked
+                    ? 'PowerShell scripts are turned off on this computer. To allow them, run Set-ExecutionPolicy -Scope CurrentUser RemoteSigned in PowerShell, then restart Noti.'
+                    : 'Your shell is not zsh, bash, fish or PowerShell.'),
             item('command', 'The noti command', 'Lets terminals and scripts report to Noti.', this.cliInstalled() || (!isWindows && shellInstalled(plan)) ? 'done' : 'todo'),
             item('github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
                 this.model.config.github.token ? 'done' : (which('gh') ? 'todo' : 'unavailable'),
@@ -1025,6 +1025,17 @@ class NotiApp {
     // Claude Code and Codex when installed, adds the terminal hook, and uses
     // the GitHub CLI's sign in. Runs once on a new install, and when asked.
     // Steps that need a password or a browser are left to the Setup page.
+    async startSetup() {
+        this.profileBlocked = await profileBlocked();
+        // Earlier versions added the hook even where PowerShell cannot run it.
+        if (this.profileBlocked && shellInstalled())
+            setShell(false);
+        if (!this.settings.get('autoSetup')) {
+            this.settings.set('autoSetup', app.getVersion());
+            await this.autoSetup();
+        }
+    }
+
     async autoSetup({announce = false} = {}) {
         const done = [];
         // Hooks, the terminal hook (its own folder goes on the path, so no

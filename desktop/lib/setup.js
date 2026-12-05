@@ -22,6 +22,24 @@ export function shellInstalled(plan = currentShell()) {
     }
 }
 
+// Windows PowerShell runs no scripts until the user allows them, and a
+// profile would then only show an error in every new window.
+export async function profileBlocked(plan = currentShell()) {
+    if (process.platform !== 'win32' || plan?.shell !== 'powershell')
+        return false;
+    const exe = plan.file.includes('\\WindowsPowerShell\\')
+        ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+        : which('pwsh');
+    if (!exe)
+        return false;
+    try {
+        const policy = (await run(exe, ['-NoProfile', '-NonInteractive', '-Command', 'Get-ExecutionPolicy'], {timeout: 20})).trim();
+        return policy === 'Restricted' || policy === 'AllSigned';
+    } catch (_e) {
+        return false;
+    }
+}
+
 // Adds or removes the terminal hook. Keeps one backup of the file as it was.
 export function setShell(install, plan = currentShell(), binDir = '') {
     if (!plan)
@@ -33,6 +51,11 @@ export function setShell(install, plan = currentShell(), binDir = '') {
     const backup = `${plan.file}.noti-backup`;
     if (fs.existsSync(plan.file) && !fs.existsSync(backup))
         fs.copyFileSync(plan.file, backup);
+    // An empty profile is still a script that PowerShell may refuse to run.
+    if (after === '' && plan.shell === 'powershell') {
+        fs.rmSync(plan.file, {force: true});
+        return;
+    }
     fs.mkdirSync(path.dirname(plan.file), {recursive: true});
     fs.writeFileSync(plan.file, after);
 }

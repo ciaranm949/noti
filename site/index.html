@@ -4,149 +4,228 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Noti: a floating widget for what needs you</title>
-<meta name="description" content="Noti is a small floating widget that shows unread Teams and Outlook, meetings, calls, AI coding agents, builds, pull requests and tasks. For Windows, macOS and Linux.">
+<meta name="description" content="Noti is a small floating widget that shows unread Teams and Outlook, meetings, calls, AI coding agents, builds, pull requests and tasks. Free and open source, for macOS, Windows and Linux.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="noti.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script>document.documentElement.className = document.documentElement.className.replace("no-js", "js");</script>
 </head>
 <body>
 <a class="skip" href="#install">Skip to install</a>
+<div class="page">
+
 <header class="top">
-  <div class="wrap">
-    <a class="brand" href="./"><img src="noti.svg" alt="" width="28" height="28">Noti</a>
-    <nav aria-label="Main">
-      <a href="#install">Install</a>
-      <a href="#what">What it shows</a>
-      <a href="https://github.com/ciaranm949/noti#readme">README</a>
-      <a href="https://github.com/ciaranm949/noti">GitHub</a>
-    </nav>
-  </div>
+  <a class="mark" href="./">Noti</a>
+  <nav aria-label="Main">
+    <a href="#install">Install</a>
+    <a href="#shows">What it shows</a>
+    <a href="#behaves">How it behaves</a>
+    <a href="https://github.com/ciaranm949/noti">GitHub</a>
+  </nav>
 </header>
 
 <main id="main">
-<div class="wrap">
-  <div class="hero">
-    <h1>A small widget for what needs you.</h1>
-    <p class="lead">Noti floats above your windows and shows unread Teams and Outlook, the next meeting, incoming calls, AI coding agents waiting for you, failed builds, pull requests and tasks. Rows appear when they have something to show. Nothing else takes your attention.</p>
-    <div class="cta">
-      <a class="btn primary" href="#install">Install Noti</a>
-      <a class="btn" href="https://github.com/ciaranm949/noti/releases">All releases</a>
-    </div>
+
+<section class="hero" aria-labelledby="top-h">
+  <div class="hero-text">
+    <h1 id="top-h">Noti</h1>
+    <p class="lede">A small widget that stays in a corner of your screen and shows what needs you: unread Teams and Outlook, the next meeting, coding agents, builds, pull requests and tasks.</p>
+    <p class="meta">Free. Open source, MIT licence.<br>macOS, Windows, Linux and GNOME,<br>and an extension for Chrome.</p>
+    <p class="hero-links"><a href="#install">Install</a> <a href="https://github.com/ciaranm949/noti/releases">Releases</a> <a href="https://github.com/ciaranm949/noti#readme">README</a></p>
   </div>
+  <figure class="annot">
+    <img src="img/widget.png" width="398" height="864" alt="The Noti widget at its real size: rows for weather, Teams, Outlook, the next meeting, coding agents, GitHub, Jenkins, tasks and other apps, each with a count, and the list of Claude sessions opened underneath.">
+    <ol class="notes">
+      <li style="--y:4.3%">weather for a place you choose</li>
+      <li style="--y:9.8%">Teams: unread chats</li>
+      <li style="--y:15.4%">Outlook: unread mail</li>
+      <li style="--y:20.9%">next meeting in 12 minutes</li>
+      <li style="--y:32.1%">Claude Code: click for its sessions</li>
+      <li style="--y:59.8%">pull request checks running</li>
+      <li style="--y:65.4%">build failed</li>
+      <li style="--y:70.9%">tasks due</li>
+      <li style="--y:86%">agent waiting for you</li>
+    </ol>
+    <figcaption>The widget at its real size, on sample data. Blue is work running, red needs you, orange is new.</figcaption>
+  </figure>
+</section>
 
-  <div class="shots" role="group" aria-label="Screenshots">
-    <figure class="shot wide"><div class="frame" data-name="img/hero.png"><img src="img/hero.png" alt="The Noti widget in front of its Settings window" width="1280" height="720"></div><figcaption>Noti in a corner of the screen with its rows.</figcaption></figure>
-    <figure class="shot tall"><div class="frame" data-name="img/widget.png"><img src="img/widget.png" alt="The Noti widget, and the list of Claude Code sessions opened from one of its rows" width="800" height="600" loading="lazy"></div><figcaption>Click a row to see the list behind it.</figcaption></figure>
-    <figure class="shot tall"><div class="frame" data-name="img/settings.png"><img src="img/settings.png" alt="The Integrations page of Noti settings, with a card for each service" width="800" height="600" loading="lazy"></div><figcaption>Settings has a card for each service, a guide and a Test button.</figcaption></figure>
-    <figure class="shot tall"><div class="frame" data-name="img/demo.gif"><img src="img/demo.gif" alt="A short recording of Noti showing a call, then a list of sessions" width="800" height="600" loading="lazy"></div><figcaption>A call arrives, then a list opens.</figcaption></figure>
-  </div>
-</div>
+<section class="sec" id="install" aria-labelledby="install-h">
+  <div class="sec-head"><span class="num">01</span><h2 id="install-h">Install</h2></div>
+  <div class="sec-body">
+    <p class="intro">The command downloads the release from GitHub, checks it against the published checksums and installs it. It needs no administrator rights, except the Debian package on Linux, which asks for sudo.</p>
 
-<section id="install" aria-labelledby="install-h">
-<div class="wrap">
-  <h2 id="install-h">Install</h2>
-  <p class="sub">Pick your system. The command downloads the release from GitHub, checks it against the published checksums and installs it. Nothing is installed with administrator rights except the Debian package on Linux, which asks for sudo.</p>
-
-  <div class="picker">
     <div class="tabs" role="tablist" aria-label="Platform">
       <button type="button" role="tab" id="t-macos" data-panel="p-macos" aria-controls="p-macos" aria-selected="true">macOS</button>
       <button type="button" role="tab" id="t-windows" data-panel="p-windows" aria-controls="p-windows" aria-selected="false" tabindex="-1">Windows</button>
       <button type="button" role="tab" id="t-linux" data-panel="p-linux" aria-controls="p-linux" aria-selected="false" tabindex="-1">Linux app</button>
-      <button type="button" role="tab" id="t-gnome" data-panel="p-gnome" aria-controls="p-gnome" aria-selected="false" tabindex="-1">GNOME extension</button>
-      <button type="button" role="tab" id="t-chrome" data-panel="p-chrome" aria-controls="p-chrome" aria-selected="false" tabindex="-1">Chrome extension</button>
+      <button type="button" role="tab" id="t-gnome" data-panel="p-gnome" aria-controls="p-gnome" aria-selected="false" tabindex="-1">GNOME</button>
+      <button type="button" role="tab" id="t-chrome" data-panel="p-chrome" aria-controls="p-chrome" aria-selected="false" tabindex="-1">Chrome</button>
     </div>
 
     <div class="panel" id="p-macos" role="tabpanel" aria-labelledby="t-macos">
       <h3>macOS 12 or later</h3>
       <p>Open Terminal and run:</p>
       <div class="cmd"><pre><code id="c-macos">curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh</code></pre><button type="button" data-copy="c-macos">Copy</button></div>
-      <p class="small">Picks Apple silicon or Intel, checks the download, puts Noti.app in /Applications (or ~/Applications if that is not writable), clears the quarantine flag on that app only, and opens it.</p>
-      <p class="dl-label">Or download directly</p><ul class="downloads"><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-arm64.dmg">Apple silicon (.dmg)</a></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-x64.dmg">Intel (.dmg)</a></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-arm64.zip">Apple silicon (.zip)</a></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-x64.zip">Intel (.zip)</a></li></ul>
-      <p class="note">The app is not notarised yet. If you use the .dmg, open Noti once, then choose Open Anyway in System Settings, Privacy and Security. Noti reads Teams and Outlook badges from the Dock, which needs Accessibility; the welcome window has a button for it.</p>
+      <p class="small">It picks Apple silicon or Intel, checks the download, puts Noti.app in /Applications (or ~/Applications if that is not writable), clears the quarantine flag on that app only, and opens it.</p>
+      <p class="label">Direct downloads</p>
+      <ul class="files"><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-arm64.dmg">Apple silicon, disk image</a><span class="fname">Noti-VERSION-mac-arm64.dmg</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-x64.dmg">Intel, disk image</a><span class="fname">Noti-VERSION-mac-x64.dmg</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-arm64.zip">Apple silicon, zip</a><span class="fname">Noti-VERSION-mac-arm64.zip</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-x64.zip">Intel, zip</a><span class="fname">Noti-VERSION-mac-x64.zip</span><span class="fsize"></span></li></ul>
+      <p class="small">The app is not notarised yet. If you use the disk image, open Noti once, then choose Open Anyway in System Settings, Privacy and Security. Noti reads Teams and Outlook badges from the Dock, which needs Accessibility; the welcome window has a button for it.</p>
     </div>
 
     <div class="panel" id="p-windows" role="tabpanel" aria-labelledby="t-windows">
-      <h3>Windows 10 or 11, 64-bit</h3>
+      <h3>Windows 10 or 11, 64 bit</h3>
       <p>Open PowerShell and run:</p>
       <div class="cmd"><pre><code id="c-windows">irm https://ciaranm949.github.io/noti/install.ps1 | iex</code></pre><button type="button" data-copy="c-windows">Copy</button></div>
-      <p class="small">Downloads the installer, checks it with Get-FileHash, and runs it silently. It installs for your user only and starts Noti.</p>
-      <p class="dl-label">Or download directly</p><ul class="downloads"><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-win-x64.exe">Installer (.exe)</a></li></ul>
-      <p class="note">The app is not signed yet, so if you run the .exe yourself, SmartScreen may warn. Choose More info, then Run anyway.</p>
+      <p class="small">It downloads the installer, checks it with Get-FileHash and runs it silently. It installs for your user only and starts Noti.</p>
+      <p class="label">Direct downloads</p>
+      <ul class="files"><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-win-x64.exe">Installer</a><span class="fname">Noti-VERSION-win-x64.exe</span><span class="fsize"></span></li></ul>
+      <p class="small">The app is not signed yet, so if you run the installer yourself, SmartScreen may warn. Choose More info, then Run anyway.</p>
     </div>
 
     <div class="panel" id="p-linux" role="tabpanel" aria-labelledby="t-linux">
       <h3>Linux app, for KDE, XFCE, Cinnamon, MATE, i3 and others</h3>
       <p>In a terminal, run:</p>
       <div class="cmd"><pre><code id="c-linux">curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh -s -- --app</code></pre><button type="button" data-copy="c-linux">Copy</button></div>
-      <p class="small">On Debian and Ubuntu it installs the .deb with sudo apt (it says so first). Elsewhere it puts the AppImage in ~/.local/bin and adds a menu entry. Works on x86_64 and arm64. Needs a system tray.</p>
-      <p class="dl-label">Or download directly</p><ul class="downloads"><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-x86_64.AppImage">AppImage, x86_64</a></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-arm64.AppImage">AppImage, arm64</a></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-amd64.deb">.deb, amd64</a></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-arm64.deb">.deb, arm64</a></li></ul>
-      <p class="note">GNOME does not let an ordinary app stay above other windows, so on GNOME use the extension instead.</p>
+      <p class="small">On Debian and Ubuntu it installs the .deb with sudo apt, and says so first. Elsewhere it puts the AppImage in ~/.local/bin and adds a menu entry. It works on x86_64 and arm64, and needs a system tray. GNOME does not let an ordinary app stay above other windows, so on GNOME use the extension.</p>
+      <p class="label">Direct downloads</p>
+      <ul class="files"><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-x86_64.AppImage">AppImage, x86_64</a><span class="fname">Noti-VERSION-linux-x86_64.AppImage</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-arm64.AppImage">AppImage, arm64</a><span class="fname">Noti-VERSION-linux-arm64.AppImage</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-amd64.deb">Debian package, amd64</a><span class="fname">Noti-VERSION-linux-amd64.deb</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-arm64.deb">Debian package, arm64</a><span class="fname">Noti-VERSION-linux-arm64.deb</span><span class="fsize"></span></li></ul>
     </div>
 
     <div class="panel" id="p-gnome" role="tabpanel" aria-labelledby="t-gnome">
       <h3>GNOME extension, for Ubuntu, Fedora Workstation, Debian and others</h3>
       <p>In a terminal, run:</p>
       <div class="cmd"><pre><code id="c-gnome">curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh -s -- --extension</code></pre><button type="button" data-copy="c-gnome">Copy</button></div>
-      <p class="small">Installs the extension with gnome-extensions and enables it. On Wayland, log out and back in once. Later updates install from the Noti menu. Run the command without the option on GNOME and you get the same thing. GNOME Shell 46 is tested.</p>
-      <p class="dl-label">Or download directly</p><ul class="downloads"><li><a href="https://github.com/ciaranm949/noti/releases/latest/download/noti@ciaranm949.github.io.shell-extension.zip" data-asset="noti@ciaranm949.github.io.shell-extension.zip">Extension (.zip)</a></li></ul>
+      <p class="small">It installs the extension with gnome-extensions and enables it. On Wayland, log out and back in once. Later updates install from the Noti menu. Run without the option on GNOME and you get the same thing. GNOME Shell 46 is tested.</p>
+      <p class="label">Direct downloads</p>
+      <ul class="files"><li><a href="https://github.com/ciaranm949/noti/releases/latest/download/noti@ciaranm949.github.io.shell-extension.zip" data-asset="noti@ciaranm949.github.io.shell-extension.zip">GNOME extension</a><span class="fname">noti@ciaranm949.github.io.shell-extension.zip</span><span class="fsize"></span></li></ul>
     </div>
 
     <div class="panel" id="p-chrome" role="tabpanel" aria-labelledby="t-chrome">
       <h3>Chrome extension</h3>
-      <p>It lets Noti read Teams, Outlook, Gmail, Slack, Discord and other web apps in Chrome. Without it Noti still reads the Teams and Outlook desktop apps. The extension talks only to Noti on 127.0.0.1.</p>
-      <p>The easy way: install Noti, open Settings, go to Integrations and use the Chrome page. To install it by hand:</p>
+      <p>It lets Noti read Teams, Outlook, Gmail, Slack, Discord, WhatsApp Web and Telegram Web in Chrome. Without it Noti still reads the Teams and Outlook desktop apps. The extension talks only to Noti on 127.0.0.1. It is not in the Chrome Web Store yet, so you load it yourself.</p>
+      <p>The easy way: install Noti, open Settings, go to Integrations and use the Chrome page. To do it by hand:</p>
       <ol class="steps">
-        <li>Download <a href="https://github.com/ciaranm949/noti/releases/latest/download/noti-chrome-extension.zip" data-asset="noti-chrome-extension.zip">noti-chrome-extension.zip</a> and unzip it.</li>
+        <li>Download the zip below and unzip it.</li>
         <li>Open <code>chrome://extensions</code> and turn on Developer mode.</li>
         <li>Choose Load unpacked and select the unzipped folder.</li>
         <li>Make sure Noti is running, then reload your Teams or Outlook tab.</li>
       </ol>
+      <p class="label">Direct downloads</p>
+      <ul class="files"><li><a href="https://github.com/ciaranm949/noti/releases/latest/download/noti-chrome-extension.zip" data-asset="noti-chrome-extension.zip">Chrome extension</a><span class="fname">noti-chrome-extension.zip</span><span class="fsize"></span></li></ul>
     </div>
 
-    <p class="release pad" data-release>All builds are on the <a href="https://github.com/ciaranm949/noti/releases/latest">releases page</a>.</p>
+    <p class="release" data-release>Every build is on the <a href="https://github.com/ciaranm949/noti/releases/latest">releases page</a>, with a SHA256SUMS file.</p>
+    <noscript><p class="small">JavaScript is off, so every system is listed above in turn.</p></noscript>
   </div>
-  <noscript><p class="sub nojs-note">JavaScript is off, so every platform is listed above in turn. Pick yours.</p></noscript>
-</div>
 </section>
 
-<section id="what" aria-labelledby="what-h">
-<div class="wrap">
-  <h2 id="what-h">What it shows</h2>
-  <p class="sub">Each row can be turned off. Click a row to see the list behind it, such as which Teams sections have something new or which agent session is waiting.</p>
-  <div class="grid">
-    <div><h3>Teams and Outlook</h3><p>Unread counts, missed calls, and incoming calls with the caller's name and a pulsing border. Works with the desktop apps or the web apps in Chrome.</p></div>
-    <div><h3>Meetings</h3><p>The next meeting with a countdown, a reminder and a Join button.</p></div>
-    <div><h3>Mail and chat</h3><p>Gmail, Slack, Discord, WhatsApp Web and Telegram Web, plus badges from other desktop apps.</p></div>
-    <div><h3>AI coding agents</h3><p>Whether each Claude Code, Codex or herdr session is running, waiting for you or done.</p></div>
-    <div><h3>GitHub and CI</h3><p>Pull requests, checks, reviews asked of you and failed Actions runs, plus Jenkins, GitLab, Sentry, Jira, Linear, PagerDuty, Vercel and Netlify.</p></div>
-    <div><h3>Tasks</h3><p>TickTick, Todoist, Asana, Notion, Microsoft To Do and Apple Reminders.</p></div>
-    <div><h3>Weather</h3><p>The temperature and today's forecast for a place you choose, at the top of the widget.</p></div>
-    <div><h3>Your own jobs</h3><p>The <code>noti</code> command reports any script or long running terminal command.</p></div>
-    <div><h3>Layouts and themes</h3><p>Four layouts, from a full list to a single dot, and 16 colour themes.</p></div>
-    <div><h3>Out of the way</h3><p>Auto hide with an edge glow, click through mode, do not disturb, quiet hours and snooze.</p></div>
-    <div><h3>Sets itself up</h3><p>On first run Noti connects Claude Code, Codex, the terminal hook and GitHub sign in, then tells you what it did.</p></div>
-    <div><h3>Private</h3><p>Noti runs on your computer and talks to the services you set up, directly. Credentials stay in a file only you can read.</p></div>
+<section class="sec" id="shows" aria-labelledby="shows-h">
+  <div class="sec-head"><span class="num">02</span><h2 id="shows-h">What it shows</h2></div>
+  <div class="sec-body">
+    <p class="intro">Each source is a row with a count or a state. Each can be turned off, and has its own page in Settings with a short guide and a Test button.</p>
+    <div class="sources">
+      <div>
+        <h3>Chat and calls</h3>
+        <p><b>Microsoft Teams</b>: unread chats and mentions, and incoming calls with the caller's name. <b>Outlook</b>: unread mail. <b>Gmail</b>, <b>Slack</b>, <b>Discord</b> and <b>Telegram</b> unread counts, through the Chrome extension. <b>WhatsApp</b>: chats and calls, from WhatsApp Web or the app. On macOS, <b>Messages</b> and <b>FaceTime</b>. The unread badge of any other app, such as Signal.</p>
+      </div>
+      <div>
+        <h3>Meetings</h3>
+        <p>A countdown to your next meeting, a reminder, and a Join button for Teams, Zoom, Google Meet and Webex links. Meetings come from Outlook, or from calendar links (ICS) such as Google Calendar.</p>
+      </div>
+      <div>
+        <h3>Coding agents</h3>
+        <p><b>Claude Code</b>, <b>Codex</b>, the <b>ChatGPT</b> app, <b>Gemini CLI</b>, <b>Copilot CLI</b>, <b>Cursor</b>, <b>opencode</b> and <b>Grok</b>: whether each session is working, waiting for you or done. The models <b>Ollama</b> has loaded. Agents in <b>herdr</b>, if you use it. Terminal commands that run longer than ten seconds, and whether they passed.</p>
+      </div>
+      <div>
+        <h3>Developer</h3>
+        <p><b>GitHub</b>: pull requests with their checks, reviews asked of you and failed Actions runs. <b>GitLab</b> merge requests. <b>Jenkins</b> builds. <b>Sentry</b> errors. <b>Vercel</b> and <b>Netlify</b> deployments. <b>PagerDuty</b> incidents assigned to you.</p>
+      </div>
+      <div>
+        <h3>Tasks</h3>
+        <p><b>TickTick</b>, <b>Todoist</b>, <b>Microsoft To Do</b>, and Apple Reminders on macOS: tasks due today and overdue ones. <b>Asana</b> and <b>Notion</b> tasks that are due. <b>Linear</b> and <b>Jira</b> issues assigned to you.</p>
+      </div>
+      <div>
+        <h3>This computer</h3>
+        <p>Low battery, a nearly full disk and a dropped VPN.</p>
+        <h3>Weather</h3>
+        <p>The temperature and today's forecast where you are, at the top of the widget.</p>
+      </div>
+    </div>
   </div>
-</div>
 </section>
+
+<section class="sec" id="behaves" aria-labelledby="behaves-h">
+  <div class="sec-head"><span class="num">03</span><h2 id="behaves-h">How it behaves</h2></div>
+  <div class="sec-body">
+    <div class="beh wide">
+      <div class="beh-text">
+        <h3>Four layouts</h3>
+        <p>Standard lists every row. Compact is a row of icons, strip is a slim bar of icons and counts, and dot is one circle in the colour of the most urgent thing. With System tray on, Noti stays in the tray, opens the rows under the icon when you click it, and opens them by itself for a call.</p>
+      </div>
+      <figure class="beh-media"><img src="img/layouts.png" width="1157" height="352" loading="lazy" alt="Three layouts, one above the other: compact, a long bar of icons with counts; strip, a shorter bar; and dot, a single red circle with the number 24."><figcaption>Compact, strip and dot.</figcaption></figure>
+    </div>
+    <div class="beh">
+      <div class="beh-text">
+        <h3>Calls</h3>
+        <p>An incoming Teams call takes over its row with the caller's name and a pulsing border, even when the widget is hidden. One click brings the call forward. WhatsApp and FaceTime calls work the same way. Without the Chrome extension, Noti still reads the Teams and Outlook desktop apps.</p>
+      </div>
+      <figure class="beh-media"><img src="img/call.gif" width="488" height="412" loading="lazy" alt="A recording of the widget: the Teams row turns into a call from Jordan Lee with a green pulsing border, then the call is answered."><figcaption>A call from Jordan Lee, then answered.</figcaption></figure>
+    </div>
+    <div class="beh">
+      <div class="beh-text">
+        <h3>Click through and auto hide</h3>
+        <p>Click through lets clicks pass to the window underneath. A coloured border shows it is on, and the widget fades while the pointer is over it. Auto hide slides the widget to the nearest screen edge, leaves a thin sliver, glows when something new arrives, and comes back when the pointer touches it. It stays out while a call rings. Turning one on turns the other off.</p>
+      </div>
+      <figure class="beh-media"><img src="img/click-through.gif" width="488" height="412" loading="lazy" alt="A recording of the widget fading as the pointer moves over it, with a window visible through it."><figcaption>Click through: the widget fades under the pointer.</figcaption></figure>
+    </div>
+    <div class="beh">
+      <div class="beh-text">
+        <h3>Coding agents</h3>
+        <p>Claude Code, Codex, the ChatGPT app, Gemini CLI, Copilot CLI, Cursor, opencode and Grok each get a row that shows whether each session is running, waiting for you or done. Noti connects them with hooks and needs no extra tool. Click a row to open its list of sessions, and click again to close it.</p>
+      </div>
+      <figure class="beh-media"><img src="img/list.gif" width="488" height="564" loading="lazy" alt="A recording of the Claude row being clicked, which opens a list of sessions marked waiting, done and running, and clicked again to close it."><figcaption>The Claude row opens its sessions.</figcaption></figure>
+    </div>
+    <div class="beh">
+      <div class="beh-text">
+        <h3>Sixteen themes</h3>
+        <p>From light and dark to Nord, Dracula, Solarized, Gruvbox, Catppuccin, Tokyo Night, Rosé Pine, Monokai and high contrast. Point at a theme in Settings to preview it on the widget, and click to keep it. Opacity and the border colour can be set too.</p>
+      </div>
+      <figure class="beh-media"><img src="img/themes.gif" width="488" height="412" loading="lazy" alt="A recording of Settings where pointing at each theme recolours the widget beside it."><figcaption>Pointing at a theme previews it.</figcaption></figure>
+    </div>
+    <div class="beh">
+      <div class="beh-text">
+        <h3>Weather</h3>
+        <p>The temperature and today's forecast for a place you choose appear at the top of the widget. A small detail beside it, such as the chance of rain, the high or the low, changes every few seconds. Only the place's coordinates are sent, to Open-Meteo.</p>
+      </div>
+      <figure class="beh-media"><img src="img/weather.gif" width="448" height="381" loading="lazy" alt="A recording of the weather row for Dublin changing its detail between rain, high and low."><figcaption>The weather row for Dublin.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="privacy" aria-labelledby="privacy-h">
+  <div class="sec-head"><span class="num">04</span><h2 id="privacy-h">Privacy</h2></div>
+  <div class="sec-body">
+    <p>Noti runs on your computer and talks directly to the services you set up. The only other requests it makes are to Open-Meteo for the weather, which receives the coordinates of the place you chose, and to GitHub to check for new releases of Noti. The Chrome extension sends what it reads only to Noti on 127.0.0.1, and credentials are kept in a file only you can read. <a href="privacy.html">Read the privacy policy</a>.</p>
+  </div>
+</section>
+
 </main>
 
 <footer>
-  <div class="wrap">
-    <ul>
-      <li><a href="https://github.com/ciaranm949/noti#readme">README</a></li>
-      <li><a href="https://github.com/ciaranm949/noti/blob/main/docs/install.md">Install guide</a></li>
-      <li><a href="https://github.com/ciaranm949/noti/blob/main/docs/usage.md">Using Noti</a></li>
-      <li><a href="https://github.com/ciaranm949/noti/blob/main/docs/integrations.md">Integrations</a></li>
-      <li><a href="https://github.com/ciaranm949/noti/blob/main/docs/linux.md">Linux</a></li>
-      <li><a href="privacy.html">Privacy</a></li>
-      <li><a href="https://github.com/ciaranm949/noti/blob/main/SECURITY.md">Security</a></li>
-    </ul>
-    <p>Noti is released under the <a href="https://github.com/ciaranm949/noti/blob/main/LICENSE">MIT licence</a>. Fonts: IBM Plex, <a href="fonts/OFL.txt">SIL Open Font License</a>. This page loads nothing from other sites, except the release list from the GitHub API.</p>
-  </div>
+  <ul>
+    <li><a href="https://github.com/ciaranm949/noti">GitHub</a></li>
+    <li><a href="https://github.com/ciaranm949/noti/releases">Releases</a></li>
+    <li><a href="https://github.com/ciaranm949/noti/tree/main/docs">Docs</a></li>
+    <li><a href="privacy.html">Privacy policy</a></li>
+    <li><a href="https://github.com/ciaranm949/noti/blob/main/LICENSE">MIT licence</a></li>
+  </ul>
+  <p>Fonts: IBM Plex, <a href="fonts/OFL.txt">SIL Open Font License</a>. This page loads nothing from other sites, except the release list from the GitHub API.</p>
 </footer>
+
+</div>
 <script src="app.js"></script>
 </body>
 </html>

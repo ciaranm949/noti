@@ -61,20 +61,13 @@
     });
   });
 
-  // Missing screenshots show a labelled placeholder
-  Array.prototype.forEach.call(document.querySelectorAll('.shot img'), function (img) {
-    function miss() { img.parentNode.parentNode.classList.add('missing'); }
-    img.addEventListener('error', miss);
-    if (img.complete && img.naturalWidth === 0) miss();
-  });
-
   // Exact download links from the latest release. Failure keeps the fallback links.
   if (!window.fetch) return;
   fetch('https://api.github.com/repos/' + REPO + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
     .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
     .then(function (rel) {
-      var urls = {};
-      (rel.assets || []).forEach(function (a) { urls[a.name] = a.browser_download_url; });
+      var urls = {}, sizes = {};
+      (rel.assets || []).forEach(function (a) { urls[a.name] = a.browser_download_url; sizes[a.name] = a.size; });
       var names = Object.keys(urls);
       Array.prototype.forEach.call(document.querySelectorAll('a[data-asset]'), function (a) {
         var suffix = a.getAttribute('data-asset');
@@ -83,12 +76,18 @@
           if (n === suffix || (n.length > suffix.length && n.slice(-suffix.length) === suffix && n.indexOf('Noti-') === 0)) {
             a.href = urls[n];
             a.title = n;
+            var li = a.parentNode, fn = li.querySelector('.fname'), fs = li.querySelector('.fsize');
+            if (fn) fn.textContent = n;
+            if (fs && sizes[n]) fs.textContent = (sizes[n] / 1048576).toFixed(sizes[n] < 10485760 ? 1 : 0) + ' MB';
             return;
           }
         }
       });
       Array.prototype.forEach.call(document.querySelectorAll('[data-release]'), function (el) {
-        el.textContent = 'Latest release: ' + rel.tag_name + '.';
+        el.innerHTML = '';
+        el.appendChild(document.createTextNode('Latest release: ' + rel.tag_name + '. Every build is on the '));
+        var l = document.createElement('a'); l.href = 'https://github.com/' + REPO + '/releases/latest'; l.textContent = 'releases page';
+        el.appendChild(l); el.appendChild(document.createTextNode(', with a SHA256SUMS file.'));
       });
     })
     .catch(function () { /* keep the releases page links */ });

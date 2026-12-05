@@ -24,7 +24,7 @@ cp "$root/scripts/get.ps1" "$out/install.ps1"
 cp "$root/scripts/get.sh" "$root/site/install.sh"
 cp "$root/scripts/get.ps1" "$root/site/install.ps1"
 
-for f in hero.png widget.png settings.png demo.gif; do
+for f in widget.png layouts.png call.gif click-through.gif list.gif themes.gif weather.gif; do
     [ -f "$out/img/$f" ] || echo "note: site/img/$f is missing; the page shows a placeholder" >&2
 done
 echo "Built $out"

@@ -8,31 +8,23 @@
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="noti.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
-<style>
-.prose { max-width: 42rem; padding: 3rem 0 2rem; }
-.prose h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; margin: 0 0 1rem; font-weight: 600; }
-.prose h2 { font-size: 1.3rem; margin: 2rem 0 0.5rem; font-weight: 600; }
-.prose p, .prose li { color: var(--text); }
-.prose li { margin: 0.3rem 0; }
-.prose .updated { color: var(--muted); }
-</style>
+
 </head>
 <body>
+<div class="page">
 <header class="top">
-  <div class="wrap">
-    <a class="brand" href="./"><img src="noti.svg" alt="" width="28" height="28">Noti</a>
-    <nav aria-label="Main">
-      <a href="./">Home</a>
-      <a href="https://github.com/ciaranm949/noti#readme">README</a>
-      <a href="https://github.com/ciaranm949/noti">GitHub</a>
-    </nav>
-  </div>
+  <a class="mark" href="./">Noti</a>
+  <nav aria-label="Main">
+    <a href="./">Home</a>
+    <a href="https://github.com/ciaranm949/noti#readme">README</a>
+    <a href="https://github.com/ciaranm949/noti">GitHub</a>
+  </nav>
 </header>
 
 <main id="main">
-<div class="wrap prose">
+<article class="prose">
   <h1>Privacy policy: Noti for Chrome</h1>
-  <p class="updated">Applies to Noti for Chrome and the Noti app it works with.</p>
+  <p class="meta">Applies to Noti for Chrome and the Noti app it works with.</p>
 
   <p>Noti for Chrome sends everything it reads only to the Noti app on the same computer, at <code>127.0.0.1</code>. It sends nothing to any server, and the developer receives no data. It has no account, no analytics and no advertising.</p>
 
@@ -58,19 +50,18 @@
 
   <h2>Questions</h2>
   <p>Open an issue at <a href="https://github.com/ciaranm949/noti/issues">github.com/ciaranm949/noti/issues</a>. The source of the extension is in the <code>chrome-extension</code> folder of the <a href="https://github.com/ciaranm949/noti">repository</a>.</p>
-</div>
+</article>
 </main>
 
 <footer>
-  <div class="wrap">
-    <ul>
-      <li><a href="./">Home</a></li>
-      <li><a href="https://github.com/ciaranm949/noti#readme">README</a></li>
-      <li><a href="privacy.html">Privacy</a></li>
-      <li><a href="https://github.com/ciaranm949/noti/blob/main/SECURITY.md">Security</a></li>
-    </ul>
-    <p>Noti is released under the <a href="https://github.com/ciaranm949/noti/blob/main/LICENSE">MIT licence</a>.</p>
-  </div>
+  <ul>
+    <li><a href="https://github.com/ciaranm949/noti">GitHub</a></li>
+    <li><a href="https://github.com/ciaranm949/noti/releases">Releases</a></li>
+    <li><a href="https://github.com/ciaranm949/noti/tree/main/docs">Docs</a></li>
+    <li><a href="privacy.html">Privacy policy</a></li>
+    <li><a href="https://github.com/ciaranm949/noti/blob/main/LICENSE">MIT licence</a></li>
+  </ul>
 </footer>
+</div>
 </body>
 </html>

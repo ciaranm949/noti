@@ -48,3 +48,10 @@ test('status texts sort into on, todo, off, missing and problem', () => {
     for (const text of ['token rejected', 'cannot connect', 'link failed', 'sign in again', 'Sentry said 401'])
         assert.equal(statusKind(text), 'problem', text);
 });
+
+test('the Chrome extension fits the Chrome Web Store limits', async () => {
+    const {readFileSync} = await import('node:fs');
+    const manifest = JSON.parse(readFileSync(new URL('../../chrome-extension/manifest.json', import.meta.url), 'utf8'));
+    assert.ok(manifest.description.length <= 132, `description is ${manifest.description.length} characters`);
+    assert.ok(manifest.name.length <= 75);
+});

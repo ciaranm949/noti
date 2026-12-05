@@ -130,7 +130,8 @@ sums_url="$(asset_url '/SHA256SUMS')"
 # get_asset URL: downloads into $tmp and checks it against SHA256SUMS.
 # Sets $file to the local path.
 get_asset() {
-    name="${1##*/}"
+    # Download links escape @ as %40; the file and SHA256SUMS use the real name.
+    name="$(printf '%s' "${1##*/}" | sed 's/%40/@/g')"
     file="$tmp/$name"
     if [ "$dry" -eq 1 ]; then
         say "Would download $name"
@@ -206,7 +207,9 @@ install_mac() {
 
 install_extension() {
     have gnome-extensions || die "gnome-extensions is not installed, so the GNOME extension cannot be installed here. Use --app for the desktop app."
-    u="$(need_asset "$uuid.shell-extension.zip")"
+    # GitHub writes the @ in the extension's name as %40 in download links,
+    # so match on what follows it.
+    u="$(need_asset "${uuid#*@}.shell-extension.zip")"
     mk_tmp
     get_asset "$u"
     say "Installing the GNOME extension"

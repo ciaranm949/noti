@@ -16,7 +16,10 @@ function findOpenssl() {
     return null;
 }
 const OPENSSL = findOpenssl();
-const skip = OPENSSL ? false : 'no openssl with -pbkdf2 on this computer';
+// Only GNOME runs the openssl command, on Linux. On Windows a password in an
+// environment variable reaches openssl in the ANSI code page, not UTF-8, so
+// these checks do not apply there.
+const skip = process.platform === 'win32' ? 'openssl is only used on Linux' : (OPENSSL ? false : 'no openssl with -pbkdf2 on this computer');
 
 const config = mergeConfig({github: {token: 'ghp_secret'}});
 const text = `${JSON.stringify(makeBundle({theme: 'nord'}, config, '3.0.0', {'ticktick.json': {access_token: 't'}}))}\n`;

@@ -100,6 +100,8 @@ const UPDATE_CHECK_SECONDS = 6 * 3600;
 const NOTIFIED_CALL_SECONDS = 60;
 const RING_PULSE_MS = 650;
 const CALL_QUIET_SECONDS = 5;
+// Rows that can ring, in the order a call is looked for.
+const CALL_KEYS = ['teams', 'whatsapp'];
 
 
 // Runs a command and returns its output. With a timeout, the process is
@@ -530,6 +532,9 @@ export default class NotiWidget {
     // text or name, its kind (idle, running, active, urgent, closed,
     // ringing) and how many things are running.
     _rowState(key, call) {
+        // A ringing call takes over its row, with the caller's name.
+        if (call?.key === key)
+            return {available: true, count: key === 'teams' || key === 'outlook' ? this._countFor(key) : (this._web[key]?.count ?? 0), kind: 'ringing', badge: 'CALL'};
         if (WEB_APPS[key]) {
             const web = this._web[key] ?? {open: false, count: 0};
             const open = this._webMode() === 'live' && web.open;
@@ -538,8 +543,6 @@ export default class NotiWidget {
         if (key === 'teams' || key === 'outlook') {
             const closed = this._isClosed(key);
             const n = this._countFor(key);
-            if (key === 'teams' && call)
-                return {available: true, count: n, kind: 'ringing', badge: 'CALL'};
             return {available: true, closed, count: n, kind: closed ? 'closed' : (n > 0 ? 'active' : 'idle')};
         }
         if (key === 'meeting')
@@ -1050,7 +1053,7 @@ export default class NotiWidget {
     }
 
     _onRowClick(key) {
-        if (key === 'teams' && this._ringing) {
+        if (this._ringing && this._ringing.key === key) {
             this._showCall();
             return;
         }
@@ -1125,16 +1128,24 @@ export default class NotiWidget {
         this._later('raise-teams', 1500, raise);
     }
 
-    // The ringing call, from the Teams page when the Chrome extension is
-    // connected, otherwise from a desktop notification.
+    // The ringing call, with the key of its row. Teams is looked for first,
+    // then WhatsApp, each on its page when the Chrome extension is connected.
+    // A hidden row's calls are ignored. Teams also rings from a desktop
+    // notification.
     _currentCall() {
+        const hidden = this._settings.get_strv('hidden-rows');
         // A ringing tab reports every second, so a quiet one has stopped.
         const quiet = (GLib.get_monotonic_time() - this._webSeen) / 1e6;
-        if (this._webMode() === 'live' && this._web.teams.open && this._web.teams.call && quiet < CALL_QUIET_SECONDS)
-            return this._web.teams.call;
-        const notified = this._notifiedCall;
-        if (notified && (GLib.get_monotonic_time() - notified.at) / 1e6 < NOTIFIED_CALL_SECONDS)
-            return {caller: notified.caller};
+        for (const key of CALL_KEYS) {
+            if (hidden.includes(key))
+                continue;
+            const web = this._web[key];
+            if (this._webMode() === 'live' && web?.open && web.call && quiet < CALL_QUIET_SECONDS)
+                return {...web.call, key};
+            const notified = this._notifiedCall;
+            if (key === 'teams' && notified && (GLib.get_monotonic_time() - notified.at) / 1e6 < NOTIFIED_CALL_SECONDS)
+                return {caller: notified.caller, key};
+        }
         return null;
     }
 
@@ -1211,6 +1222,7 @@ export default class NotiWidget {
         const call = this._currentCall();
         const wasRinging = Boolean(this._ringing);
         this._ringing = call;
+        this._showRinging(call);
         this._visibleRows = new Set();
         for (const key of Object.keys(SOURCES)) {
             // The tour shows its sample rows, whatever is hidden or snoozed.
@@ -1233,9 +1245,7 @@ export default class NotiWidget {
             count.text = state.closed ? '–' : state.badge ?? number;
             mini.count.visible = !state.closed && (state.badge ? true : n > 0);
             mini.count.text = state.badge ?? number;
-            if (key === 'teams')
-                this._showRinging(call);
-            else if (name.text !== (state.name ?? SOURCES[key].name))
+            if (key !== this._ringRow && name.text !== (state.name ?? SOURCES[key].name))
                 name.text = state.name ?? SOURCES[key].name;
             if (chip) {
                 const running = state.running ?? 0;
@@ -1276,7 +1286,7 @@ export default class NotiWidget {
         this._dot.text = total > 0 ? (total > 99 ? '99+' : `${total}`) : '';
 
         if (this._openList && this._openList !== 'quick' && (!this._visibleRows.has(this._openList) || !this._listFor(this._openList) ||
-            (this._openList === 'teams' && call)))
+            (call && this._openList === call.key)))
             this._openList = null;
         if (this._openList)
             this._rebuildDropdown();
@@ -1288,18 +1298,24 @@ export default class NotiWidget {
         this._syncMenu?.();
     }
 
-    // Swaps the Teams row to a phone icon and the caller's name while ringing.
+    // Swaps the ringing row to a phone icon and the caller's name, and puts
+    // the row that rang before back.
     _showRinging(call) {
-        const ringing = Boolean(call);
-        if (ringing === this._rowShowsCall && (!ringing || call.caller === this._rowCaller))
+        if (call?.key === this._ringRow && (!call || call.caller === this._rowCaller))
             return;
-        this._rowShowsCall = ringing;
+        const before = this._ringRow;
+        this._ringRow = call?.key ?? null;
         this._rowCaller = call?.caller;
-        const icon = this._iconFile(ringing ? 'call' : SOURCES.teams.icon);
-        this._rows.teams.icon.gicon = icon;
-        this._minis.teams.icon.gicon = icon;
-        this._rows.teams.name.text = ringing ? (call.caller || 'Incoming call') : SOURCES.teams.name;
-        this._rows.teams.name.clutter_text.ellipsize = 3;
+        for (const key of new Set([before, this._ringRow])) {
+            if (!key || !this._rows[key])
+                continue;
+            const ringing = key === this._ringRow;
+            const icon = this._iconFile(ringing ? 'call' : SOURCES[key].icon);
+            this._rows[key].icon.gicon = icon;
+            this._minis[key].icon.gicon = icon;
+            this._rows[key].name.text = ringing ? (call.caller || 'Incoming call') : SOURCES[key].name;
+            this._rows[key].name.clutter_text.ellipsize = 3;
+        }
     }
 
     // The settings that change how the widget looks, for paletteFor.

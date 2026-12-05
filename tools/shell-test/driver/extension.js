@@ -158,6 +158,7 @@ export default class ShotsDriver extends Extension {
         report(`prefs github test: ${await this._prefsTest(ext, shot, 'github')}`);
         report(`prefs alerts test: ${await this._prefsTest(ext, shot, 'alerts')}`);
         report(`prefs setup test: ${await this._prefsTest(ext, shot, 'setup')}`);
+        report(`prefs whatsapp test: ${await this._prefsTest(ext, shot, 'whatsapp')}`);
         report(`prefs system test: ${await this._prefsTest(ext, shot, 'system')}`);
         report(`prefs rows test: ${await this._prefsTest(ext, shot, 'rows')}`);
         report(`prefs backup test: ${await this._prefsTest(ext, shot, 'backup')}`);
@@ -238,6 +239,7 @@ export default class ShotsDriver extends Extension {
         report(`call test: ${hiddenBefore && shownForCall && hiddenAfter ? 'PASS' : 'FAIL'} ` +
             `(hidden before=${hiddenBefore}, shown for call=${shownForCall}, hidden after=${hiddenAfter})`);
         await sleep(300);
+        report(`chat test: ${await this._chatTest(ext)}`);
 
         // Show a connected Chrome extension and a pending update in the menu.
         ext._chromeVersion = ext._metadata['version-name'];
@@ -511,6 +513,8 @@ export default class ShotsDriver extends Extension {
     // primary one, and an open list is named and underlined.
     async _looksTest(ext, web) {
         const s = ext._settings;
+        // Fading is on by default, so a solid locked widget needs it off.
+        s.set_boolean('fade-on-hover', false);
         s.set_boolean('ghost', true);
         await sleep(300);
         const solid = ext._actor.opacity === 255;
@@ -550,6 +554,36 @@ export default class ShotsDriver extends Extension {
         ext._refresh();
         const ok = solid && border && fades && translucent && hidden && shown && onScreen && heading && underlined;
         return `${ok ? 'PASS' : 'FAIL'} (solid=${solid}, locked border=${border}, fade option=${fades}, opacity=${translucent}, hide empty=${hidden}/${shown}, bad monitor=${onScreen}, heading=${heading}, underline=${underlined})`;
+    }
+
+    // A WhatsApp Web call rings the WhatsApp row, with the caller's name, only
+    // while WhatsApp is not hidden, and stops when the call goes.
+    async _chatTest(ext) {
+        const s = ext._settings;
+        const hiddenBefore = s.get_strv('hidden-rows');
+        const ring = caller => {
+            ext._web.whatsapp = {open: true, count: 0, call: caller === null ? null : {caller}};
+            ext._webSeen = GLib.get_monotonic_time();
+            ext._refresh();
+        };
+        s.set_strv('hidden-rows', ['whatsapp']);
+        ring('Sam Rivera');
+        await sleep(200);
+        const ignoredWhenHidden = !ext._ringing && !ext._rows.whatsapp.row.visible;
+        s.set_strv('hidden-rows', []);
+        ring('Sam Rivera');
+        await sleep(200);
+        const rings = ext._ringing?.key === 'whatsapp' && ext._rows.whatsapp.row.visible &&
+            ext._rows.whatsapp.name.text === 'Sam Rivera' && ext._rows.whatsapp.count.text === 'CALL' &&
+            ext._rows.teams.name.text === 'Teams';
+        ring(null);
+        await sleep(200);
+        const stops = !ext._ringing && ext._rows.whatsapp.name.text === 'WhatsApp';
+        ext._web.whatsapp = {open: false, count: 0, call: null};
+        s.set_strv('hidden-rows', hiddenBefore);
+        ext._stopRinging();
+        ext._refresh();
+        return `${ignoredWhenHidden && rings && stops ? 'PASS' : 'FAIL'} (ignored when hidden=${ignoredWhenHidden}, rings=${rings}, stops=${stops})`;
     }
 
     // The settings window opens as its own window.

@@ -109,7 +109,6 @@ export default class NotiPreferences extends ExtensionPreferences {
 
         // Each integration's page opens on top of the Integrations page.
         this._subpages = {
-            chrome: this._subpage(this._chromePage()),
             system: this._subpage(this._systemPage()),
             github: this._subpage(this._githubPage()),
             jenkins: this._subpage(this._jenkinsPage()),
@@ -118,6 +117,8 @@ export default class NotiPreferences extends ExtensionPreferences {
             mstodo: this._subpage(this._mstodoPage()),
             apps: this._subpage(this._appsPage()),
         };
+        for (const item of catalogFor('gnome').filter(i => i.category === 'chat' && i.page === i.key && i.key !== 'apps'))
+            this._subpages[item.page] = this._subpage(this._chatPage(item));
         for (const provider of PROVIDER_LIST)
             this._subpages[provider.key] = this._subpage(this._providerPage(provider));
         const pages = {
@@ -133,7 +134,10 @@ export default class NotiPreferences extends ExtensionPreferences {
 
         // The tray menu passes the page to open in a file.
         try {
-            const name = new TextDecoder().decode(GLib.file_get_contents(PAGE_FILE())[1]).trim();
+            let name = new TextDecoder().decode(GLib.file_get_contents(PAGE_FILE())[1]).trim();
+            // The shared Chrome page became one page per chat app.
+            if (name === 'chrome')
+                name = 'teams';
             GLib.unlink(PAGE_FILE());
             if (this._subpages[name]) {
                 window.set_visible_page_name('integrations');
@@ -617,15 +621,29 @@ export default class NotiPreferences extends ExtensionPreferences {
         this._settings.set_strv(setting, [...list]);
     }
 
-    _chromePage() {
-        const page = this._page('chrome', 'Teams and Outlook', 'mail-unread-symbolic');
-        this._guide(page, 'Chrome', [
-            'Click <b>Install…</b> below and enter your password once. Chrome adds Noti for Chrome within a minute.',
-            'Open Teams, Outlook, Gmail, Slack, Discord, WhatsApp or Telegram in Chrome. Their rows fill in from the tabs.',
-            'The extension also sends your Outlook calendar, for the Meetings row.',
-        ]);
-        const group = new Adw.PreferencesGroup();
+    // One page per chat app: a switch for its row, and how it is read.
+    _chatPage(item) {
+        const page = this._page(item.page, item.name, 'mail-unread-symbolic');
+        const about = new Adw.PreferencesGroup({description: item.about});
+        const show = new Adw.SwitchRow({title: `Show ${item.name}`, subtitle: 'Its row and its unread count.'});
+        show.set_active(!this._settings.get_strv('hidden-rows').includes(item.key));
+        show.connect('notify::active', () => this._toggleIn('hidden-rows', item.key, !show.get_active()));
+        about.add(show);
+        page.add(about);
+        const teamsOrOutlook = item.key === 'teams' || item.key === 'outlook';
+        const group = new Adw.PreferencesGroup({
+            title: 'Set up',
+            description: teamsOrOutlook ? 'GNOME reads the Teams and Outlook web apps through Noti for Chrome.' : 'GNOME reads the web app through Noti for Chrome.',
+        });
         this._shellButton(group, 'Noti for Chrome', 'Adds the extension through a Chrome policy, so Chrome installs it.', 'Install…', 'chrome');
+        const uri = SOURCES[item.key]?.uri ?? WEB_APPS[item.key]?.uri;
+        if (uri) {
+            const row = new Adw.ActionRow({title: `Open ${item.name} in Chrome`, subtitle: 'Its row fills in once the tab is open.'});
+            const button = new Gtk.Button({label: 'Open', valign: Gtk.Align.CENTER});
+            button.connect('clicked', () => Gio.AppInfo.launch_default_for_uri(uri, null));
+            row.add_suffix(button);
+            group.add(row);
+        }
         page.add(group);
         return page;
     }

@@ -163,17 +163,17 @@ export async function selfTest(noti, dir) {
         settings.set('ghost', true);
         await sleep(300);
         const view = model.view();
-        // Click through fades by default, and hides under the pointer.
-        const fades = view.fade === true && view.border === '#ff00ff' && noti.hoverTimer !== null && noti.hoverTimer !== undefined;
+        // Click through hides the widget under the pointer.
+        const fades = view.border === '#ff00ff' && noti.hoverTimer !== null && noti.hoverTimer !== undefined;
         model.hover = true;
         const hides = model.view().hover === true;
         model.hover = false;
-        // Off keeps the widget solid, with only the border showing.
-        settings.set('fadeOnHover', false);
-        const solid = model.view().fade === false;
         await shot('widget-locked');
-        settings.set('fadeOnHover', true);
         settings.set('ghost', false);
+        // Off, the widget stays solid under the pointer.
+        model.hover = true;
+        const solid = model.view().hover === false;
+        model.hover = false;
         settings.set('lockedBorderColor', '');
         report('ghost', view.ghost && solid && fades && hides, `fades=${fades} hides under the pointer=${hides} solid when off=${solid} border=${view.border}`);
     });
@@ -859,7 +859,6 @@ export async function selfTest(noti, dir) {
     await attempt('quit', async () => {
         settings.set('autoHide', true);
         settings.set('ghost', true);
-        settings.set('fadeOnHover', true);
         noti.applyMode();
         const errors = [];
         // Kept until the self test exits, so a failing poll cannot hang it behind an error dialog.

@@ -38,6 +38,8 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/qol.js
 // @include core/localrows.js
 // @include core/mstodo.js
+// @include core/weather.js
+// @include core/checksums.js
 // @include core/common.js
 // @include core/tour.js
 // @include core/unseen.js
@@ -67,7 +69,6 @@ const MODIFIER_NAMES = [
     [Clutter.ModifierType.SHIFT_MASK, 'Shift', 'Shift'],
 ];
 const HOVER_POLL_MS = 80;
-const GHOST_OPACITY = 190;
 const DRAG_THRESHOLD = 6;
 const SNAP_DISTANCE = 70;
 const WEB_PORT = 47821;
@@ -85,6 +86,7 @@ const ICS_POLL_SECONDS = 900;
 const WEB_MEETINGS_STALE_SECONDS = 3 * 3600;
 const HOOK_MARK = '127.0.0.1:47821/hook/';
 // @include core/themes.js
+// @include core/brands.js
 const AUTO_HIDE_DELAY_US = 1200 * 1000;
 // How long the pointer is away before an opened dot or compact widget goes
 // back to its small look.
@@ -266,6 +268,8 @@ export default class NotiWidget {
         this._hooksOutdated = {claude: false, codex: false};
         this._prs = null;
         this._jenkins = null;
+        // The forecast for the chosen place, from Open-Meteo.
+        this._weather = null;
         this._providerData = {};
         // System, read from this computer.
         this._localData = {};
@@ -304,7 +308,7 @@ export default class NotiWidget {
             'changed::opacity', () => this._refresh(),
             'changed::border-color', () => this._refresh(),
             'changed::locked-border-color', () => this._refresh(),
-            'changed::fade-on-hover', () => this._applyMode(),
+            'changed::color-icons', () => this._refresh(),
             'changed::layout', () => {
                 this._trayOpen = false;
                 this._refresh();
@@ -489,7 +493,7 @@ export default class NotiWidget {
 
         for (const [key, source] of Object.entries(SOURCES)) {
             const row = new St.BoxLayout({style_class: 'noti-row'});
-            const icon = this._icon(source.icon);
+            const icon = this._icon(iconFor(key, source.icon));
             const name = new St.Label({style_class: 'noti-name', text: source.name, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
             const count = new St.Label({style_class: 'noti-count', text: '0', y_align: Clutter.ActorAlign.CENTER});
             count.set_pivot_point(0.5, 0.5);
@@ -504,7 +508,7 @@ export default class NotiWidget {
             this._rows[key] = {row, icon, name, count, chip};
 
             const box = new St.BoxLayout({style_class: 'noti-mini-item'});
-            const miniIcon = this._icon(source.icon);
+            const miniIcon = this._icon(iconFor(key, source.icon));
             const miniChip = CHIP_ROWS.has(key) ? this._chip() : null;
             const miniCount = new St.Label({style_class: 'noti-count noti-mini-count', text: '', y_align: Clutter.ActorAlign.CENTER});
             miniCount.set_pivot_point(0.5, 0.5);
@@ -543,10 +547,22 @@ export default class NotiWidget {
         if (key === 'teams' || key === 'outlook') {
             const closed = this._isClosed(key);
             const n = this._countFor(key);
-            return {available: true, closed, count: n, kind: closed ? 'closed' : (n > 0 ? 'active' : 'idle')};
+            // Shown only while its app or tab is open, even when set to show
+            // while empty: a closed app has nothing to say.
+            return {available: !closed, closed, count: n, kind: closed ? 'closed' : (n > 0 ? 'active' : 'idle')};
         }
         if (key === 'meeting')
             return this._meetingRow();
+        // Weather shows its temperature as the row's text, with a badge only for severe weather or likely rain.
+        if (key === 'weather') {
+            const w = this._weather;
+            if (!w)
+                return {available: false, count: 0, kind: 'idle'};
+            return {
+                available: true, count: 0, kind: w.attention ? 'urgent' : 'info', badge: w.attention ? '!' : undefined,
+                noCount: !w.attention, name: weatherText(w), icon: w.icon, label: `${w.temp}°`,
+            };
+        }
         if (key === 'agents') {
             const n = this._attention.length;
             return {
@@ -704,6 +720,18 @@ export default class NotiWidget {
                 items: meetings.map(m => item(`${m.title}|${m.start}`, m.title,
                     m.start <= now ? 'now' : this._clock(m.start), m.start - now <= MEETING_SOON_MINUTES * 60000 ? 'waiting' : 'idle',
                     () => this._joinMeeting(m), 'meeting')),
+            }];
+        }
+        case 'weather': {
+            if (!this._weather)
+                return null;
+            const open = () => this._openUri(weatherPageUrl(this._config.weather.place));
+            return [{
+                title: this._config.weather.place,
+                items: [
+                    item('detail', 'Today', weatherDetail(this._weather), this._weather.attention ? 'waiting' : 'idle', open, this._weather.icon),
+                    item('open', 'Open forecast', '', 'idle', open, 'weather'),
+                ],
             }];
         }
         case 'system': {
@@ -925,11 +953,9 @@ export default class NotiWidget {
         this._paint();
         this._actor.remove_all_transitions();
         this._hovered = false;
-        // A click through widget stays solid, with only its border showing it
-        // is locked, unless fading is switched on.
-        const fade = ghost && this._settings.get_boolean('fade-on-hover');
-        this._actor.opacity = fade ? GHOST_OPACITY : 255;
-        if (fade && !hidden)
+        // A click through widget looks as usual, and fades away under the pointer.
+        this._actor.opacity = 255;
+        if (ghost && !hidden)
             this._startHoverWatch();
         else
             this._stopHoverWatch();
@@ -953,7 +979,7 @@ export default class NotiWidget {
             if (inside !== this._hovered) {
                 this._hovered = inside;
                 this._actor.ease({
-                    opacity: inside ? 0 : GHOST_OPACITY,
+                    opacity: inside ? 0 : 255,
                     duration: 120,
                     mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                 });
@@ -1242,9 +1268,17 @@ export default class NotiWidget {
             row.visible = visible;
             mini.box.visible = visible;
             const number = n > 99 ? '99+' : `${n}`;
-            count.text = state.closed ? '–' : state.badge ?? number;
-            mini.count.visible = !state.closed && (state.badge ? true : n > 0);
-            mini.count.text = state.badge ?? number;
+            count.text = state.closed ? '–' : state.badge ?? (state.noCount ? '' : number);
+            count.visible = !state.noCount || Boolean(state.badge);
+            // A row with a label, such as Weather's temperature, shows it in place of a count in small layouts.
+            mini.count.visible = !state.closed && (state.badge || state.label ? true : n > 0);
+            mini.count.text = state.badge ?? (state.label || number);
+            // A row's own icon, such as the weather's, replaces its usual one, unless a call has taken it.
+            if (state.icon && key !== this._ringRow && this._rows[key].iconName !== state.icon) {
+                this._rows[key].iconName = state.icon;
+                this._rows[key].icon.gicon = this._iconFile(state.icon);
+                mini.icon.gicon = this._iconFile(state.icon);
+            }
             if (key !== this._ringRow && name.text !== (state.name ?? SOURCES[key].name))
                 name.text = state.name ?? SOURCES[key].name;
             if (chip) {
@@ -1310,7 +1344,7 @@ export default class NotiWidget {
             if (!key || !this._rows[key])
                 continue;
             const ringing = key === this._ringRow;
-            const icon = this._iconFile(ringing ? 'call' : SOURCES[key].icon);
+            const icon = this._iconFile(ringing ? 'call' : iconFor(key, SOURCES[key].icon));
             this._rows[key].icon.gicon = icon;
             this._minis[key].icon.gicon = icon;
             this._rows[key].name.text = ringing ? (call.caller || 'Incoming call') : SOURCES[key].name;
@@ -1345,6 +1379,7 @@ export default class NotiWidget {
         this._actor.style = `background-color: ${t.bg}; border-color: ${border};`;
         const looks = {
             idle: {icon: t.dim, name: t.dim, badge: 'transparent', badgeText: t.dim},
+            info: {icon: t.ghost, name: t.text, badge: 'transparent', badgeText: t.text},
             running: {icon: t.ghost, name: t.text, badge: 'transparent', badgeText: t.dim},
             active: {icon: t.accent, name: t.text, badge: t.accent, badgeText: t.accentText},
             urgent: {icon: t.urgent, name: t.text, badge: t.urgent, badgeText: t.urgentText},
@@ -1365,11 +1400,15 @@ export default class NotiWidget {
             const badge = `color: ${look.badgeText}; background-color: ${look.badge};`;
             const stripBadge = `color: ${look.badge === 'transparent' ? look.badgeText : look.badge}; background-color: transparent;`;
             const {icon, name, count, chip} = this._rows[key];
-            icon.style = `color: ${look.icon};`;
+            // With colour icons on, the glyph takes the brand colour, except while urgent or
+            // ringing, where the state's colour is the point.
+            const tinted = this._settings.get_boolean('color-icons') && !['urgent', 'ringing', 'closed'].includes(this._state[key].kind);
+            const iconColor = tinted ? tintFor(key, t.bgHex, t.text) : look.icon;
+            icon.style = `color: ${iconColor};`;
             const decoration = look.strike ? 'line-through' : (this._state[key].open ? 'underline' : '');
             name.style = `color: ${look.name};${decoration ? ` text-decoration: ${decoration};` : ''}`;
             count.style = badge;
-            this._minis[key].icon.style = `color: ${look.icon};`;
+            this._minis[key].icon.style = `color: ${iconColor};`;
             this._minis[key].count.style = this._layout === 'strip' ? stripBadge : badge;
             this._minis[key].box.style = this._state[key].open ? `border-bottom: 2px solid ${t.accent};` : '';
             for (const c of [chip, this._minis[key].chip]) {
@@ -1452,7 +1491,12 @@ export default class NotiWidget {
 
     // Puts the rows in the saved order.
     _applyOrder() {
-        const order = orderRows(Object.keys(SOURCES), this._settings.get_strv('row-order'));
+        // A saved order from before Weather existed gets it at the top, once.
+        const saved = this._settings.get_strv('row-order');
+        const withWeather = putRowFirst(saved, 'weather');
+        if (withWeather.length !== saved.length)
+            this._settings.set_strv('row-order', withWeather);
+        const order = orderRows(Object.keys(SOURCES), withWeather);
         const signature = order.join(',');
         if (signature === this._orderSignature)
             return;
@@ -1916,6 +1960,7 @@ export default class NotiWidget {
             this._every(provider.poll, () => this._pollProvider(provider.key));
         this._every(TICKTICK_POLL_SECONDS, () => this._pollTickTick());
         this._every(60, () => this._pollSystem());
+        this._every(WEATHER_POLL_SECONDS, () => this._pollWeather());
         this._every(300, () => this._pollMsTodo());
         this._every(ICS_POLL_SECONDS, () => this._pollCalendars());
         this._every(600, () => {
@@ -1966,6 +2011,7 @@ export default class NotiWidget {
                 this._config = this._loadConfig();
                 this._pollGitHub();
                 this._pollSystem();
+                this._pollWeather();
                 this._pollMsTodo();
                 this._pollJenkins();
                 this._pollTickTick();
@@ -2641,20 +2687,39 @@ export default class NotiWidget {
         }
     }
 
+    // The temperature and today's forecast. Only the place's coordinates are sent.
+    _pollWeather() {
+        return this._poll('weather', async () => {
+            const config = this._config.weather;
+            const url = config.enabled === false ? '' : weatherUrl(config);
+            if (!url) {
+                this._weather = null;
+                return;
+            }
+            const weather = parseWeather(JSON.parse(await this._fetch(url)));
+            if (!weather)
+                throw new Error('no forecast for this place');
+            this._weather = weather;
+        });
+    }
+
     // One token based service, described in core/providers/.
     _pollProvider(key) {
         const provider = PROVIDERS[key];
         return this._poll(key, async () => {
             const config = this._config[key];
-            const requests = providerConfigured(provider, config) ? provider.requests(config) : [];
-            if (requests.length === 0) {
+            if (!providerConfigured(provider, config)) {
                 this._providerData[key] = null;
                 return;
             }
             try {
-                const responses = await Promise.all(requests.map(async r => JSON.parse(await this._fetch(r.url, {
+                const responses = await runProvider(provider, config, async r => JSON.parse(await this._fetch(r.url, {
                     method: r.method ?? 'GET', headers: r.headers ?? {}, body: r.body ?? null,
-                }))));
+                })));
+                if (!responses) {
+                    this._providerData[key] = null;
+                    return;
+                }
                 this._providerData[key] = parseProvider(provider, responses, config);
             } catch (e) {
                 throw new Error(providerError(provider, e));
@@ -3027,6 +3092,51 @@ export default class NotiWidget {
         }
     }
 
+    // Saves one release asset into a folder, without checking it.
+    async _fetchAsset(release, name, folder) {
+        const file = GLib.build_filenamev([folder, name]);
+        const asset = release.assets.find(a => a.name === name);
+        if (asset) {
+            const bytes = await this._fetch(asset.url, {headers: asset.auth ? this._githubHeaders('application/octet-stream') : {'User-Agent': 'Noti'}, raw: true});
+            GLib.file_set_contents(file, bytes);
+        } else {
+            const gh = firstProgram(['gh']);
+            await run([gh, 'release', 'download', release.tag, '--repo', this._repo(), '--pattern', name, '--dir', folder], this._cancellable);
+        }
+        return file;
+    }
+
+    // Throws when the release has a SHA256SUMS file and the download does not
+    // match it. A release without one (an older release) is accepted as before.
+    async _verifyAsset(release, name, file, folder) {
+        if (release.assets.length && !release.assets.some(a => a.name === 'SHA256SUMS'))
+            return;
+        let sumsFile;
+        try {
+            sumsFile = await this._fetchAsset(release, 'SHA256SUMS', folder);
+        } catch (e) {
+            // Through the GitHub CLI, a release without the file says so.
+            if (/no assets match|not found/i.test(e.message))
+                return;
+            throw e;
+        }
+        try {
+            const [, sumsBytes] = GLib.file_get_contents(sumsFile);
+            const expected = parseSums(new TextDecoder().decode(sumsBytes)).get(name);
+            if (!expected)
+                throw new Error(`SHA256SUMS does not list ${name}, so the download was not installed`);
+            const [, bytes] = GLib.file_get_contents(file);
+            if (GLib.compute_checksum_for_data(GLib.ChecksumType.SHA256, bytes) !== expected)
+                throw new Error(`The downloaded ${name} does not match the checksum in SHA256SUMS, so it was not installed`);
+        } finally {
+            try {
+                Gio.File.new_for_path(sumsFile).delete(null);
+            } catch (_e) {
+                // Already gone.
+            }
+        }
+    }
+
     async _installUpdate() {
         const {latest, release} = this._update;
         const tool = firstProgram(['gnome-extensions']);
@@ -3037,14 +3147,8 @@ export default class NotiWidget {
         const name = `${this.uuid}.shell-extension.zip`;
         const zip = GLib.build_filenamev([folder, name]);
         try {
-            const asset = release.assets.find(a => a.name === name);
-            if (asset) {
-                const bytes = await this._fetch(asset.url, {headers: asset.auth ? this._githubHeaders('application/octet-stream') : {'User-Agent': 'Noti'}, raw: true});
-                GLib.file_set_contents(zip, bytes);
-            } else {
-                const gh = firstProgram(['gh']);
-                await run([gh, 'release', 'download', release.tag, '--repo', this._repo(), '--pattern', name, '--dir', folder], this._cancellable);
-            }
+            await this._fetchAsset(release, name, folder);
+            await this._verifyAsset(release, name, zip, folder);
             await run([tool, 'install', '--force', zip], this._cancellable);
         } catch (e) {
             console.error(`noti: update failed: ${e.message}`);

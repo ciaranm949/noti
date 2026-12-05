@@ -83,6 +83,14 @@ export function orderRows(keys, order) {
     return [...saved, ...keys.filter(k => !saved.includes(k))];
 }
 
+// Puts a row at the top of a saved order that does not have it yet, such as
+// Weather for people who saved their order before it existed. An empty
+// order already shows new rows in their usual places, so it stays empty.
+export function putRowFirst(order, key) {
+    const saved = order ?? [];
+    return saved.length === 0 || saved.includes(key) ? saved : [key, ...saved];
+}
+
 // Moves a row one place up or down in the order.
 export function moveRow(keys, order, key, delta) {
     const all = orderRows(keys, order);

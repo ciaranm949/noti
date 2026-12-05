@@ -2,7 +2,7 @@ body { flex-direction: column; }
 main { padding: 20px 22px 12px; }
 footer { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 22px; border-top: 1px solid var(--line); }
 footer .spacer { flex: 1; }
-h2 { margin: 18px 0 6px; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: var(--dim); }
+h2 { margin: 18px 0 6px; font-size: 12px; font-weight: 600; color: var(--dim); }
 .done-list { margin: 0; padding: 0; list-style: none; }
 .done-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
 .done-list li::before { content: "✓"; color: var(--ok); font-weight: 700; }

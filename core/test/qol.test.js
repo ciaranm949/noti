@@ -4,6 +4,13 @@ import * as q from '../qol.js';
 
 const at = (h, m = 0) => new Date(2026, 0, 5, h, m);
 
+test('a saved order from before Weather gets it first, and an empty one stays empty', () => {
+    assert.deepEqual(q.putRowFirst(['teams', 'outlook'], 'weather'), ['weather', 'teams', 'outlook']);
+    assert.deepEqual(q.putRowFirst(['teams', 'weather'], 'weather'), ['teams', 'weather']);
+    assert.deepEqual(q.putRowFirst([], 'weather'), []);
+    assert.deepEqual(q.orderRows(['weather', 'teams'], []), ['weather', 'teams']);
+});
+
 test('old size becomes layout', () => {
     assert.equal(q.layoutFromSize('small'), 'compact');
     assert.equal(q.layoutFromSize('big'), 'standard');

@@ -19,6 +19,7 @@ Noti sits above your windows in a corner of the screen. Rows appear when they ha
 - **Developer services:** GitHub pull requests, checks and failed Actions runs, Jenkins, GitLab, Sentry, Jira, Linear, PagerDuty, Vercel and Netlify.
 - **Tasks:** TickTick, Todoist, Asana, Notion, Microsoft To Do and Apple Reminders.
 - **Mail and chat:** Gmail, Slack, Discord, WhatsApp Web and Telegram Web, plus badges from other desktop apps.
+- **Weather:** the temperature and today's forecast for a place you choose, at the top of the widget.
 - **Your own jobs:** the `noti` command reports any script or long running terminal command.
 - **Calm by design:** four layouts, 16 themes, auto hide with an edge glow, click through mode, do not disturb, quiet hours and snooze.
 - **Sets itself up:** Noti connects Claude Code and Codex, the terminal hook and GitHub sign in for you on first run, then shows what it did, what is left for you, and a short tour you can skip.

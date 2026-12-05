@@ -3,12 +3,17 @@
 // it stays in the list after that, without a badge. A change of status
 // makes it new again, so a pull request that fails after passing counts
 // once more. Teams, Outlook, the agent rows and Jobs keep their own rules.
+// To do lists are not like this: a task due or overdue keeps its badge
+// until it is done, however often its list is opened.
 
 import {PROVIDERS} from './providers.js';
 
-const LIST_ROWS = new Set(['prs', 'jenkins', 'tasks', 'mstodo', 'reminders', 'system']);
+const LIST_ROWS = new Set(['prs', 'jenkins', 'system']);
+export const TODO_ROWS = new Set(['tasks', 'mstodo', 'reminders', 'todoist', 'asana', 'notion']);
 
 export function countsNew(key) {
+    if (TODO_ROWS.has(key))
+        return false;
     return LIST_ROWS.has(key) || Boolean(PROVIDERS[key]);
 }
 

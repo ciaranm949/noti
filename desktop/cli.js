@@ -21,6 +21,7 @@ const USAGE = `Usage:
   noti disconnect claude|codex
   noti shell-hook bash|zsh|fish|powershell   (prints a script that reports long commands)
   noti setup [status|run|shell|no-shell]   (sets Noti up: hooks, terminal hook)
+  noti uninstall-cleanup   (removes the hooks and terminal hook; installers run it)
 
 Statuses: ${STATUSES.join(', ')}. A done or failed job shows in Noti until
 you click it, and clears itself after a day.`;
@@ -227,6 +228,16 @@ export async function main(argv) {
             throw new Error('setup takes status, shell or no-shell');
         }
         return 0;
+    }
+    if (command === 'uninstall-cleanup') {
+        // For installers: takes the hooks and the terminal hook block out of the user's files.
+        const {removeIntegrations} = await import('./lib/cleanup.js');
+        const {removed, problems} = removeIntegrations();
+        for (const line of removed)
+            console.log(`Removed ${line}`);
+        for (const line of problems)
+            console.error(`noti: ${line}`);
+        return problems.length ? 1 : 0;
     }
     if (command === 'shell-hook') {
         if (!['bash', 'zsh', 'fish', 'powershell'].includes(args[0]))

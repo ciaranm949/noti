@@ -7,9 +7,14 @@ const pr = (id, status) => ({id, status, title: id});
 const summary = items => ({items, attention: items.filter(i => i.status === 'failed' || i.status === 'waiting').length, working: 0});
 
 test('list rows count new things; the others keep their own rules', () => {
-    for (const key of ['prs', 'jenkins', 'tasks', 'gitlab', 'sentry', 'jira'])
+    for (const key of ['prs', 'jenkins', 'system', 'gitlab', 'sentry', 'jira'])
         assert.ok(countsNew(key), key);
     for (const key of ['teams', 'outlook', 'claude', 'agents', 'jobs', 'meeting'])
+        assert.ok(!countsNew(key), key);
+});
+
+test('to do lists keep their badges until a task is done', () => {
+    for (const key of ['tasks', 'mstodo', 'reminders', 'todoist', 'asana', 'notion'])
         assert.ok(!countsNew(key), key);
 });
 

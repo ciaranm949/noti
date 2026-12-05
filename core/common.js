@@ -5,6 +5,7 @@ import {GITHUB_DEFAULTS} from './github.js';
 import {REMINDERS_DEFAULTS, SYSTEM_DEFAULTS} from './localrows.js';
 import {MSTODO_DEFAULTS} from './mstodo.js';
 import {PROVIDER_LIST, providerDefaults} from './providers.js';
+import {WEATHER_DEFAULTS} from './weather.js';
 import {WEB_APPS} from './webapps.js';
 
 export const STATUS_ORDER = {blocked: 0, done: 1, working: 2, idle: 3, unknown: 4};
@@ -17,6 +18,8 @@ export const MAX_LIST_ITEMS = 12;
 // desktop apps. Rows other than Teams and Outlook only show once their
 // source has something: herdr installed, hooks connected, a token set up.
 export const SOURCES = {
+    // Weather comes first by default, and can be moved like any row.
+    weather: {name: 'Weather', icon: 'weather'},
     teams: {name: 'Teams', icon: 'teams', uri: 'https://teams.microsoft.com', match: /teams/i},
     outlook: {name: 'Outlook', icon: 'outlook', uri: 'https://outlook.office.com/mail', match: /outlook/i},
     // The Mac's own Messages and FaceTime, read from the Dock and incoming
@@ -58,6 +61,7 @@ export const DEFAULT_CONFIG = {
     system: {...SYSTEM_DEFAULTS},
     reminders: {...REMINDERS_DEFAULTS},
     mstodo: {...MSTODO_DEFAULTS},
+    weather: {...WEATHER_DEFAULTS},
     ...Object.fromEntries(PROVIDER_LIST.map(p => [p.key, providerDefaults(p)])),
 };
 

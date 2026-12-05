@@ -29,7 +29,7 @@ const SETTINGS = {
     opacity: v => v === null || (typeof v === 'number' && v >= OPACITY_MIN && v <= 1),
     borderColor: v => v === '' || validHex(v),
     lockedBorderColor: v => v === '' || validHex(v),
-    fadeOnHover: v => typeof v === 'boolean',
+    colorIcons: v => typeof v === 'boolean',
 };
 export const SETTING_NAMES = Object.keys(SETTINGS);
 
@@ -82,6 +82,9 @@ export function readBundle(text) {
         delete data.settings.size;
     }
     for (const [name, value] of Object.entries(data.settings ?? {})) {
+        // Older exports have the fade setting, which click through now includes.
+        if (name === 'fadeOnHover')
+            continue;
         if (SETTINGS[name]?.(value))
             settings[name] = value;
         else
@@ -97,7 +100,8 @@ export function readBundle(text) {
         config[section] = {};
         for (const [key, value] of Object.entries(values)) {
             const want = defaults[key];
-            const same = Array.isArray(want) ? Array.isArray(value) && value.every(v => typeof v === 'string') : typeof value === typeof want;
+            // A default of null stands for a number that is not set yet, such as Weather's coordinates.
+            const same = Array.isArray(want) ? Array.isArray(value) && value.every(v => typeof v === 'string') : (typeof value === typeof want || (want === null && Number.isFinite(value)));
             if (ENDPOINT.has(key))
                 continue;
             if (key in defaults && !SECRET.has(key) && same)

@@ -83,14 +83,19 @@ jobs:
     needs: [release, desktop]
     runs-on: ubuntu-24.04
     steps:
-      - name: Check every installer is there, then publish
+      - uses: actions/checkout@v4
+      - name: Add SHA256SUMS, check every asset is there, then publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          folder="$(mktemp -d)"
+          gh release download "$GITHUB_REF_NAME" --dir "$folder" --clobber
+          scripts/checksums.sh "$folder"
+          gh release upload "$GITHUB_REF_NAME" "$folder/SHA256SUMS" --clobber
           assets="$(gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name')"
           echo "$assets"
-          for pattern in 'shell-extension.zip$' 'noti-chrome-extension.zip$' 'win-x64.exe$' 'mac-arm64.dmg$' 'mac-x64.dmg$' 'mac-arm64.zip$' 'mac-x64.zip$' 'linux-x86_64.AppImage$' 'linux-arm64.AppImage$' 'linux-amd64.deb$' 'linux-arm64.deb$'; do
+          for pattern in 'shell-extension.zip$' 'noti-chrome-extension.zip$' 'win-x64.exe$' 'mac-arm64.dmg$' 'mac-x64.dmg$' 'mac-arm64.zip$' 'mac-x64.zip$' 'linux-x86_64.AppImage$' 'linux-arm64.AppImage$' 'linux-amd64.deb$' 'linux-arm64.deb$' '^SHA256SUMS$'; do
             echo "$assets" | grep -q "$pattern" || { echo "missing: $pattern" >&2; exit 1; }
           done
           gh release edit "$GITHUB_REF_NAME" --draft=false

@@ -86,5 +86,6 @@ window.addEventListener('keydown', async event => {
 
 window.noti.invoke('shortcuts').then(value => {
     info = value;
+    applyColors(value.colors);
     draw();
 });

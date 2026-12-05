@@ -508,23 +508,19 @@ export default class ShotsDriver extends Extension {
         return `${ok ? 'PASS' : 'FAIL'} (layouts=${JSON.stringify(layouts)} expands=${expands} dnd=${held} rule=${ruled}/${urgentOnly}/${urgentOk} snooze=${snoozed}/${back} order=${order} system=${systemOk} quick=${quick} away=${away} edge=${edge} glow=${glow} [${glowInfo}] returned=${returned})`;
     }
 
-    // Appearance settings: a locked widget stays solid, opacity and border
+    // Appearance settings: a locked widget looks as usual, opacity and border
     // colours apply, rows hide when empty, a bad monitor falls back to the
     // primary one, and an open list is named and underlined.
     async _looksTest(ext, web) {
         const s = ext._settings;
-        // Fading is on by default, so a solid locked widget needs it off.
-        s.set_boolean('fade-on-hover', false);
         s.set_boolean('ghost', true);
         await sleep(300);
         const solid = ext._actor.opacity === 255;
         s.set_string('locked-border-color', '#ff00ff');
         await sleep(100);
         const border = ext._actor.style.includes('#ff00ff');
-        s.set_boolean('fade-on-hover', true);
-        await sleep(300);
-        const fades = ext._actor.opacity < 255;
-        s.set_boolean('fade-on-hover', false);
+        // Click through always watches the pointer, to fade away under it.
+        const fades = Boolean(ext._hoverTimer);
         s.set_boolean('ghost', false);
         s.set_string('locked-border-color', '');
         s.set_double('opacity', 0.5);
@@ -553,7 +549,7 @@ export default class ShotsDriver extends Extension {
         ext._openList = null;
         ext._refresh();
         const ok = solid && border && fades && translucent && hidden && shown && onScreen && heading && underlined;
-        return `${ok ? 'PASS' : 'FAIL'} (solid=${solid}, locked border=${border}, fade option=${fades}, opacity=${translucent}, hide empty=${hidden}/${shown}, bad monitor=${onScreen}, heading=${heading}, underline=${underlined})`;
+        return `${ok ? 'PASS' : 'FAIL'} (solid=${solid}, locked border=${border}, fades under the pointer=${fades}, opacity=${translucent}, hide empty=${hidden}/${shown}, bad monitor=${onScreen}, heading=${heading}, underline=${underlined})`;
     }
 
     // A WhatsApp Web call rings the WhatsApp row, with the caller's name, only

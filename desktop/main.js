@@ -11,13 +11,16 @@ import {
 } from 'electron';
 
 import {hookFile, setHooks} from './cli.js';
+import {removeIntegrations} from './lib/cleanup.js';
 import {desktopReader} from './lib/desktop/index.js';
 import {Herdr} from './lib/herdr.js';
 import {currentShell, ghToken, profileBlocked, setShell, shellInstalled} from './lib/setup.js';
 import {Model, PORT} from './lib/model.js';
 import {Server} from './lib/server.js';
 import {DEFAULT_SETTINGS, SHORTCUTS, Settings} from './lib/settings.js';
-import {run, which, writePrivate} from './lib/util.js';
+import {fetchText, run, which, writePrivate} from './lib/util.js';
+import {windowColors} from './lib/windowcolors.js';
+import {brandColor, iconFor} from './shared/core/brands.js';
 import {DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
 import {hooksOutdated} from './shared/core/hooks.js';
 import {PROVIDER_LIST} from './shared/core/providers.js';
@@ -26,6 +29,7 @@ import {SESSION_APPS} from './shared/core/sessions.js';
 import {THEMES, paletteFor} from './shared/core/themes.js';
 import {TOUR_STEPS, stepText} from './shared/core/tour.js';
 import {CATEGORIES, catalogFor, searchText, statusKind} from './shared/core/catalog.js';
+import {geocodeUrl, parseGeocode} from './shared/core/weather.js';
 import {WEB_APPS} from './shared/core/webapps.js';
 import {makeBundle, readBundle} from './shared/core/transfer.js';
 
@@ -45,6 +49,7 @@ const INTEGRATIONS = [
     ['ticktick', 'TickTick'],
     ['apps', 'App badges'],
     ['system', 'System'],
+    ['weather', 'Weather'],
     ['reminders', 'Reminders'],
     ['mstodo', 'Microsoft To Do'],
     ...PROVIDER_LIST.map(p => [p.key, p.name]),
@@ -155,6 +160,8 @@ class NotiApp {
                 this.model.trayOpen = false;
                 this.model.refresh();
             }
+            if (key === 'theme')
+                this.sendColors();
             this.applyMode();
             this.updateMenuSoon();
         });
@@ -475,13 +482,13 @@ class NotiApp {
             this.startAutoHide();
         else
             this.stopAutoHide();
-        if (ghost && visible && this.settings.get('fadeOnHover'))
+        if (ghost && visible)
             this.startHoverWatch();
         else
             this.stopHoverWatch();
     }
 
-    // In click through mode the widget fades while the pointer is over it.
+    // In click through mode the widget fades away while the pointer is over it.
     // The window gets no mouse events then, so the pointer is polled.
     startHoverWatch() {
         if (this.hoverTimer)
@@ -977,6 +984,16 @@ class NotiApp {
         return {x: Math.round(Math.min(Math.max(x, area.x), area.x + area.width - width)), y: Math.round(y)};
     }
 
+    // The other windows take their colours from the theme: send them again
+    // when it changes.
+    sendColors() {
+        const colors = windowColors(this.settings.get('theme'));
+        for (const win of [this.settingsWindow, this.welcomeWindow, this.shortcutWindow]) {
+            if (win && !win.isDestroyed())
+                win.webContents.send('colors', colors);
+        }
+    }
+
     welcomeData() {
         const shortcuts = this.settings.get('shortcuts');
         const t = paletteFor(this.settings.get('theme'), this.model.look());
@@ -984,6 +1001,7 @@ class NotiApp {
             setup: this.setupItems().filter(i => i.state !== 'unavailable'),
             steps: TOUR_STEPS.map(step => ({...step, text: stepText(step, shortcuts, process.platform)})),
             palette: {urgent: t.urgent, accent: t.accent, ghost: t.ghost, dim: t.dim},
+            colors: windowColors(this.settings.get('theme')),
             autoHide: this.settings.get('autoHide'),
         };
     }
@@ -1081,7 +1099,9 @@ class NotiApp {
 
     integrationCards() {
         const chrome = this.model.webLive();
-        const card = (item, text, kind = statusKind(text)) => ({...item, text, kind, search: searchText(item)});
+        // The brand mark replaces the generic icon; brand is its colour, for the Colour icons option.
+        const card = (item, text, kind = statusKind(text)) =>
+            ({...item, icon: iconFor(item.key, item.icon), brand: brandColor(item.key), text, kind, search: searchText(item)});
         const hidden = this.settings.get('hiddenRows');
         const accessibility = !isMac || this.accessibilityTrusted();
         const apps = this.appStatus();
@@ -1119,6 +1139,7 @@ class NotiApp {
         }
         return {
             settings: this.settings.values,
+            colors: windowColors(this.settings.get('theme')),
             config: this.model.config,
             themes: Object.entries(THEMES).map(([id, {name}]) => [id, name]),
             rows: orderRows(Object.keys(SOURCES), this.settings.get('rowOrder')).map(key => [key, SOURCES[key].name]),
@@ -1172,7 +1193,8 @@ class NotiApp {
             if (!(key in defaults))
                 continue;
             const want = defaults[key];
-            if (Array.isArray(want) ? (Array.isArray(value) && value.every(v => typeof v === 'string')) : typeof value === typeof want)
+            // A default of null stands for a number that is not set yet, such as Weather's coordinates.
+            if (Array.isArray(want) ? (Array.isArray(value) && value.every(v => typeof v === 'string')) : (typeof value === typeof want || (want === null && Number.isFinite(value))))
                 next[key] = typeof value === 'string' ? value.trim() : value;
         }
         raw[section] = next;
@@ -1254,6 +1276,8 @@ class NotiApp {
                 this.model.changed();
             }
             return this.settingsData();
+        case 'remove-all':
+            return this.removeAll();
         case 'test':
             return {error: await this.model.test(arg), data: this.settingsData()};
         case 'mstodo-sign-in':
@@ -1268,6 +1292,19 @@ class NotiApp {
             if (typeof arg === 'string' && /^https:\/\/[\w.-]+(\/|$)/.test(arg))
                 shell.openExternal(arg);
             return null;
+        case 'weather-search': {
+            // Only the words typed are sent, to Open-Meteo's place search.
+            const query = typeof arg === 'string' ? arg.trim().slice(0, 80) : '';
+            if (query.length < 2)
+                return {matches: []};
+            try {
+                return {matches: parseGeocode(JSON.parse(await fetchText(geocodeUrl(query))))};
+            } catch (e) {
+                return {matches: [], error: `Could not search: ${e.message}`};
+            }
+        }
+        case 'weather-test':
+            return {error: await this.model.test('weather'), reading: this.model.weatherReading(), data: this.settingsData()};
         case 'open-app':
             if (CHAT_APPS.includes(arg))
                 this.model.openApp(arg);
@@ -1282,6 +1319,11 @@ class NotiApp {
             return null;
         case 'shortcuts':
             this.openShortcuts();
+            return null;
+        case 'click-through':
+            // The same path as the tray menu and the shortcut.
+            if (Boolean(arg) !== this.settings.get('ghost'))
+                this.toggle('ghost');
             return null;
         case 'config-file':
             shell.showItemInFolder(this.configPath());
@@ -1620,6 +1662,65 @@ class NotiApp {
         this.updateMenuSoon();
     }
 
+    // The counterpart of installCli: takes away the link or Path entry that
+    // makes the noti command work. The launcher itself is in the data folder.
+    async removeCli() {
+        if (isWindows) {
+            const quoted = path.dirname(this.cliLauncher()).replace(/'/g, "''");
+            await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+                `$b='${quoted}'; $p=[Environment]::GetEnvironmentVariable('Path','User'); ` +
+                "if ($p) { [Environment]::SetEnvironmentVariable('Path', ((($p -split ';') | Where-Object { $_ -and $_ -ne $b }) -join ';'), 'User') }"]);
+            return;
+        }
+        // Only a link to Noti's own launcher is removed.
+        const link = this.cliLink();
+        const existing = fs.lstatSync(link, {throwIfNoEntry: false});
+        if (!existing?.isSymbolicLink() || path.resolve(path.dirname(link), fs.readlinkSync(link)) !== this.cliLauncher())
+            return;
+        if (isLinux) {
+            fs.rmSync(link, {force: true});
+            return;
+        }
+        // /usr/local/bin belongs to root on macOS.
+        const script = `rm -f '${link}'`;
+        await run('/usr/bin/osascript', ['-e', `do shell script "${script}" with prompt "Noti wants to remove the noti command from /usr/local/bin." with administrator privileges`], {timeout: 120});
+    }
+
+    // "Remove Noti from this computer": takes away what Noti added outside its
+    // own folder, deletes its data folder and quits. The program itself is
+    // left for the user to remove, which the page explains.
+    async removeAll() {
+        const {problems} = removeIntegrations();
+        if (problems.length)
+            return {error: problems.join(' '), data: this.settingsData()};
+        try {
+            await this.removeCli();
+        } catch (e) {
+            // Cancelling the password prompt must not keep the rest from going.
+            this.notify('The noti command was not removed', e.message);
+        }
+        this.setOpenAtLogin(false);
+        if (process.env.APPIMAGE)
+            setMenuEntry(false);
+        const folder = app.getPath('userData');
+        // Only a folder named for Noti is deleted; a development run uses another name.
+        const own = /noti/i.test(path.basename(folder)) && folder !== os.homedir();
+        // Leave a moment for the reply to reach the page, then go.
+        setTimeout(() => {
+            this.stop();
+            if (own) {
+                fs.rmSync(folder, {recursive: true, force: true});
+                // Chromium writes into the folder as the app exits, so remove it again afterwards.
+                if (isWindows)
+                    spawn('cmd.exe', ['/d', '/s', '/c', `"ping -n 4 127.0.0.1 >nul & rmdir /s /q "${folder}""`], {detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true}).unref();
+                else
+                    spawn('/bin/sh', ['-c', `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done; rm -rf "$0"`, folder], {detached: true, stdio: 'ignore'}).unref();
+            }
+            app.exit(0);
+        }, 800);
+        return {ok: true, removed: own};
+    }
+
     async readUserPath() {
         if (!isWindows)
             return;
@@ -1852,7 +1953,7 @@ app.whenReady().then(async () => {
     ipcMain.handle('welcome:state', event => (fromWelcome(event) ? noti.welcomeState() : null));
     ipcMain.handle('welcome:action', (event, {name, arg}) => (fromWelcome(event) ? noti.welcomeAction(name, arg) : null));
     ipcMain.handle('shortcuts', () => ({
-        list: SHORTCUTS, values: noti.settings.get('shortcuts'), mac: isMac,
+        list: SHORTCUTS, values: noti.settings.get('shortcuts'), mac: isMac, colors: windowColors(noti.settings.get('theme')),
     }));
     ipcMain.handle('set-shortcut', (_e, {name, accelerator}) => {
         const values = {...noti.settings.get('shortcuts'), [name]: accelerator};

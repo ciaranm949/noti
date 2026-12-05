@@ -31,13 +31,24 @@ export function rgba(hex, alpha) {
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-// Picks white or near black text, whichever has the higher contrast ratio.
-export function contrastOn(hex) {
+function luminanceOf(hex) {
     const [r, g, b] = parseHex(hex).map(v => {
         const c = v / 255;
         return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
     });
-    const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+// The contrast ratio between two #rrggbb colours, from 1 to 21.
+export function contrastRatio(a, b) {
+    const la = luminanceOf(a);
+    const lb = luminanceOf(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+// Picks white or near black text, whichever has the higher contrast ratio.
+export function contrastOn(hex) {
+    const luminance = luminanceOf(hex);
     return 1.05 / (luminance + 0.05) > (luminance + 0.05) / 0.05 ? '#ffffff' : '#111111';
 }
 
@@ -56,6 +67,7 @@ export function paletteFor(id, look = {}) {
     const opacity = typeof look.opacity === 'number' && look.opacity >= OPACITY_MIN && look.opacity <= 1 ? look.opacity : t.alpha;
     return {
         bg: rgba(t.bg, opacity),
+        bgHex: t.bg,
         border: validHex(look.border) ? look.border : rgba(t.text, 0.14),
         lockedBorder: validHex(look.lockedBorder) ? look.lockedBorder : t.ghost,
         text: t.text,

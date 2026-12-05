@@ -182,6 +182,7 @@ window.addEventListener('keydown', event => {
 
 window.noti.invoke('welcome:get').then(async value => {
     data = value;
+    applyColors(value.colors);
     if (step >= 0)
         await act('tour', true);
     draw();

@@ -17,7 +17,7 @@ You can also click a row to open its list, click an item to open it, and drag th
 
 ## Click through
 
-In click through mode the widget ignores the mouse and shows a solid look with a coloured border. Use the shortcut to leave it, or the tray menu outside the System tray layout. The Teams and agent shortcuts still open their lists, and show the widget if it is hidden. **Show for incoming calls** in Settings controls whether a hidden widget appears while a call rings.
+In click through mode the widget ignores the mouse and looks as usual with a coloured border, and fades away while the pointer is over it, so you can see what is under it. Use the shortcut to leave it, or the tray menu outside the System tray layout. The Teams and agent shortcuts still open their lists, and show the widget if it is hidden. **Show for incoming calls** in Settings controls whether a hidden widget appears while a call rings.
 
 ## Layouts
 
@@ -42,9 +42,9 @@ There are 16 colour themes, with badge text that always contrasts with its badge
 
 ## Rows
 
-Rows appear once they have something to show. **Hide when empty** is set for each row on the Rows page. Reorder rows by dragging on Windows and macOS, or with the arrows on GNOME. Pick the monitor in Display settings, or drag the widget onto another one.
+Rows appear once they have something to show. **Hide when empty** is set for each row on the Rows page. Teams, Outlook and the other chat apps show only while their app or tab is open, even when they are set to show while empty. Reorder rows by dragging on Windows and macOS, or with the arrows on GNOME. Pick the monitor in Display settings, or drag the widget onto another one.
 
-Rows with a list, such as GitHub, Jenkins, tasks and System, count only what is new. Once you open a row's list, what it shows stays there without a count, until it changes: a pull request that passes and later fails counts again. A row with only seen things still shows, so its list stays in reach.
+Rows with a list, such as GitHub, Jenkins and System, count only what is new. Once you open a row's list, what it shows stays there without a count, until it changes: a pull request that passes and later fails counts again. A row with only seen things still shows, so its list stays in reach. To do lists (TickTick, Microsoft To Do, Apple Reminders, Todoist, Asana and Notion) are different: a task that is due or overdue keeps its count until you finish it.
 
 Teams and Outlook prefer the desktop app when both it and a browser tab are open. Clicking a row brings the existing app or tab forward instead of opening a new one.
 
@@ -52,6 +52,12 @@ Teams and Outlook prefer the desktop app when both it and a browser tab are open
 
 Noti checks for a new release every 6 hours. The tray menu shows the installed version with **Check for updates**, and offers **Install update** when there is one. On GNOME a new version runs without logging out. On Windows and macOS the app replaces itself and restarts.
 
+Each release lists a SHA256 checksum for every file in `SHA256SUMS`. Before it installs an update, Noti checks the download against it and refuses to install on a mismatch. Older releases without the file install as before.
+
 ## Export and import
 
 **Settings, Export and import** saves how the widget looks and which integrations are set up, and loads it again, for example on a new computer. Tokens, client secrets and calendar links are never exported, and an import keeps the credentials already on that computer.
+
+## Uninstall
+
+**Settings, Setup, Remove Noti from this computer** disconnects Claude Code and Codex, removes the terminal hook and the noti command, turns off start at login, deletes Noti's settings and data and quits. It asks you to confirm first. Noti cannot delete its own program: afterwards move it to the Bin on macOS, uninstall it from Settings > Apps on Windows, or delete the AppImage or run `sudo apt remove noti` on Linux. The Windows uninstaller does the same cleanup for you, through `noti uninstall-cleanup`, which also removes the hooks and terminal hook without any window. The Linux package removes only its own files, because a package cannot safely change files in your home folder: use the button first. On GNOME, `./install.sh --uninstall` already removes the hooks and the terminal hook.

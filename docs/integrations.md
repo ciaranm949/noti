@@ -32,6 +32,14 @@ It tells you what it did. **Settings, Setup** lists each step with Undo, and a *
 - **Reminders** (Mac only) shows Apple Reminders due today or overdue. macOS asks once to let Noti control Reminders; choose Allow.
 - **GitHub Actions:** failed runs from the repositories you pushed to lately appear in the GitHub list, until a newer run of that workflow passes. Switch it off in the GitHub settings.
 
+## Weather
+
+The **Weather** row shows the temperature and a word for the sky, such as "12° Partly cloudy". It sits at the top of the widget by default and moves like any other row. Click it for today's high, low and chance of rain, and a link to the forecast.
+
+Open **Integrations, Weather** in Settings, search for your city, choose the match and pick Celsius or Fahrenheit. The row shows once a place is set, and **Show Weather** hides it again. Noti has no location lookup: you choose the place.
+
+The data comes from [Open-Meteo](https://open-meteo.com), which is free and needs no key or account. Only the coordinates of the place you choose are sent, and what you type in the search box to find it. Nothing else about you or your computer is sent. Noti refreshes every 15 minutes. The row gets a badge only for thunderstorms, heavy snow, freezing rain, or a chance of rain of 70 percent or more today.
+
 ## Microsoft To Do
 
 Tasks due today and overdue, from a personal or work Microsoft account. The Settings page walks you through registering a small app once (about two minutes, and free) and pasting its client ID. After that, **Sign in** shows a short code, opens Microsoft's page and copies the code for you; there is no password in Noti and no secret.

@@ -4,7 +4,7 @@ import {EventEmitter} from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import {layoutFromSize} from '../shared/core/qol.js';
+import {layoutFromSize, putRowFirst} from '../shared/core/qol.js';
 
 export const SHORTCUTS = [
     ['toggle-hidden', 'Show or hide widget'],
@@ -36,6 +36,8 @@ export const DEFAULT_SETTINGS = {
     autoHide: false,
     digest: {on: false, hour: 17, last: ''},
     theme: 'dark',
+    // Tint each app's icon in its brand colour. Off keeps the theme's colours.
+    colorIcons: false,
     // WhatsApp is off until switched on in its settings page.
     hiddenRows: ['whatsapp'],
     // Rows that disappear while they have nothing to show.
@@ -46,8 +48,6 @@ export const DEFAULT_SETTINGS = {
     opacity: null,
     borderColor: '',
     lockedBorderColor: '',
-    // Click through mode fades the widget while the pointer is over it.
-    fadeOnHover: true,
     // The version that did the one time automatic setup.
     autoSetup: '',
     browserExtSeen: false,
@@ -78,12 +78,12 @@ export class Settings extends EventEmitter {
         if (saved.layout === undefined && saved.size !== undefined)
             saved.layout = layoutFromSize(saved.size);
         delete saved.size;
-        // Fading under the pointer in click through mode became the default
-        // in 0.5.15; earlier versions saved it off for everyone.
-        if (!saved.fadeOnHoverDefault) {
-            saved.fadeOnHover = true;
-            saved.fadeOnHoverDefault = true;
-        }
+        // Fading under the pointer is part of click through now.
+        delete saved.fadeOnHover;
+        delete saved.fadeOnHoverDefault;
+        // A saved row order from before Weather existed gets it at the top.
+        if (Array.isArray(saved.rowOrder))
+            saved.rowOrder = putRowFirst(saved.rowOrder, 'weather');
         this.values = {
             ...DEFAULT_SETTINGS, ...saved, shortcuts: {...DEFAULT_SETTINGS.shortcuts, ...saved.shortcuts},
             dnd: {...DEFAULT_SETTINGS.dnd, ...saved.dnd}, quiet: {...DEFAULT_SETTINGS.quiet, ...saved.quiet},

@@ -11,6 +11,7 @@ export const CATEGORIES = [
     {key: 'agents', name: 'AI agents and terminal'},
     {key: 'tasks', name: 'Tasks and projects'},
     {key: 'computer', name: 'This computer'},
+    {key: 'everyday', name: 'Everyday'},
 ];
 
 const CHROME = 'Through the Chrome extension.';
@@ -78,6 +79,8 @@ export const CATALOG = [
         about: 'Tasks from a Notion database that are due.', words: 'database tasks projects notes'},
     {key: 'system', page: 'system', name: 'System', icon: 'system', category: 'computer',
         about: 'Low battery, a nearly full disk and a dropped VPN.', words: 'battery disk storage vpn network'},
+    {key: 'weather', page: 'weather', name: 'Weather', icon: 'weather', category: 'everyday',
+        about: 'The temperature and today\'s forecast where you are, at the top of the widget.', words: 'weather forecast temperature rain'},
 ];
 
 // The integrations offered on a system.
@@ -109,6 +112,8 @@ export function statusKind(text) {
     const value = String(text ?? '');
     if (value === 'off')
         return 'off';
+    if (value === 'on')
+        return 'on';
     if (/^(set up|add a token|sign in|connect)$/.test(value) || value === '')
         return 'todo';
     if (/^(not installed|Mac only)$/.test(value))

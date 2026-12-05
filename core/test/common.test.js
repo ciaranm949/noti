@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {callerFrom, mergeConfig, newerThan, parseAgents, parseWebEntry} from '../common.js';
+import {DEFAULT_CONFIG, SOURCES, callerFrom, mergeConfig, newerThan, parseAgents, parseWebEntry} from '../common.js';
 
 test('versions compare by number', () => {
     assert.ok(newerThan('2.10.0', '2.9.1'));
@@ -28,4 +28,10 @@ test('reports and settings are cleaned up', () => {
     assert.deepEqual(odd.teams, mergeConfig({}).teams);
     assert.equal(callerFrom('Jane Doe is calling', ''), 'Jane Doe');
     assert.equal(callerFrom('Teams', 'Incoming call from Bob '), 'Bob');
+});
+
+test('Weather is the first row and has its own settings', () => {
+    assert.equal(Object.keys(SOURCES)[0], 'weather');
+    assert.equal(DEFAULT_CONFIG.weather.units, 'celsius');
+    assert.equal(mergeConfig({weather: {place: 'London', latitude: 51.5}}).weather.place, 'London');
 });

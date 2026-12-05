@@ -62,6 +62,7 @@ async function act(name, arg) {
 
 async function setSetting(key, value) {
     data = await window.noti.invoke('settings:set', {key, value});
+    applyColors(data.colors);
 }
 
 async function setConfig(section, values) {
@@ -97,6 +98,46 @@ function takeSetupReply(reply, result) {
     }
     data = reply;
     return true;
+}
+
+// What is left for the user to do after Noti removes its own files.
+function removeAdvice() {
+    if (data.platform === 'darwin')
+        return 'Noti cannot delete itself, so afterwards move Noti from the Applications folder to the Bin.';
+    if (data.platform === 'win32')
+        return 'Noti cannot delete itself, so afterwards uninstall it from Settings > Apps.';
+    return 'Noti cannot delete itself, so afterwards delete the AppImage, or run sudo apt remove noti if you installed the package.';
+}
+
+// The last card of the Setup page. The confirm step is in the page itself.
+function removeCard() {
+    const card = el('div', {class: 'card'});
+    const result = el('span', {class: 'result'});
+    const ask = () => {
+        card.replaceChildren(field('Remove Noti from this computer…', 'Disconnects Claude Code and Codex, removes the terminal hook and the noti command, turns off start at login and deletes Noti\'s settings and data, then quits.',
+            el('div', {class: 'row-actions', style: 'padding:0'},
+                el('button', {class: 'action', textContent: 'Remove Noti from this computer…', onclick: sure}))));
+    };
+    const sure = () => {
+        card.replaceChildren(field('Remove Noti and its data?', `This cannot be undone. ${removeAdvice()}`,
+            el('div', {class: 'row-actions', style: 'padding:0'}, result,
+                el('button', {class: 'action', textContent: 'Cancel', onclick: ask}),
+                el('button', {class: 'action primary', textContent: 'Remove', onclick: async () => {
+                    result.className = 'result';
+                    result.textContent = 'Removing…';
+                    const reply = await act('remove-all');
+                    if (reply?.error) {
+                        data = reply.data;
+                        result.className = 'result bad';
+                        result.textContent = reply.error;
+                        return;
+                    }
+                    result.className = 'result ok';
+                    result.textContent = `Removed. Noti is closing. ${removeAdvice()}`;
+                }}))));
+    };
+    ask();
+    return card;
 }
 
 function field(label, hint, control, stack = false) {
@@ -176,9 +217,35 @@ function matches(text, query) {
     return query.toLowerCase().split(/\s+/).filter(Boolean).every(word => text.includes(word));
 }
 
+// The contrast ratio of two [r, g, b] colours, as contrastRatio in core/themes.js.
+function contrastOf(a, b) {
+    const luminance = rgb => {
+        const [r, g, b] = rgb.map(v => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const la = luminance(a);
+    const lb = luminance(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+// The brand colour for a card's glyph when Colour icons is on, or '' for
+// the usual colours. A brand colour too close to the page's own colour,
+// such as black on a dark page, is left out.
+function brandTint(item) {
+    if (!data.settings.colorIcons || !item.brand)
+        return '';
+    const parse = text => (text.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map(Number);
+    const brand = [1, 3, 5].map(i => parseInt(item.brand.slice(i, i + 2), 16));
+    const back = parse(getComputedStyle(document.body).backgroundColor);
+    return back.length === 3 && contrastOf(brand, back) >= 2.5 ? item.brand : '';
+}
+
 function integrationCard(item) {
     const glyph = el('span', {class: 'glyph'});
     glyph.style.setProperty('-webkit-mask-image', `url(../shared/icons/${item.icon}-symbolic.svg)`);
+    const tint = brandTint(item);
+    if (tint)
+        glyph.style.background = tint;
     return el('button', {class: `integration ${item.kind}`, onclick: () => show(item.page)},
         el('span', {class: 'icon'}, glyph),
         el('span', {class: 'body'},
@@ -257,6 +324,7 @@ const SECTIONS = {
             el('p', {class: 'lead'}, 'How the widget looks and where it sits.'),
             el('div', {class: 'card'},
                 field('Theme', null, select(data.themes, data.settings.theme, v => setSetting('theme', v))),
+                settingToggle('Colour icons', 'Show each app in its own brand colour. Off keeps the icons in the theme\'s text colour.', 'colorIcons'),
                 field('Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle in the colour of the most urgent thing, and a click opens the rows. System tray keeps Noti in the tray: its icon blinks when something new arrives, a click opens the rows under it, and a call opens them by itself.',
                     select(data.layouts, data.settings.layout, v => setSetting('layout', v))),
                 settingToggle('Auto hide at the screen edge', 'The widget slides to the side of the screen and comes back when the pointer touches it. When something new arrives, that edge glows softly.', 'autoHide'),
@@ -280,8 +348,12 @@ const SECTIONS = {
                         return el('div', {class: 'row-actions', style: 'padding:0'}, shown, range, reset);
                     })()),
                 colorField('Border colour', 'The widget\'s outline.', 'borderColor', '#808080'),
+                field('Click through', 'Clicks pass through the widget to what is under it, and it fades away while the pointer is over it. The border turns to the locked colour. Leave it with the keyboard shortcut or the tray menu.',
+                    toggle(data.settings.ghost, async v => {
+                        await act('click-through', v);
+                        data = await window.noti.invoke('settings:get');
+                    })),
                 colorField('Locked border colour', 'The outline while the widget is click through, so you can tell it is locked.', 'lockedBorderColor', '#5ac8fa'),
-                settingToggle('Fade while the pointer is over it', 'In click through mode, the widget fades out while the pointer is over it, so you can see what is under it. Off keeps it solid, with only the border showing it is locked.', 'fadeOnHover'),
                 settingToggle('Show for incoming calls', 'A hidden widget appears while a Teams call rings.', 'showForCalls')),
             el('div', {class: 'card'},
                 field('Display', 'Which screen the widget is on. You can also drag it onto another screen.',
@@ -393,6 +465,7 @@ const SECTIONS = {
                 el('div', {class: 'card'}, ...rows),
                 el('div', {class: 'card'}, field('The tour', 'A short walk through the widget, its lists, shortcuts and menu.',
                     el('button', {class: 'action', textContent: 'Take the tour', onclick: () => act('tour')}))),
+                removeCard(),
             ];
         },
     },
@@ -443,6 +516,68 @@ const SECTIONS = {
                 data.platform === 'darwin' ? el('div', {class: 'card'},
                     configToggle('reminders', 'enabled', 'Apple Reminders', 'Reminders due today or overdue. macOS asks once to let Noti control Reminders; choose Allow.')) :
                     el('p', {class: 'lead'}, 'Apple Reminders is for Mac. On Windows and Linux use TickTick, Todoist or Asana.'),
+            ];
+        },
+    },
+    weather: {
+        name: 'Weather',
+        status: () => statusTag('weather'),
+        build: () => {
+            const config = data.config.weather;
+            const placeSet = Boolean(config.place) && typeof config.latitude === 'number' && typeof config.longitude === 'number';
+            const matches = el('div', {class: 'card'});
+            const searchResult = el('span', {class: 'result'});
+            const input = el('input', {type: 'search', value: '', placeholder: 'A city, for example London', autocomplete: 'off', spellcheck: false});
+            const choose = async match => {
+                const label = [match.name, match.admin1, match.country].filter(Boolean).join(', ');
+                await setConfig('weather', {place: label, latitude: match.latitude, longitude: match.longitude});
+                show(current);
+            };
+            const search = async () => {
+                searchResult.className = 'result';
+                searchResult.textContent = 'Searching…';
+                matches.replaceChildren();
+                const reply = await act('weather-search', input.value);
+                searchResult.textContent = reply?.error ?? (reply?.matches.length ? '' : 'No places found');
+                searchResult.className = `result${reply?.error ? ' bad' : ''}`;
+                matches.replaceChildren(...(reply?.matches ?? []).map(match =>
+                    field([match.name, match.admin1, match.country].filter(Boolean).join(', '), `${match.latitude.toFixed(2)}, ${match.longitude.toFixed(2)}`,
+                        el('button', {class: 'action', textContent: 'Choose', onclick: () => choose(match)}))));
+                matches.hidden = !reply?.matches?.length;
+            };
+            input.addEventListener('keydown', event => {
+                if (event.key === 'Enter')
+                    search();
+            });
+            matches.hidden = true;
+            const result = el('span', {class: 'result'});
+            const test = el('div', {class: 'row-actions'},
+                el('button', {class: 'action', textContent: 'Test', onclick: async () => {
+                    result.className = 'result';
+                    result.textContent = 'Checking…';
+                    const reply = await act('weather-test');
+                    data = reply.data;
+                    drawNav();
+                    result.className = `result ${reply.error || !reply.reading ? 'bad' : 'ok'}`;
+                    result.textContent = reply.error ?? (reply.reading ? `${reply.reading.place}: ${reply.reading.text}. ${reply.reading.detail}` : 'Choose a place first');
+                }}), result);
+            const hidden = data.settings.hiddenRows.includes('weather');
+            return [
+                el('h1', {}, 'Weather'),
+                el('p', {class: 'lead'}, 'The temperature and today\'s forecast where you choose, at the top of the widget. Move it on the Rows page. It shows a badge only for storms, heavy snow, freezing rain or a rain chance of 70 percent or more.'),
+                el('div', {class: 'card'},
+                    field('Show Weather', null, toggle(!hidden, async on => {
+                        const rows = data.settings.hiddenRows.filter(k => k !== 'weather');
+                        await setSetting('hiddenRows', on ? rows : [...rows, 'weather']);
+                        drawNav();
+                    })),
+                    field('Place', placeSet ? config.place : 'None chosen yet.', null),
+                    field('Search for a place', 'Press Enter. Only the place you choose, as coordinates, is sent for the forecast, to Open-Meteo.',
+                        el('div', {class: 'row-actions', style: 'padding:0'}, searchResult,
+                            input, el('button', {class: 'action', textContent: 'Search', onclick: search}))),
+                    field('Units', null, select([['celsius', 'Celsius'], ['fahrenheit', 'Fahrenheit']], config.units, v => setConfig('weather', {units: v}))),
+                    test),
+                matches,
             ];
         },
     },
@@ -640,7 +775,7 @@ function statusTag(key) {
     const status = data.status[key];
     if (!status)
         return ['', false];
-    return [status.text, /^(connected|\d)/.test(status.text) || /pull requests|jobs|due|Outlook|links|with badges/.test(status.text)];
+    return [status.text, /^(connected|on$|\d)/.test(status.text) || /pull requests|jobs|due|Outlook|links|with badges/.test(status.text)];
 }
 
 const GROUPS = [
@@ -862,6 +997,7 @@ window.addEventListener('keydown', event => {
 
 window.noti.invoke('settings:get').then(value => {
     data = value;
+    applyColors(data.colors);
     addProviderSections();
     addAppSections();
     show(current);

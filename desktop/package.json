@@ -25,6 +25,7 @@
   },
   "build": {
     "appId": "io.github.ciaranm949.noti",
+    "afterSign": "build/after-sign.cjs",
     "productName": "Noti",
     "artifactName": "Noti-${version}-${os}-${arch}.${ext}",
     "files": [
@@ -79,6 +80,9 @@
         }
       ],
       "icon": "build/icon.png"
+    },
+    "deb": {
+      "afterRemove": "build/linux-postrm.sh"
     },
     "nsis": {
       "oneClick": true,

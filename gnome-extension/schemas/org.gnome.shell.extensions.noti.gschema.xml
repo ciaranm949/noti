@@ -7,9 +7,9 @@
       <summary>Click through mode</summary>
       <description>The widget ignores clicks. Its border shows it is locked.</description>
     </key>
-    <key name="fade-on-hover" type="b">
-      <default>true</default>
-      <summary>Fade a click through widget while the pointer is over it</summary>
+    <key name="color-icons" type="b">
+      <default>false</default>
+      <summary>Show each app's icon in its brand colour</summary>
     </key>
     <key name="hide-empty-rows" type="as">
       <default>[]</default>

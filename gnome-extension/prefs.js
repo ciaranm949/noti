@@ -26,9 +26,11 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 // @include core/providers.js
 // @include core/webapps.js
 // @include core/themes.js
+// @include core/brands.js
 // @include core/qol.js
 // @include core/localrows.js
 // @include core/mstodo.js
+// @include core/weather.js
 // @include core/common.js
 // @include core/transfer.js
 // @include core/catalog.js
@@ -110,6 +112,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         // Each integration's page opens on top of the Integrations page.
         this._subpages = {
             system: this._subpage(this._systemPage()),
+            weather: this._subpage(this._weatherPage()),
             github: this._subpage(this._githubPage()),
             jenkins: this._subpage(this._jenkinsPage()),
             calendar: this._subpage(this._calendarPage()),
@@ -194,7 +197,9 @@ export default class NotiPreferences extends ExtensionPreferences {
             const group = new Adw.PreferencesGroup({title: category.name});
             for (const item of catalogFor('gnome').filter(i => i.category === category.key)) {
                 const row = new Adw.ActionRow({title: item.name, subtitle: item.about, activatable: true});
-                const file = Gio.File.new_for_path(GLib.build_filenamev([this.path, 'icons', `${item.icon}-symbolic.svg`]));
+                // The icons folder of the extension, found the way widget.js finds it.
+                const iconsDir = this.dir ? this.dir.get_child('icons') : Gio.File.new_for_path(GLib.build_filenamev([this.path, 'icons']));
+                const file = iconsDir.get_child(`${iconFor(item.key, item.icon)}-symbolic.svg`);
                 row.add_prefix(new Gtk.Image({gicon: new Gio.FileIcon({file}), pixel_size: 20}));
                 const on = this._integrationOn(item.key, status);
                 if (on)
@@ -249,6 +254,8 @@ export default class NotiPreferences extends ExtensionPreferences {
             return (config.calendar.ics ?? []).length > 0 ? 'On' : '';
         if (key === 'ticktick' || key === 'mstodo')
             return config[key].clientId ? 'On' : '';
+        if (key === 'weather')
+            return weatherPlaceSet(config.weather) && !this._settings.get_strv('hidden-rows').includes('weather') ? 'On' : '';
         if (key === 'system')
             return config.system.enabled !== false ? 'On' : '';
         if (key === 'apps')
@@ -360,6 +367,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         const themeIds = Object.keys(THEMES);
         this._combo(look, 'Theme', null, themeIds.map(id => THEMES[id].name), Math.max(0, themeIds.indexOf(this._settings.get_string('theme'))),
             i => this._settings.set_string('theme', themeIds[i]));
+        this._setting(look, 'Colour icons', 'Show each app in its own brand colour. Off keeps the icons in the theme\'s text colour.', 'color-icons');
         const layoutIds = Object.keys(LAYOUTS);
         this._combo(look, 'Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle in the colour of the most urgent thing; click it to open the rows. System tray keeps Noti in the top bar: its icon blinks when something new arrives, a click opens the rows under it, and a call opens them by itself.',
             layoutIds.map(id => LAYOUTS[id]), Math.max(0, layoutIds.indexOf(this._settings.get_string('layout'))),
@@ -395,8 +403,8 @@ export default class NotiPreferences extends ExtensionPreferences {
         look.add(opacity);
 
         this._colour(look, 'Border colour', 'The widget\'s outline.', 'border-color', '#808080');
+        this._setting(look, 'Click through', 'Clicks pass through the widget to what is under it, and it fades away while the pointer is over it. The border turns to the locked colour. Leave it with the keyboard shortcut or the tray menu.', 'ghost');
         this._colour(look, 'Locked border colour', 'The outline while the widget is click through, so you can tell it is locked.', 'locked-border-color', '#5ac8fa');
-        this._setting(look, 'Fade while the pointer is over it', 'In click through mode, fade the widget out under the pointer. Off keeps it solid, with only the border showing it is locked.', 'fade-on-hover');
         this._setting(look, 'Show for incoming calls', 'A hidden widget appears while a Teams call rings.', 'show-for-calls');
         page.add(look);
 
@@ -664,6 +672,100 @@ export default class NotiPreferences extends ExtensionPreferences {
         return page;
     }
 
+    // The Weather page: search for a place, choose it, pick the units and test.
+    // Only the words typed, then the chosen place's coordinates, are sent, to Open-Meteo.
+    _weatherPage() {
+        const page = this._page('weather', 'Weather', 'weather-clear-symbolic');
+        const config = this._config.weather;
+        const about = new Adw.PreferencesGroup({
+            description: 'The temperature and today\'s forecast where you choose, at the top of the widget. Move it on the Rows page. It shows a badge only for storms, heavy snow, freezing rain or a rain chance of 70 percent or more.',
+        });
+        const show = new Adw.SwitchRow({title: 'Show Weather', subtitle: 'Its row, once a place is chosen.'});
+        show.set_active(!this._settings.get_strv('hidden-rows').includes('weather'));
+        show.connect('notify::active', () => this._toggleIn('hidden-rows', 'weather', !show.get_active()));
+        about.add(show);
+        const place = new Adw.ActionRow({title: 'Place', subtitle: weatherPlaceSet(config) ? config.place : 'None chosen yet.'});
+        about.add(place);
+        this._combo(about, 'Units', null, ['Celsius', 'Fahrenheit'], config.units === 'fahrenheit' ? 1 : 0,
+            i => saveConfig('weather', {units: i === 1 ? 'fahrenheit' : 'celsius'}));
+        page.add(about);
+
+        const find = new Adw.PreferencesGroup({title: 'Search for a place', description: 'Press Enter. Only the place you choose, as coordinates, is sent for the forecast.'});
+        const entry = new Adw.EntryRow({title: 'A city, for example London'});
+        find.add(entry);
+        page.add(find);
+        const matches = new Adw.PreferencesGroup({title: 'Matches', visible: false});
+        page.add(matches);
+        let shown = [];
+        const showMatches = list => {
+            for (const row of shown)
+                matches.remove(row);
+            shown = list.map(match => {
+                const row = new Adw.ActionRow({title: placeLabel(match), subtitle: `${match.latitude.toFixed(2)}, ${match.longitude.toFixed(2)}`, activatable: true});
+                row.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
+                row.connect('activated', () => {
+                    saveConfig('weather', {place: placeLabel(match), latitude: match.latitude, longitude: match.longitude});
+                    this._config = mergeConfig(readConfig());
+                    place.set_subtitle(placeLabel(match));
+                    matches.set_visible(false);
+                });
+                matches.add(row);
+                return row;
+            });
+            matches.set_visible(list.length > 0);
+        };
+        entry.connect('entry-activated', () => {
+            const text = entry.get_text().trim();
+            if (text.length < 2)
+                return;
+            matches.set_title('Searching…');
+            this._weatherGet(geocodeUrl(text), (error, json) => {
+                matches.set_title(error ? `Could not search: ${error}` : (parseGeocode(json).length ? 'Matches' : 'No places found'));
+                showMatches(error ? [] : parseGeocode(json));
+                matches.set_visible(true);
+            });
+        });
+
+        const check = new Adw.PreferencesGroup();
+        const test = new Adw.ActionRow({title: 'Test', subtitle: 'Shows the current reading for the chosen place.'});
+        const button = new Gtk.Button({label: 'Test', valign: Gtk.Align.CENTER});
+        button.connect('clicked', () => {
+            const saved = mergeConfig(readConfig()).weather;
+            const url = weatherUrl(saved);
+            if (!url) {
+                test.set_subtitle('Choose a place first.');
+                return;
+            }
+            test.set_subtitle('Checking…');
+            this._weatherGet(url, (error, json) => {
+                const weather = error ? null : parseWeather(json);
+                test.set_subtitle(weather ? `${saved.place}: ${weatherText(weather)}. ${weatherDetail(weather)}` : `Could not read the forecast${error ? `: ${error}` : ''}.`);
+            });
+        });
+        test.add_suffix(button);
+        check.add(test);
+        page.add(check);
+        return page;
+    }
+
+    // Fetches one Open-Meteo address, then calls done(error, json).
+    _weatherGet(url, done) {
+        const session = new Soup.Session({timeout: 15});
+        const msg = Soup.Message.new('GET', url);
+        session.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, null, (_s, result) => {
+            try {
+                const bytes = session.send_and_read_finish(result);
+                if (msg.get_status() !== 200) {
+                    done(`Open-Meteo answered ${msg.get_status()}`, null);
+                    return;
+                }
+                done(null, JSON.parse(new TextDecoder().decode(bytes.get_data())));
+            } catch (e) {
+                done(e.message, null);
+            }
+        });
+    }
+
     _spin(group, section, key, title, subtitle, min, max) {
         const row = new Adw.SpinRow({
             title, subtitle, adjustment: new Gtk.Adjustment({lower: min, upper: max, step_increment: 1, value: this._config[section][key]}),
@@ -737,7 +839,7 @@ export default class NotiPreferences extends ExtensionPreferences {
             corner: s.get_int('corner'), margin: s.get_int('margin'), hiddenRows: s.get_strv('hidden-rows'),
             hideEmpty: s.get_strv('hide-empty-rows'), opacity: opacity >= 0 ? opacity : null,
             borderColor: s.get_string('border-color'), lockedBorderColor: s.get_string('locked-border-color'),
-            fadeOnHover: s.get_boolean('fade-on-hover'), autoHide: s.get_boolean('auto-hide'),
+            autoHide: s.get_boolean('auto-hide'), colorIcons: s.get_boolean('color-icons'),
             dnd: {on: s.get_boolean('dnd'), schedule: s.get_boolean('dnd-schedule'), from: s.get_string('dnd-from'), to: s.get_string('dnd-to')},
             quiet: {on: s.get_boolean('quiet-hours'), from: s.get_string('quiet-from'), to: s.get_string('quiet-to')},
             alertRules: this._readJson('alert-rules'), rowOrder: s.get_strv('row-order'),
@@ -750,7 +852,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         const keys = {
             theme: 'theme', layout: 'layout', autoHide: 'auto-hide', showForCalls: 'show-for-calls', corner: 'corner', margin: 'margin',
             hiddenRows: 'hidden-rows', hideEmpty: 'hide-empty-rows', opacity: 'opacity', borderColor: 'border-color',
-            lockedBorderColor: 'locked-border-color', fadeOnHover: 'fade-on-hover',
+            lockedBorderColor: 'locked-border-color', colorIcons: 'color-icons',
         };
         for (const [name, value] of Object.entries(values)) {
             if (name === 'dnd') {

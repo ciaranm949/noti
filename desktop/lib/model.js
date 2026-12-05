@@ -1,7 +1,7 @@
 // Everything the widget shows, and what clicking it does. The same rows and
 // lists as the GNOME widget (gnome-extension/widget.js), with Teams and
 // Outlook read from the Chrome extension or from the desktop apps.
-import {randomUUID} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {EventEmitter} from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,11 +13,12 @@ import {
 import {
     GITHUB_API, actionsReposUrl, actionsRunsUrl, githubQuery, parseActionRepos, parseFailedRuns, parsePullRequests, withFailedRuns,
 } from '../shared/core/github.js';
+import {parseSums} from '../shared/core/checksums.js';
 import {hasHooks} from '../shared/core/hooks.js';
 import {eventsBetween} from '../shared/core/ics.js';
 import {jenkinsUrls, parseJenkins} from '../shared/core/jenkins.js';
 import {WEB_APPS, parseWebAppEntry} from '../shared/core/webapps.js';
-import {PROVIDER_LIST, PROVIDERS, parseProvider, providerConfigured, providerError} from '../shared/core/providers.js';
+import {PROVIDER_LIST, PROVIDERS, parseProvider, providerConfigured, providerError, runProvider} from '../shared/core/providers.js';
 import {expireJobs, parseJob, seeJob, setJob, summarizeJobs} from '../shared/core/jobs.js';
 import {MEETING_REMIND_MINUTES, MEETING_SOON_MINUTES, meetingWhen, upcomingMeetings} from '../shared/core/meetings.js';
 import {SESSION_APPS, applyHookEvent, forgetOldSessions, herdrPanes, hookPane, markSessionSeen, seeSessionsInHerdr, summarizeApp} from '../shared/core/sessions.js';
@@ -30,7 +31,9 @@ import {
     MSTODO_DEVICE_URL, MSTODO_TOKEN_URL, mstodoDeviceBody, mstodoListsUrl, mstodoPollBody, mstodoRefreshBody, mstodoTasksUrl,
     parseDeviceCode, parseTodo, parseTokenReply,
 } from '../shared/core/mstodo.js';
+import {iconFor, tintFor} from '../shared/core/brands.js';
 import {paletteFor} from '../shared/core/themes.js';
+import {WEATHER_POLL_SECONDS, parseWeather, weatherDetail, weatherPageUrl, weatherPlaceSet, weatherText, weatherUrl} from '../shared/core/weather.js';
 import {TICKTICK_API, TICKTICK_AUTHORIZE, TICKTICK_TOKEN, dueTasks} from '../shared/core/ticktick.js';
 import {TOUR_LISTS, TOUR_ROWS} from '../shared/core/tour.js';
 import {countsNew, newOnly, seenMarks} from '../shared/core/unseen.js';
@@ -47,6 +50,14 @@ const ARM_PULSE_MS = 8000;
 const POLLS = {github: 120, jenkins: 60, ticktick: 300, calendar: 900};
 const UPDATE_CHECK_SECONDS = 6 * 3600;
 export const REPO = 'ciaranm949/noti';
+
+// The SHA-256 of a file as lower case hex, read as a stream.
+export function sha256File(file) {
+    return new Promise((resolve, reject) => {
+        const hash = createHash('sha256');
+        fs.createReadStream(file).on('error', reject).on('data', chunk => hash.update(chunk)).on('end', () => resolve(hash.digest('hex')));
+    });
+}
 
 export class Model extends EventEmitter {
     // settings: Settings. dir: the app's data folder. desktop: the reader for
@@ -78,6 +89,8 @@ export class Model extends EventEmitter {
         this.hookApps = {claude: false, codex: false};
         this.prs = null;
         this.jenkins = null;
+        // The forecast for the chosen place, from Open-Meteo.
+        this.weather = null;
         this.providerData = {};
         // System and Reminders, read from this computer.
         this.localData = {};
@@ -126,6 +139,7 @@ export class Model extends EventEmitter {
                 this.every(provider.poll, () => this.pollProvider(provider.key));
             this.every(POLLS.ticktick, () => this.pollTickTick());
             this.every(60, () => this.pollSystem());
+            this.every(WEATHER_POLL_SECONDS, () => this.pollWeather());
             this.every(300, () => this.pollMsTodo());
             if (process.platform === 'darwin')
                 this.every(120, () => this.pollReminders());
@@ -199,6 +213,7 @@ export class Model extends EventEmitter {
         this.pollTickTick();
         this.pollCalendars();
         this.pollSystem();
+        this.pollWeather();
         this.pollMsTodo();
         if (process.platform === 'darwin')
             this.pollReminders();
@@ -210,7 +225,7 @@ export class Model extends EventEmitter {
     // Polls one integration now, for the settings window's Test buttons.
     // Resolves to the error message, or null when it worked.
     async test(name) {
-        const polls = {github: 'pollGitHub', jenkins: 'pollJenkins', ticktick: 'pollTickTick', calendar: 'pollCalendars', mstodo: 'pollMsTodo'};
+        const polls = {github: 'pollGitHub', jenkins: 'pollJenkins', ticktick: 'pollTickTick', calendar: 'pollCalendars', mstodo: 'pollMsTodo', weather: 'pollWeather'};
         while (this.busy[name])
             await new Promise(resolve => setTimeout(resolve, 200));
         await (PROVIDERS[name] ? this.pollProvider(name) : this[polls[name]]());
@@ -525,20 +540,40 @@ export class Model extends EventEmitter {
                 this.providerData[key] = null;
                 return;
             }
-            const requests = provider.requests(config);
-            if (requests.length === 0) {
-                this.providerData[key] = null;
-                return;
-            }
             try {
-                const responses = await Promise.all(requests.map(async r => JSON.parse(await fetchText(r.url, {
+                const responses = await runProvider(provider, config, async r => JSON.parse(await fetchText(r.url, {
                     method: r.method ?? 'GET', headers: r.headers ?? {}, body: r.body ?? null,
-                }))));
+                })));
+                if (!responses) {
+                    this.providerData[key] = null;
+                    return;
+                }
                 this.providerData[key] = parseProvider(provider, responses, config);
             } catch (e) {
                 throw new Error(providerError(provider, e));
             }
         });
+    }
+
+    // The temperature and today's forecast. Only the place's coordinates are sent.
+    pollWeather() {
+        return this.poll('weather', async () => {
+            const config = this.config.weather;
+            const url = config.enabled === false ? '' : weatherUrl(config);
+            if (!url) {
+                this.weather = null;
+                return;
+            }
+            const weather = parseWeather(JSON.parse(await fetchText(url)));
+            if (!weather)
+                throw new Error('no forecast for this place');
+            this.weather = weather;
+        });
+    }
+
+    // What the Test button shows: the current reading, or null without one.
+    weatherReading() {
+        return this.weather ? {text: weatherText(this.weather), detail: weatherDetail(this.weather), place: this.config.weather.place} : null;
     }
 
     // Low battery, low disk space and a VPN that dropped.
@@ -844,7 +879,9 @@ export class Model extends EventEmitter {
             return {available: true, count: 0, kind: 'ringing', badge: 'CALL', name: call.caller || 'Incoming call', icon: 'call'};
         if (key === 'teams' || key === 'outlook') {
             const {count, closed} = this.appState(key);
-            return {available: true, closed, count: closed ? 0 : count, kind: closed ? 'closed' : (count > 0 ? 'active' : 'idle')};
+            // Shown only while its app or tab is open, even when set to show
+            // while empty: a closed app has nothing to say.
+            return {available: !closed, closed, count: closed ? 0 : count, kind: closed ? 'closed' : (count > 0 ? 'active' : 'idle')};
         }
         // Messages shows while the app runs or has unread messages; FaceTime
         // only for missed calls. Both are Mac only.
@@ -866,6 +903,16 @@ export class Model extends EventEmitter {
         }
         if (key === 'meeting')
             return this.meetingRow();
+        // Weather shows its temperature as the row's text, with a badge only for severe weather or likely rain.
+        if (key === 'weather') {
+            const w = this.weather;
+            if (!w)
+                return {available: false, count: 0, kind: 'idle'};
+            return {
+                available: true, count: 0, kind: w.attention ? 'urgent' : 'info', badge: w.attention ? '!' : undefined,
+                noCount: !w.attention, name: weatherText(w), icon: w.icon, label: `${w.temp}°`,
+            };
+        }
         if (key === 'agents') {
             const n = this.herdr.attention.length;
             return {
@@ -895,6 +942,18 @@ export class Model extends EventEmitter {
             return lines && [{title: null, items: lines.map(([text, note, status]) => item(text, text, note, status, () => {}))}];
         }
         switch (key) {
+        case 'weather': {
+            if (!this.weather)
+                return null;
+            const open = () => this.host.openUri(weatherPageUrl(this.config.weather.place));
+            return [{
+                title: this.config.weather.place,
+                items: [
+                    item('detail', 'Today', weatherDetail(this.weather), this.weather.attention ? 'waiting' : 'idle', open, this.weather.icon),
+                    item('open', 'Open forecast', '', 'idle', open, 'weather'),
+                ],
+            }];
+        }
         case 'quick': {
             const waiting = waitingRows(Object.keys(SOURCES).filter(k => this.rows[k]?.visible).map(k => ({key: k, ...this.rows[k]})));
             return [{
@@ -1149,6 +1208,7 @@ export class Model extends EventEmitter {
             border = t.ok;
         const looks = {
             idle: {icon: t.dim, name: t.dim, badge: 'transparent', badgeText: t.dim},
+            info: {icon: t.ghost, name: t.text, badge: 'transparent', badgeText: t.dim},
             running: {icon: t.ghost, name: t.text, badge: 'transparent', badgeText: t.dim},
             active: {icon: t.accent, name: t.text, badge: t.accent, badgeText: t.accentText},
             urgent: {icon: t.urgent, name: t.text, badge: t.urgent, badgeText: t.urgentText},
@@ -1159,11 +1219,19 @@ export class Model extends EventEmitter {
         const rows = rowKeys.map(key => {
             const state = this.rows[key];
             const number = state.count > 99 ? '99+' : `${state.count}`;
+            // Brand icons keep their mark; a row's own icon, such as a call's, wins. With colour
+            // icons on, the glyph takes the brand colour, except while urgent or ringing, where
+            // the state's colour is the point.
+            const own = state.icon !== undefined && state.icon !== null;
+            const tinted = this.settings.get('colorIcons') && !own && !['urgent', 'ringing', 'closed'].includes(state.kind);
             return {
                 key,
                 name: state.name ?? SOURCES[key].name,
-                icon: state.icon ?? SOURCES[key].icon,
-                count: state.closed ? '–' : state.badge ?? number,
+                icon: own ? state.icon : iconFor(key, SOURCES[key].icon),
+                iconColor: tinted ? tintFor(key, t.bgHex, t.text) : null,
+                count: state.closed ? '–' : state.badge ?? (state.noCount ? '' : number),
+                // The text a small layout shows in place of a count, such as a temperature.
+                label: state.label ?? '',
                 miniCount: !state.closed && (state.badge ? true : state.count > 0),
                 running: CHIP_ROWS.has(key) ? state.running ?? 0 : 0,
                 open: this.openList === key,
@@ -1196,8 +1264,7 @@ export class Model extends EventEmitter {
             list = {key: this.openList, title: this.openList === 'quick' ? 'Waiting' : SOURCES[this.openList].name, groups: out, more: hidden};
         }
         return {
-            theme: t, ghost, border, hover: this.hover && this.settings.get('fadeOnHover'),
-            fade: ghost && this.settings.get('fadeOnHover'),
+            theme: t, ghost, border, hover: this.hover && ghost,
             // The tray layout shows the rows in full when they open under the icon.
             layout: (this.settings.get('layout') === 'dot' && this.expanded) || this.settings.get('layout') === 'tray' ? 'standard' : this.settings.get('layout'),
             expanded: this.settings.get('layout') === 'dot' && this.expanded,
@@ -1314,8 +1381,43 @@ export class Model extends EventEmitter {
         return {tag: out.trim(), assets: []};
     }
 
-    // Saves a release asset into a folder, and returns its path.
+    // Saves a release asset into a folder, and returns its path. When the
+    // release has a SHA256SUMS file, the download must match it.
     async downloadAsset(release, name, folder) {
+        const file = await this.fetchAsset(release, name, folder);
+        const sums = await this.releaseSums(release, folder);
+        const expected = sums?.get(name);
+        if (sums && !expected)
+            throw new Error(`SHA256SUMS does not list ${name}, so the download was not installed`);
+        if (expected) {
+            const actual = await sha256File(file);
+            if (actual !== expected) {
+                fs.rmSync(file, {force: true});
+                throw new Error(`The downloaded ${name} does not match the checksum in SHA256SUMS, so it was not installed`);
+            }
+        }
+        return file;
+    }
+
+    // The checksums of a release as a Map of name to hex, or null for a
+    // release that has none (older releases).
+    async releaseSums(release, folder) {
+        if (release.assets.length && !release.assets.some(a => a.name === 'SHA256SUMS'))
+            return null;
+        let file;
+        try {
+            file = await this.fetchAsset(release, 'SHA256SUMS', folder);
+        } catch (e) {
+            // Through the GitHub CLI, a release without the file says so.
+            if (/no assets match|not found/i.test(e.message))
+                return null;
+            throw e;
+        }
+        return parseSums(fs.readFileSync(file, 'utf8'));
+    }
+
+    // Saves one release asset into a folder, without checking it.
+    async fetchAsset(release, name, folder) {
         const file = path.join(folder, name);
         const asset = release.assets.find(a => a.name === name);
         if (asset) {
@@ -1424,6 +1526,10 @@ export class Model extends EventEmitter {
             if (error.mstodo)
                 return [error.mstodo, () => this.host.openSettings('mstodo')];
             return [this.localData.mstodo ? `${this.localData.mstodo.items.length} due` : 'checking…', null];
+        case 'weather':
+            if (this.settings.get('hiddenRows').includes('weather'))
+                return ['off', () => this.host.openSettings('weather')];
+            return weatherPlaceSet(this.config.weather) && this.config.weather.enabled !== false ? ['on', () => this.host.openSettings('weather')] : ['set up', () => this.host.openSettings('weather')];
         case 'system':
             return this.config.system.enabled === false ? ['off', () => this.host.openSettings('system')] : [this.localData.system ? `${this.localData.system.attention} to look at` : 'all fine', null];
         case 'reminders':

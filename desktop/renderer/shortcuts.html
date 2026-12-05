@@ -2,8 +2,9 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'">
 <title>Noti shortcuts</title>
+<link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="settings.css">
 <style>
   body { display: block; height: auto; margin: 0; padding: 18px; }
@@ -19,6 +20,7 @@
 <h1>Keyboard shortcuts</h1>
 <div id="list"></div>
 <p id="hint">Click a shortcut, then press the new keys.</p>
+<script src="theme.js"></script>
 <script src="shortcuts.js"></script>
 </body>
 </html>

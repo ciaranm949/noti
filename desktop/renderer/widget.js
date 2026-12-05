@@ -1,6 +1,5 @@
 // Draws the view the app sends, and reports presses and the widget's size.
 const widget = document.getElementById('widget');
-const GHOST_OPACITY = 190 / 255;
 const seenPulses = {};
 
 function el(tag, className, style) {
@@ -44,9 +43,9 @@ function render(view) {
     widget.style.backgroundColor = t.bg;
     widget.style.setProperty('--accent', t.accent);
     widget.style.borderColor = view.border;
-    // Click through mode only fades the widget when asked to; otherwise the
-    // border alone shows it is locked.
-    widget.style.opacity = view.fade ? (view.hover ? 0 : GHOST_OPACITY) : 1;
+    // In click through mode the widget fades away under the pointer, and
+    // looks as usual elsewhere.
+    widget.style.opacity = view.hover ? 0 : 1;
     widget.replaceChildren();
 
     if (layout === 'dot') {
@@ -61,7 +60,7 @@ function render(view) {
         for (const row of view.rows) {
             const item = el('div', 'mini-item');
             item.dataset.row = row.key;
-            item.append(icon(row.icon, row.look.icon));
+            item.append(icon(row.icon, row.iconColor ?? row.look.icon));
             if (row.open)
                 item.classList.add('open');
             if (row.running > 0)
@@ -74,6 +73,12 @@ function render(view) {
                 }
             } else if (row.miniCount) {
                 item.append(count(row));
+            }
+            // A row with text for small layouts, such as Weather's temperature.
+            if (row.label) {
+                const text = el('span', 'strip-count', {color: row.look.name});
+                text.textContent = row.label;
+                item.append(text);
             }
             mini.append(item);
         }
@@ -88,7 +93,7 @@ function render(view) {
         for (const row of view.rows) {
             const line = el('div', 'row');
             line.dataset.row = row.key;
-            line.append(icon(row.icon, row.look.icon));
+            line.append(icon(row.icon, row.iconColor ?? row.look.icon));
             // The open list's row is underlined, so it is clear what the list belongs to.
             const name = el('span', 'name', {color: row.look.name, textDecoration: row.look.strike ? 'line-through' : (row.open ? 'underline' : ''),
                 textDecorationColor: view.theme.accent, textUnderlineOffset: '3px'});
@@ -96,7 +101,8 @@ function render(view) {
             line.append(name);
             if (row.running > 0)
                 line.append(chip(view, row.running));
-            line.append(count(row));
+            if (row.count !== '')
+                line.append(count(row));
             full.append(line);
         }
         widget.append(full);

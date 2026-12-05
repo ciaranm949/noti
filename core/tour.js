@@ -47,7 +47,7 @@ export const TOUR_STEPS = [
     },
     {
         title: 'Click through',
-        text: 'Press {toggle-ghost} and clicks go through the widget to the window below, so it never gets in the way. The border changes colour while it is locked. Press it again to use the widget.',
+        text: 'Press {toggle-ghost} and clicks go through the widget to the window below, so it never gets in the way. The widget fades away while the pointer is over it, and the border changes colour while it is locked. Press it again to use the widget.',
         try: 'ghost',
     },
     {

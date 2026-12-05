@@ -6,6 +6,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import Soup from 'gi://Soup?version=3.0';
+import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -102,26 +103,6 @@ export default class ShotsDriver extends Extension {
             pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
             await sleep(400);
         };
-        await click(ext._rows.agents.row);
-        // The app's heading, two machine headers and six agents.
-        const opened = ext._openList === 'agents' && ext._dropdown.visible && ext._dropdown.get_n_children() === 9;
-        await click(ext._rows.agents.row);
-        const closed = !ext._openList && !ext._dropdown.visible;
-        report(`click test: ${opened && closed ? 'PASS' : 'FAIL'} (opened=${opened}, closed again=${closed})`);
-
-        // The Teams row lists its sections: a heading, a header, three with something new, then Open Teams.
-        await click(ext._rows.teams.row);
-        const teamsOpened = ext._openList === 'teams' && ext._dropdown.visible && ext._dropdown.get_n_children() === 6;
-        const socketResult = await this._socketTest(ext, () => click(ext._dropdown.get_child_at_index(4)));
-        await click(ext._rows.teams.row);
-        const teamsClosed = !ext._openList && !ext._dropdown.visible;
-        report(`teams test: ${teamsOpened && teamsClosed ? 'PASS' : 'FAIL'} (opened=${teamsOpened}, closed again=${teamsClosed})`);
-        report(`socket test: ${socketResult}`);
-        report(`endpoints test: ${await this._endpointsTest(ext)}`);
-        report(`shortcut test: ${await this._shortcutTest(ext, now)}`);
-        pointer.notify_absolute_motion(now(), 40, 760);
-        await sleep(300);
-
         const shot = async (name, actor = ext._actor, pad = 20) => {
             await sleep(600);
             const [x, y] = actor.get_transformed_position();
@@ -143,6 +124,28 @@ export default class ShotsDriver extends Extension {
             stream.close(null);
             report(`shot ${name}`);
         };
+        report(`welcome test: ${await this._welcomeTest(ext, click, shot)}`);
+
+        await click(ext._rows.agents.row);
+        // The app's heading, two machine headers and six agents.
+        const opened = ext._openList === 'agents' && ext._dropdown.visible && ext._dropdown.get_n_children() === 9;
+        await click(ext._rows.agents.row);
+        const closed = !ext._openList && !ext._dropdown.visible;
+        report(`click test: ${opened && closed ? 'PASS' : 'FAIL'} (opened=${opened}, closed again=${closed})`);
+
+        // The Teams row lists its sections: a heading, a header, three with something new, then Open Teams.
+        await click(ext._rows.teams.row);
+        const teamsOpened = ext._openList === 'teams' && ext._dropdown.visible && ext._dropdown.get_n_children() === 6;
+        const socketResult = await this._socketTest(ext, () => click(ext._dropdown.get_child_at_index(4)));
+        await click(ext._rows.teams.row);
+        const teamsClosed = !ext._openList && !ext._dropdown.visible;
+        report(`teams test: ${teamsOpened && teamsClosed ? 'PASS' : 'FAIL'} (opened=${teamsOpened}, closed again=${teamsClosed})`);
+        report(`socket test: ${socketResult}`);
+        report(`endpoints test: ${await this._endpointsTest(ext)}`);
+        report(`shortcut test: ${await this._shortcutTest(ext, now)}`);
+        pointer.notify_absolute_motion(now(), 40, 760);
+        await sleep(300);
+
         const agents = open => {
             ext._openList = open ? 'agents' : null;
             ext._refresh();
@@ -253,6 +256,47 @@ export default class ShotsDriver extends Extension {
         report(`chrome pack test: ${/^[a-p]{32}$/.test(ext._chromeId ?? '') ? 'PASS' : 'FAIL'} (id=${ext._chromeId})`);
 
         await this._reloadTest();
+    }
+
+    // The welcome panel opens by itself on the first run. Its tour shows
+    // sample rows, ticks a step off once the user does it, and puts the real
+    // rows back when it ends.
+    async _welcomeTest(ext, click, shot) {
+        for (let i = 0; i < 40 && !ext._welcome; i++)
+            await sleep(250);
+        if (!ext._welcome)
+            return 'FAIL (no welcome panel on the first run)';
+        const find = (actor, text) => {
+            for (const child of actor.get_children()) {
+                if ((child instanceof St.Button && child.label === text) || (child instanceof St.Label && child.text === text))
+                    return child;
+                const found = find(child, text);
+                if (found)
+                    return found;
+            }
+            return null;
+        };
+        const visibleRows = () => Object.keys(ext._state).filter(k => ext._state[k].visible).join(' ');
+        await sleep(800);
+        await shot('welcome-setup', ext._welcome, 4);
+        const realRows = visibleRows();
+        await click(find(ext._welcome, 'Take the tour'));
+        const tourRows = visibleRows();
+        await shot('welcome-tour', ext._welcome, 4);
+        await shot('widget-tour');
+        await click(find(ext._welcome, 'Next'));
+        await click(ext._rows.teams.row);
+        await sleep(600);
+        // The list's heading and three sample lines.
+        const listed = ext._openList === 'teams' && ext._dropdown.get_n_children() === 4;
+        const ticked = Boolean(find(ext._welcome, '✓ Done'));
+        await shot('welcome-try', ext._welcome, 4);
+        await click(ext._rows.teams.row);
+        await click(find(ext._welcome, 'End tour'));
+        await sleep(300);
+        const back = visibleRows();
+        const ok = tourRows === 'teams meeting claude jobs prs' && listed && ticked && back === realRows && !ext._tour && !ext._welcome;
+        return `${ok ? 'PASS' : 'FAIL'} (tour rows=${tourRows}, listed=${listed}, ticked=${ticked}, restored=${back === realRows})`;
     }
 
     // Layouts, do not disturb, snooze, alert rules, row order and the quick

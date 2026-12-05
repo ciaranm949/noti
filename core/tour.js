@@ -71,8 +71,10 @@ export const TOUR_STEPS = [
     },
 ];
 
-// Where the menu is on each system.
+// Where the menu is on each system. The GNOME extension passes gnome.
 export function trayName(platform) {
+    if (platform === 'gnome')
+        return 'Noti\'s icon in the top bar';
     if (platform === 'darwin')
         return 'Noti\'s icon in the menu bar, at the top right of the screen';
     if (platform === 'win32')
@@ -94,4 +96,20 @@ export function stepText(step, shortcuts, platform) {
     return step.text
         .replace(/\{tray\}/g, trayName(platform))
         .replace(/\{([a-z-]+)\}/g, (_m, name) => shortcutLabel(shortcuts[name], platform));
+}
+
+// Whether the user did what a step asks, from the widget's state when the
+// step began and now: {openList, corner, x, y, hidden, ghost}. seen holds
+// whether hidden and ghost were on at any point since.
+export function tourTried(kind, start, now, seen) {
+    if (kind === 'list')
+        return Boolean(now.openList) && now.openList !== 'quick';
+    if (kind === 'quick')
+        return now.openList === 'quick';
+    if (kind === 'moved')
+        return now.corner !== start.corner || now.x !== start.x || now.y !== start.y;
+    // Turned on, then off again.
+    if (kind === 'hidden' || kind === 'ghost')
+        return Boolean(seen[kind]) && !now[kind];
+    return false;
 }

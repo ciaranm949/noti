@@ -36,3 +36,17 @@
 .noti-heading { font-size: 11px; font-weight: bold; padding: 4px 0 2px 2px; }
 .noti-widget.strip .noti-mini { spacing: 10px; height: 20px; }
 .noti-widget.strip .noti-mini-count { padding: 0; font-size: 12px; }
+/* The welcome panel and tour, beside the widget. */
+.noti-welcome { width: 360px; padding: 18px 20px 14px; border-radius: 14px; border: 1px solid transparent; spacing: 4px; }
+.noti-welcome-title { font-size: 17px; font-weight: bold; padding-bottom: 2px; }
+.noti-welcome-text { font-size: 13px; padding-bottom: 6px; }
+.noti-welcome-count { font-size: 11px; }
+.noti-welcome-heading { font-size: 10px; font-weight: bold; letter-spacing: 1px; padding-top: 10px; }
+.noti-welcome-row { spacing: 10px; padding: 3px 0; }
+.noti-welcome-name { font-size: 13px; }
+.noti-welcome-hint { font-size: 11px; }
+.noti-welcome-check { font-size: 13px; font-weight: bold; width: 14px; }
+.noti-welcome-swatch { width: 26px; height: 16px; border-radius: 8px; }
+.noti-welcome-try { font-size: 12px; padding: 9px 11px; border: 1px solid transparent; border-radius: 8px; }
+.noti-welcome-button { padding: 5px 12px; border-radius: 7px; font-size: 12px; }
+.noti-welcome-footer { spacing: 8px; padding-top: 14px; }

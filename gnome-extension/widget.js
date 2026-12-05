@@ -39,6 +39,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/localrows.js
 // @include core/mstodo.js
 // @include core/common.js
+// @include core/tour.js
 
 // Updates are event driven. This slow poll only recovers from missed events.
 const SAFETY_POLL_SECONDS = 30;
@@ -365,6 +366,7 @@ export default class NotiWidget {
         this._stopRinging();
         this._stopHoverWatch();
         this._stopAutoHide();
+        this._closeWelcome();
         if (this._quickOn)
             this._quickKeys(false);
         this._glow?.destroy();
@@ -601,6 +603,10 @@ export default class NotiWidget {
         }
         const item = (id, text, note, status, action, icon) =>
             ({id, text, note, status, icon: icon ?? statusIcon(status), action});
+        if (this._tour) {
+            const lines = TOUR_LISTS[key];
+            return lines ? [{title: null, items: lines.map(([text, note, status]) => item(text, text, note, status, () => {}))}] : null;
+        }
         switch (key) {
         case 'teams': {
             if (this._webMode() !== 'live' || !this._web.teams.open)
@@ -1180,8 +1186,9 @@ export default class NotiWidget {
         this._ringing = call;
         this._visibleRows = new Set();
         for (const key of Object.keys(SOURCES)) {
-            const state = this._rowState(key, call);
-            const visible = state.available && !hiddenRows.includes(key) && !isSnoozed(snoozed, key, Date.now()) &&
+            // The tour shows its sample rows, whatever is hidden or snoozed.
+            const state = this._tour ? TOUR_ROWS[key] ?? {available: false, count: 0, kind: 'idle'} : this._rowState(key, call);
+            const visible = this._tour ? state.available : state.available && !hiddenRows.includes(key) && !isSnoozed(snoozed, key, Date.now()) &&
                 !(hideEmpty.includes(key) && rowIsEmpty(state));
             const n = state.count;
             this._counts[key] = n;
@@ -1211,6 +1218,9 @@ export default class NotiWidget {
                 mini.chip.label.text = `${running}`;
             }
 
+            // Sample rows never alert, and are not counted in the daily summary.
+            if (this._tour)
+                continue;
             if (this._pulseArmed && visible && n > (this._prevCounts[key] ?? 0)) {
                 this._tally[key] = (this._tally[key] ?? 0) + n - (this._prevCounts[key] ?? 0);
                 this._pulse(key, state.kind === 'urgent' || state.kind === 'ringing');
@@ -1590,6 +1600,12 @@ export default class NotiWidget {
             menu.close();
         };
         menu.addMenuItem(settingsItem);
+        const tourItem = new PopupMenu.PopupMenuItem('Take the tour…');
+        tourItem.activate = () => {
+            menu.close();
+            this._openWelcome('tour');
+        };
+        menu.addMenuItem(tourItem);
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         addSwitch(menu, 'Show widget', 'show', state => this._settings.set_boolean('hidden', !state));
@@ -2112,19 +2128,284 @@ export default class NotiWidget {
 
     // The one time setup after an install: connects Claude Code and Codex
     // when installed, adds the terminal hook to the shell's startup file and
-    // takes the GitHub token from the GitHub CLI. Undo is on the Setup page.
+    // takes the GitHub token from the GitHub CLI. Then the welcome panel
+    // shows what was done, with Undo, and offers the tour.
     async _autoSetup() {
         if (this._settings.get_string('auto-setup'))
             return;
         this._settings.set_string('auto-setup', this._metadata['version-name']);
         try {
-            const done = JSON.parse(await run(this._cliArgv('setup', 'run'), this._cancellable, 30));
+            await run(this._cliArgv('setup', 'run'), this._cancellable, 30);
             this._checkHooks();
-            if (done.length > 0)
-                this._notify('Noti set itself up', `${done.join(', ')}. Undo any of it in Settings, Setup.`);
         } catch (e) {
             console.error(`noti: setup: ${e.message}`);
         }
+        // The welcome panel says what was done, so there is no notification.
+        if (this._actor)
+            this._openWelcome();
+    }
+
+    // Welcome and tour
+
+    // A panel beside the widget: after the first run it shows what Noti set
+    // up and what is left, then offers the tour. From the menu it starts at
+    // the tour. It sits in the shell rather than the settings window, so
+    // the widget can be tried while it shows.
+    async _openWelcome(start = null) {
+        if (this._welcome) {
+            if (start === 'tour' && this._welcomeStep < 0)
+                this._welcomeGo(0);
+            return;
+        }
+        this._welcome = new St.BoxLayout({style_class: 'noti-welcome', vertical: true, reactive: true});
+        this._welcome.connectObject('notify::width', () => this._placeWelcome(), 'notify::height', () => this._placeWelcome(), this);
+        Main.layoutManager.addTopChrome(this._welcome);
+        this._welcomeStep = -1;
+        this._welcomeItems = [];
+        this._welcomeError = '';
+        if (start === 'tour') {
+            this._welcomeGo(0);
+            return;
+        }
+        this._drawWelcome();
+        this._welcomeItems = await this._readWelcomeItems();
+        this._drawWelcome();
+    }
+
+    _closeWelcome() {
+        this._stopTourWatch();
+        if (this._welcome) {
+            Main.layoutManager.removeChrome(this._welcome);
+            this._welcome.destroy();
+            this._welcome = null;
+        }
+        if (this._tour)
+            this._setTour(false);
+    }
+
+    // The widget shows sample rows while the tour runs, in plain view so
+    // each step can be tried.
+    _setTour(on) {
+        this._tour = on;
+        if (on) {
+            this._settings.set_boolean('hidden', false);
+            this._settings.set_boolean('ghost', false);
+        }
+        this._openList = null;
+        this._refresh();
+    }
+
+    _welcomeGo(step) {
+        if (this._welcomeStep < 0 && step >= 0)
+            this._setTour(true);
+        this._welcomeStep = step;
+        this._drawWelcome();
+    }
+
+    // Beside the widget, on the side towards the middle of the screen.
+    _placeWelcome() {
+        const panel = this._welcome;
+        if (!panel || !this._actor)
+            return;
+        const monitor = this._monitor();
+        const area = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
+        const [wx, wy] = this._shownPosition();
+        const [ww] = this._actor.get_size();
+        const [pw, ph] = panel.get_size();
+        const gap = 24;
+        const right = wx + ww / 2 > area.x + area.width / 2;
+        const x = right ? wx - pw - gap : wx + ww + gap;
+        panel.set_position(
+            Math.round(Math.min(Math.max(x, area.x), area.x + area.width - pw)),
+            Math.round(Math.min(Math.max(wy, area.y), area.y + area.height - ph)));
+    }
+
+    // Setup Noti can do, as on the Setup page: [{key, name, hint, state,
+    // ask}]. A step with ask needs the user's password, so it waits for a click.
+    async _readWelcomeItems() {
+        let status = {};
+        try {
+            status = JSON.parse(await run(this._cliArgv('setup', 'status'), this._cancellable, 20));
+        } catch (e) {
+            console.error(`noti: setup status: ${e.message}`);
+        }
+        const hook = info => (!info?.installed ? 'unavailable' : (info.connected ? 'done' : 'todo'));
+        const item = (key, name, hint, state, ask = false) => ({key, name, hint, state, ask});
+        return [
+            item('claude', 'Claude Code', 'Sessions report to Noti, so you see which need you.', hook(status.claude)),
+            item('codex', 'Codex', 'Sessions report to Noti. Codex asks you to approve the hook once.', hook(status.codex)),
+            item('shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs.',
+                !status.shell?.shell ? 'unavailable' : (status.shell.installed ? 'done' : 'todo')),
+            item('github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
+                this._config.github.token ? 'done' : (status.gh?.available ? 'todo' : 'unavailable')),
+            item('chrome', 'Chrome extension', 'Teams, Outlook, mail and chat tabs. Chrome takes it from a system policy, so this asks for your password.',
+                this._chromePolicyOk || this._webMode() === 'live' ? 'done' : 'todo', true),
+        ].filter(i => i.state !== 'unavailable');
+    }
+
+    async _welcomeSetup(key, on) {
+        this._welcomeError = '';
+        try {
+            if (key === 'claude' || key === 'codex')
+                await run(this._cliArgv(on ? 'connect' : 'disconnect', key), this._cancellable, 20);
+            else if (key === 'shell')
+                await run(this._cliArgv('setup', on ? 'shell' : 'no-shell'), this._cancellable, 20);
+            else if (key === 'github')
+                await run(this._cliArgv('setup', 'github'), this._cancellable, 20);
+            else if (key === 'chrome')
+                await this._installChrome();
+        } catch (e) {
+            this._welcomeError = `Could not set that up: ${e.message}`;
+        }
+        this._config = this._loadConfig();
+        this._checkHooks();
+        this._refresh();
+        if (!this._welcome)
+            return;
+        this._welcomeItems = await this._readWelcomeItems();
+        this._drawWelcome();
+    }
+
+    // Drawn again for each page and step. Colours come from the theme, on
+    // its solid background so the text stays readable.
+    _drawWelcome() {
+        const panel = this._welcome;
+        if (!panel)
+            return;
+        this._stopTourWatch();
+        panel.destroy_all_children();
+        const t = this._palette();
+        const solid = (THEMES[this._settings.get_string('theme')] ?? THEMES.dark).bg;
+        panel.style = `background-color: ${solid}; border-color: ${t.border};`;
+        const label = (text, styleClass, color = t.text) => {
+            const widget = new St.Label({text, style_class: styleClass, style: `color: ${color};`, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+            widget.clutter_text.line_wrap = true;
+            widget.clutter_text.ellipsize = 0;
+            return widget;
+        };
+        const primaryStyle = `background-color: ${t.accent}; color: ${t.accentText}; border: 1px solid ${t.accent};`;
+        const plainStyle = `color: ${t.text}; border: 1px solid ${t.border};`;
+        const button = (text, onClick, primary = false) => {
+            const widget = new St.Button({
+                label: text, style_class: 'noti-welcome-button', style: primary ? primaryStyle : plainStyle,
+                can_focus: true, y_align: Clutter.ActorAlign.CENTER,
+            });
+            widget.connect('clicked', () => onClick(widget));
+            return widget;
+        };
+        const row = (...children) => {
+            const box = new St.BoxLayout({style_class: 'noti-welcome-row'});
+            for (const child of children.filter(Boolean))
+                box.add_child(child);
+            return box;
+        };
+        const footer = new St.BoxLayout({style_class: 'noti-welcome-footer'});
+        const spacer = () => new St.Widget({x_expand: true});
+
+        if (this._welcomeStep < 0) {
+            const done = this._welcomeItems.filter(i => i.state === 'done');
+            const todo = this._welcomeItems.filter(i => i.state === 'todo');
+            panel.add_child(label('Welcome to Noti', 'noti-welcome-title'));
+            panel.add_child(label('A small widget that shows what needs you, from your apps, agents, builds and tasks.', 'noti-welcome-text', t.dim));
+            if (done.length > 0) {
+                panel.add_child(label('NOTI SET ITSELF UP', 'noti-welcome-heading', t.dim));
+                for (const item of done) {
+                    panel.add_child(row(new St.Label({text: '✓', style_class: 'noti-welcome-check', style: `color: ${t.ok};`, y_align: Clutter.ActorAlign.CENTER}),
+                        label(item.name, 'noti-welcome-name'),
+                        ['claude', 'codex', 'shell'].includes(item.key) ? button('Undo', () => this._welcomeSetup(item.key, false)) : null));
+                }
+            }
+            panel.add_child(label(todo.length > 0 ? 'A FEW THINGS NEED YOU' : 'NOTHING ELSE NEEDS YOU', 'noti-welcome-heading', t.dim));
+            for (const item of todo) {
+                const text = new St.BoxLayout({vertical: true, x_expand: true});
+                text.add_child(label(item.name, 'noti-welcome-name'));
+                text.add_child(label(item.hint, 'noti-welcome-hint', t.dim));
+                panel.add_child(row(text, button(item.ask ? 'Allow' : 'Set up', widget => {
+                    widget.reactive = false;
+                    this._welcomeSetup(item.key, true);
+                }, true)));
+            }
+            if (todo.length === 0)
+                panel.add_child(label('Connect services such as Jira, Linear or your calendar any time in Settings.', 'noti-welcome-hint', t.dim));
+            if (this._welcomeError)
+                panel.add_child(label(this._welcomeError, 'noti-welcome-hint', t.urgent));
+            footer.add_child(button('Skip the tour', () => this._closeWelcome()));
+            footer.add_child(spacer());
+            footer.add_child(button('Take the tour', () => this._welcomeGo(0), true));
+            panel.add_child(footer);
+            return;
+        }
+
+        const shortcuts = Object.fromEntries(SHORTCUTS.map(([name]) => {
+            const accelerator = this._settings.get_strv(name)[0];
+            return [name, accelerator ? acceleratorLabel(accelerator) : ''];
+        }));
+        const steps = TOUR_STEPS;
+        const step = steps[this._welcomeStep];
+        const last = this._welcomeStep === steps.length - 1;
+        panel.add_child(label(`Step ${this._welcomeStep + 1} of ${steps.length}`, 'noti-welcome-count', t.dim));
+        panel.add_child(label(step.title, 'noti-welcome-title'));
+        panel.add_child(label(stepText(step, shortcuts, 'gnome'), 'noti-welcome-text'));
+        if (step.legend) {
+            for (const [color, text] of [[t.urgent, 'Needs you now'], [t.accent, 'Worth a look'], [t.ghost, 'Running'], [t.dim, 'Quiet']]) {
+                const swatch = new St.Widget({style_class: 'noti-welcome-swatch', style: `background-color: ${color};`, y_align: Clutter.ActorAlign.CENTER});
+                panel.add_child(row(swatch, label(text, 'noti-welcome-name')));
+            }
+        }
+        const next = button(last ? 'Finish' : 'Next', () => (last ? this._closeWelcome() : this._welcomeGo(this._welcomeStep + 1)), !step.try);
+        if (step.try) {
+            const box = label('Try it now. This step ticks itself off when you do.', 'noti-welcome-try', t.dim);
+            box.style += ` border-color: ${t.border};`;
+            panel.add_child(box);
+            this._startTourWatch(step.try, () => {
+                box.text = '✓ Done';
+                box.style = `color: ${t.ok}; border-color: ${t.ok};`;
+                next.style = primaryStyle;
+            });
+        }
+        if (step.action === 'auto-hide') {
+            const text = () => (this._settings.get_boolean('auto-hide') ? 'Auto hide is on' : 'Turn on auto hide');
+            panel.add_child(row(button(text(), widget => {
+                this._settings.set_boolean('auto-hide', !this._settings.get_boolean('auto-hide'));
+                widget.label = text();
+            }), spacer()));
+        }
+        if (step.action === 'settings')
+            panel.add_child(row(button('Open Settings', () => this._openSettings('setup')), spacer()));
+        if (!last)
+            footer.add_child(button('End tour', () => this._closeWelcome()));
+        footer.add_child(spacer());
+        if (this._welcomeStep > 0)
+            footer.add_child(button('Back', () => this._welcomeGo(this._welcomeStep - 1)));
+        footer.add_child(next);
+        panel.add_child(footer);
+    }
+
+    // Watches for the change a step asks the user to try.
+    _startTourWatch(kind, onDone) {
+        const s = this._settings;
+        const state = () => ({
+            openList: this._openList, corner: s.get_int('corner'), x: s.get_int('x'), y: s.get_int('y'),
+            hidden: s.get_boolean('hidden'), ghost: s.get_boolean('ghost'),
+        });
+        const start = state();
+        const seen = {};
+        this._tourWatch = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
+            const now = state();
+            seen.hidden ||= now.hidden;
+            seen.ghost ||= now.ghost;
+            if (!tourTried(kind, start, now, seen))
+                return GLib.SOURCE_CONTINUE;
+            this._tourWatch = 0;
+            onDone();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _stopTourWatch() {
+        if (this._tourWatch)
+            GLib.source_remove(this._tourWatch);
+        this._tourWatch = 0;
     }
 
     // Looking at a finished session clears its done badge. Its terminal or

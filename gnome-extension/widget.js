@@ -2211,7 +2211,8 @@ export default class NotiWidget {
         const [wx, wy] = this._shownPosition();
         const [ww] = this._actor.get_size();
         // The shell keeps the size of the page before, so the size is set
-        // from what this page needs.
+        // from what this page needs, measured with the last size cleared.
+        panel.set_size(-1, -1);
         const [, pw] = panel.get_preferred_width(-1);
         const [, ph] = panel.get_preferred_height(pw);
         panel.set_size(pw, ph);

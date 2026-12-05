@@ -1,0 +1,115 @@
+// The integrations as the settings windows show them: in categories, each
+// with a line about what it shows and words to search by. page is the
+// settings page that sets it up; several share one, such as the mail and
+// chat apps the Chrome extension reads. platforms, when given, limits an
+// integration to those systems: darwin, win32, linux or gnome.
+
+export const CATEGORIES = [
+    {key: 'chat', name: 'Chat and mail'},
+    {key: 'meetings', name: 'Meetings'},
+    {key: 'developer', name: 'Developer tools'},
+    {key: 'agents', name: 'AI agents and terminal'},
+    {key: 'tasks', name: 'Tasks and projects'},
+    {key: 'computer', name: 'This computer'},
+];
+
+const CHROME = 'Through the Chrome extension.';
+
+export const CATALOG = [
+    {key: 'teams', page: 'chrome', name: 'Microsoft Teams', icon: 'teams', category: 'chat',
+        about: 'Unread chats and mentions, and incoming calls with the caller\'s name.', words: 'microsoft office 365 chat call mentions'},
+    {key: 'outlook', page: 'chrome', name: 'Outlook', icon: 'outlook', category: 'chat',
+        about: 'Unread mail in Outlook, and your Outlook calendar for meetings.', words: 'microsoft office 365 email mail inbox hotmail'},
+    {key: 'gmail', page: 'chrome', name: 'Gmail', icon: 'mail', category: 'chat',
+        about: `Unread mail in a Gmail tab. ${CHROME}`, words: 'google email mail inbox'},
+    {key: 'slack', page: 'chrome', name: 'Slack', icon: 'chat', category: 'chat',
+        about: `Unread messages in a Slack tab. ${CHROME}`, words: 'chat messages channels'},
+    {key: 'discord', page: 'chrome', name: 'Discord', icon: 'chat', category: 'chat',
+        about: `Unread messages in a Discord tab. ${CHROME}`, words: 'chat messages servers'},
+    {key: 'whatsapp', page: 'chrome', name: 'WhatsApp', icon: 'chat', category: 'chat',
+        about: `Unread chats in WhatsApp Web. ${CHROME}`, words: 'chat messages phone'},
+    {key: 'telegram', page: 'chrome', name: 'Telegram', icon: 'chat', category: 'chat',
+        about: `Unread chats in Telegram Web. ${CHROME}`, words: 'chat messages'},
+    {key: 'apps', page: 'apps', name: 'App badges', icon: 'apps', category: 'chat',
+        about: 'The unread badge of any other app, such as Signal or a mail app.', words: 'signal dock taskbar badge notifications desktop apps'},
+    {key: 'calendar', page: 'calendar', name: 'Calendar', icon: 'meeting', category: 'meetings',
+        about: 'A countdown to your next meeting, and a reminder five minutes before.', words: 'google calendar ical ics outlook meetings events zoom'},
+    {key: 'github', page: 'github', name: 'GitHub', icon: 'prs', category: 'developer',
+        about: 'Pull requests with failing checks, reviews asked of you and failed Actions runs.', words: 'git pull requests pr code review actions ci'},
+    {key: 'gitlab', page: 'gitlab', name: 'GitLab', icon: 'prs', category: 'developer',
+        about: 'Merge requests that need your review, and failed pipelines.', words: 'git merge requests mr pipelines ci'},
+    {key: 'jenkins', page: 'jenkins', name: 'Jenkins', icon: 'jenkins', category: 'developer',
+        about: 'Failed and running builds.', words: 'ci builds jobs pipelines'},
+    {key: 'sentry', page: 'sentry', name: 'Sentry', icon: 'bug', category: 'developer',
+        about: 'New and unresolved errors in your projects.', words: 'errors crashes exceptions monitoring'},
+    {key: 'vercel', page: 'vercel', name: 'Vercel', icon: 'deploy', category: 'developer',
+        about: 'Failed and running deployments.', words: 'deploy deployments hosting'},
+    {key: 'netlify', page: 'netlify', name: 'Netlify', icon: 'deploy', category: 'developer',
+        about: 'Failed and running deploys.', words: 'deploy deployments hosting'},
+    {key: 'pagerduty', page: 'pagerduty', name: 'PagerDuty', icon: 'alert', category: 'developer',
+        about: 'Open incidents assigned to you.', words: 'incidents on call alerts oncall'},
+    {key: 'claude', page: 'agents', name: 'Claude Code', icon: 'claude', category: 'agents',
+        about: 'Whether each session is working, waiting for you or done.', words: 'anthropic ai agent sessions hooks'},
+    {key: 'codex', page: 'agents', name: 'Codex', icon: 'codex', category: 'agents',
+        about: 'Whether each session is working, waiting for you or done.', words: 'openai ai agent sessions hooks'},
+    {key: 'herdr', page: 'agents', name: 'herdr', icon: 'agents', category: 'agents',
+        about: 'Coding agents in herdr, on this computer and your other machines.', words: 'agents terminal panes workspaces remote ai'},
+    {key: 'terminal', page: 'setup', name: 'Terminal commands', icon: 'jobs', category: 'agents',
+        about: 'Commands that run longer than ten seconds, then whether they passed.', words: 'shell zsh bash fish powershell jobs noti command scripts builds'},
+    {key: 'ticktick', page: 'ticktick', name: 'TickTick', icon: 'tasks', category: 'tasks',
+        about: 'Tasks due today, and overdue ones.', words: 'todo to do tasks lists'},
+    {key: 'todoist', page: 'todoist', name: 'Todoist', icon: 'tasks', category: 'tasks',
+        about: 'Tasks due today, and overdue ones.', words: 'todo to do tasks lists'},
+    {key: 'mstodo', page: 'mstodo', name: 'Microsoft To Do', icon: 'tasks', category: 'tasks',
+        about: 'Tasks due today, and overdue ones.', words: 'todo to do tasks lists microsoft office 365'},
+    {key: 'reminders', page: 'system', name: 'Apple Reminders', icon: 'tasks', category: 'tasks', platforms: ['darwin'],
+        about: 'Reminders due today, and overdue ones.', words: 'todo to do tasks apple mac'},
+    {key: 'asana', page: 'asana', name: 'Asana', icon: 'tasks', category: 'tasks',
+        about: 'Tasks assigned to you that are due.', words: 'todo tasks projects'},
+    {key: 'linear', page: 'linear', name: 'Linear', icon: 'issue', category: 'tasks',
+        about: 'Issues assigned to you.', words: 'issues tickets bugs projects'},
+    {key: 'jira', page: 'jira', name: 'Jira', icon: 'issue', category: 'tasks',
+        about: 'Issues assigned to you.', words: 'atlassian issues tickets bugs projects'},
+    {key: 'notion', page: 'notion', name: 'Notion', icon: 'tasks', category: 'tasks',
+        about: 'Tasks from a Notion database that are due.', words: 'database tasks projects notes'},
+    {key: 'system', page: 'system', name: 'System', icon: 'system', category: 'computer',
+        about: 'Low battery, a nearly full disk and a dropped VPN.', words: 'battery disk storage vpn network'},
+];
+
+// The integrations offered on a system.
+export function catalogFor(platform) {
+    return CATALOG.filter(i => !i.platforms || i.platforms.includes(platform));
+}
+
+// The text a search looks in: the name, the line about it, its category
+// and its search words.
+export function searchText(item) {
+    const category = CATEGORIES.find(c => c.key === item.category)?.name ?? '';
+    return `${item.name} ${item.about} ${item.words} ${category}`.toLowerCase();
+}
+
+// Whether a search matches: every word must appear in the text. The
+// settings window repeats these two lines, as it cannot import this file.
+export function searchMatches(text, query) {
+    return String(query ?? '').toLowerCase().split(/\s+/).filter(Boolean).every(word => text.includes(word));
+}
+
+export function searchCatalog(items, query) {
+    return items.filter(item => searchMatches(searchText(item), query));
+}
+
+// What an integration's status text means: on (working), todo (it needs
+// setting up), off (turned off), missing (not on this computer) or problem
+// (it was set up but fails).
+export function statusKind(text) {
+    const value = String(text ?? '');
+    if (value === 'off')
+        return 'off';
+    if (/^(set up|add a token|sign in|connect)$/.test(value) || value === '')
+        return 'todo';
+    if (/^(not installed|Mac only)$/.test(value))
+        return 'missing';
+    if (/^(connected|installed|checking…|all fine|none due|none yet|Outlook|in Chrome)/.test(value) || /^\d/.test(value) || /links?$/.test(value))
+        return 'on';
+    return 'problem';
+}

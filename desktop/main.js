@@ -25,6 +25,8 @@ import {ALERT_RULES, LAYOUTS, SNOOZES, isSnoozed, orderRows} from './shared/core
 import {SESSION_APPS} from './shared/core/sessions.js';
 import {THEMES, paletteFor} from './shared/core/themes.js';
 import {TOUR_STEPS, stepText} from './shared/core/tour.js';
+import {CATEGORIES, catalogFor, searchText, statusKind} from './shared/core/catalog.js';
+import {WEB_APPS} from './shared/core/webapps.js';
 import {makeBundle, readBundle} from './shared/core/transfer.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -766,7 +768,7 @@ class NotiApp {
             return;
         }
         const win = new BrowserWindow({
-            width: 860, height: 640, minWidth: 640, minHeight: 440, title: 'Noti settings', autoHideMenuBar: true, show: false,
+            width: 920, height: 680, minWidth: 680, minHeight: 440, title: 'Noti settings', autoHideMenuBar: true, show: false,
             webPreferences: {preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false},
         });
         this.settingsWindow = win;
@@ -871,6 +873,42 @@ class NotiApp {
         return {openList: this.model.openList, corner: s.get('corner'), x: s.get('x'), y: s.get('y'), hidden: s.get('hidden'), ghost: s.get('ghost')};
     }
 
+    // The integrations page's cards: each one in the catalogue with its
+    // status text, what that means (on, todo, off, missing or problem) and
+    // the text a search looks in.
+    integrationCards() {
+        const chrome = this.model.webLive();
+        const card = (item, text, kind = statusKind(text)) => ({...item, text, kind, search: searchText(item)});
+        return catalogFor(process.platform).map(item => {
+            if (item.key === 'teams' || item.key === 'outlook') {
+                if (chrome)
+                    return card(item, 'in Chrome', 'on');
+                if (!this.desktop.supported)
+                    return card(item, 'set up', 'todo');
+                // Without the extension Noti reads the desktop app.
+                const [text] = this.desktop.status();
+                if (text === 'allow Accessibility')
+                    return card(item, text, 'todo');
+                return /^cannot/.test(text) ? card(item, text, 'problem') : card(item, 'desktop app', 'on');
+            }
+            if (WEB_APPS[item.key])
+                return chrome ? card(item, 'in Chrome', 'on') : card(item, 'set up', 'todo');
+            if (item.key === 'herdr')
+                return this.model.herdr.missing ? card(item, 'not installed', 'missing') : card(item, 'installed', 'on');
+            if (item.key === 'terminal') {
+                const state = this.setupItems().find(i => i.key === 'shell')?.state;
+                if (state === 'unavailable')
+                    return card(item, 'not available', 'missing');
+                return card(item, state === 'done' ? 'connected' : 'set up');
+            }
+            const [text] = this.model.integrationStatus(item.key);
+            // The calendar is off until Outlook or a link is chosen.
+            if (item.key === 'calendar' && text === 'off')
+                return card(item, 'set up', 'todo');
+            return card(item, text);
+        });
+    }
+
     // Everything the settings window shows.
     settingsData() {
         const displays = screen.getAllDisplays();
@@ -901,6 +939,8 @@ class NotiApp {
             mstodoSignedIn: Boolean(this.model.readData('mstodo.json')?.refresh_token),
             ticktickSignedIn: Boolean(this.model.readData('ticktick.json')?.access_token),
             chromeConnected: this.model.webLive(),
+            categories: CATEGORIES,
+            integrations: this.integrationCards(),
             openAtLogin: openAtLogin(),
             desktopSupported: this.desktop.supported,
         };

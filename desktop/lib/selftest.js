@@ -220,7 +220,7 @@ export async function selfTest(noti, dir) {
         const saved = file.github.token === 'ghp_selftest' && file.github.drafts === false && file.github.mine === undefined && !('unknown' in file.github);
         const mode = process.platform === 'win32' ? 0o600 : fs.statSync(noti.configPath()).mode & 0o777;
         const live = model.config.github.token === 'ghp_selftest' && model.config.jenkins.jobs.length === 2;
-        for (const section of ['appearance', 'setup', 'rows', 'alerts', 'system', 'github', 'ticktick', 'agents']) {
+        for (const section of ['appearance', 'setup', 'integrations', 'rows', 'alerts', 'system', 'github', 'ticktick', 'agents']) {
             noti.openSettings(section);
             await sleep(900);
             if (section !== 'agents') {
@@ -238,6 +238,52 @@ export async function selfTest(noti, dir) {
         const drawn = /Claude and Codex|Connect/.test(text);
         noti.settingsWindow.close();
         report('settings', saved && mode === 0o600 && live && drawn, `saved=${saved} mode=${mode.toString(8)} live=${live} page drawn=${drawn}`);
+    });
+
+    // The integrations page: cards in categories, a search that narrows them,
+    // and a card that opens its page with a way back.
+    await attempt('integrations', async () => {
+        // The window the last check closed goes away a moment later.
+        await sleep(1000);
+        noti.openSettings('integrations');
+        await sleep(1200);
+        const page = noti.settingsWindow.webContents;
+        const run = code => page.executeJavaScript(code);
+        const count = () => run('document.querySelectorAll(".integration").length');
+        const all = await count();
+        const categories = await run('[...document.querySelectorAll("h2.category")].map(h => h.textContent).join("|")');
+        const type = async text => {
+            await run(`(() => { const s = document.querySelector("input.search"); s.value = ${JSON.stringify(text)}; s.dispatchEvent(new Event("input")); })()`);
+            await sleep(200);
+        };
+        await type('slack');
+        const slack = await run('[...document.querySelectorAll(".integration .title > span:first-child")].map(s => s.textContent).join(",")');
+        await type('email');
+        const email = await count();
+        await type('nothing like this');
+        const empty = await run('document.querySelector(".empty") !== null');
+        await type('');
+        await run('[...document.querySelectorAll(".chip")].find(c => c.textContent.startsWith("Developer tools")).click()');
+        await sleep(200);
+        const developer = await count();
+        try {
+            const image = await Promise.race([page.capturePage(), sleep(3000).then(() => {
+                throw new Error('capture timed out');
+            })]);
+            fs.writeFileSync(path.join(dir, 'settings-integrations-developer.png'), image.toPNG());
+        } catch (e) {
+            report('shot settings-integrations-developer', false, e.message);
+        }
+        await run('[...document.querySelectorAll(".integration")].find(c => c.textContent.startsWith("Jenkins")).click()');
+        await sleep(300);
+        const opened = await run('document.querySelector("h1").textContent');
+        await run('document.querySelector("button.back").click()');
+        await sleep(300);
+        const back = await run('document.querySelector("h1").textContent');
+        noti.settingsWindow.close();
+        const ok = all >= 25 && categories.startsWith('Chat and mail|Meetings|Developer tools') && slack === 'Slack' && email === 2 && empty &&
+            developer === 7 && opened === 'Jenkins' && back === 'Integrations';
+        report('integrations', ok, `cards=${all} categories=${categories} slack=${slack} email=${email} empty=${empty} developer=${developer} opened=${opened} back=${back}`);
     });
 
     // The welcome window, then the tour with its sample rows in place of

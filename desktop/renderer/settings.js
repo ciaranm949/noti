@@ -3,6 +3,8 @@
 // settings file by hand.
 let data = null;
 let current = new URLSearchParams(location.search).get('section') || 'appearance';
+// The integrations page's search and category, kept while moving between pages.
+const browse = {query: '', category: 'all'};
 const nav = document.getElementById('nav');
 const page = document.getElementById('page');
 
@@ -130,7 +132,88 @@ function testButton(name, label = 'Test connection') {
     return el('div', {class: 'row-actions'}, button, result);
 }
 
+// What a card's status pill says for each kind of status.
+const KIND_LABELS = {todo: 'Set up', off: 'Off'};
+
+// The same rule as searchMatches in core/catalog.js.
+function matches(text, query) {
+    return query.toLowerCase().split(/\s+/).filter(Boolean).every(word => text.includes(word));
+}
+
+function integrationCard(item) {
+    const glyph = el('span', {class: 'glyph'});
+    glyph.style.setProperty('-webkit-mask-image', `url(../shared/icons/${item.icon}-symbolic.svg)`);
+    return el('button', {class: `integration ${item.kind}`, onclick: () => show(item.page)},
+        el('span', {class: 'icon'}, glyph),
+        el('span', {class: 'body'},
+            el('span', {class: 'title'}, el('span', {}, item.name), el('span', {class: `pill ${item.kind}`}, KIND_LABELS[item.kind] ?? item.text)),
+            el('span', {class: 'about'}, item.about)));
+}
+
+// Every integration as a card, in categories, with a search and a row of
+// category buttons. Typing redraws only the cards, so the search keeps focus.
+function integrationsPage() {
+    const results = el('div');
+    const chips = el('div', {class: 'chips'});
+    const connected = item => item.kind === 'on' || item.kind === 'problem';
+    const draw = () => {
+        const found = data.integrations.filter(item => matches(item.search, browse.query));
+        const choices = [['all', 'All', found.length], ['connected', 'Connected', found.filter(connected).length],
+            ...data.categories.map(c => [c.key, c.name, found.filter(i => i.category === c.key).length])];
+        chips.replaceChildren(...choices.map(([key, name, n]) =>
+            el('button', {class: `chip${browse.category === key ? ' current' : ''}`, onclick: () => {
+                browse.category = key;
+                draw();
+            }}, name, el('span', {class: 'n'}, `${n}`))));
+        const shown = found.filter(item => browse.category === 'all' || (browse.category === 'connected' ? connected(item) : item.category === browse.category));
+        if (shown.length === 0) {
+            results.replaceChildren(el('div', {class: 'empty'},
+                el('p', {}, browse.query ? `Nothing matches "${browse.query}"${browse.category === 'all' ? '' : ' here'}.` : 'Nothing here yet.'),
+                el('p', {class: 'dim'}, 'App badges shows the unread badge of any app on this computer, and the noti command reports any script or terminal command.'),
+                el('div', {class: 'row-actions'},
+                    el('button', {class: 'action', textContent: 'App badges', onclick: () => show('apps')}),
+                    el('button', {class: 'action', textContent: 'Terminal commands', onclick: () => show('setup')}))));
+            return;
+        }
+        // Grouped by category, unless one category is chosen.
+        const groups = browse.category === 'all' || browse.category === 'connected'
+            ? data.categories.map(c => [c.name, shown.filter(i => i.category === c.key)]).filter(([, items]) => items.length > 0)
+            : [[null, shown]];
+        results.replaceChildren(...groups.flatMap(([title, items]) => [
+            title ? el('h2', {class: 'category'}, title) : null,
+            el('div', {class: 'cards'}, items.map(integrationCard)),
+        ]).filter(Boolean));
+    };
+    const search = el('input', {type: 'search', class: 'search', value: browse.query, placeholder: 'Search, for example Slack, email or deploys',
+        autocomplete: 'off', spellcheck: false, oninput: () => {
+            browse.query = search.value;
+            draw();
+        }, onkeydown: event => {
+            if (event.key === 'Escape' && search.value) {
+                event.stopPropagation();
+                search.value = '';
+                browse.query = '';
+                draw();
+            }
+        }});
+    draw();
+    setTimeout(() => search.focus(), 0);
+    return [
+        el('h1', {}, 'Integrations'),
+        el('p', {class: 'lead'}, 'Connect what you use. Each one opens a page with a short guide and a Test button.'),
+        search, chips, results,
+    ];
+}
+
 const SECTIONS = {
+    integrations: {
+        name: 'All integrations',
+        status: () => {
+            const on = data.integrations.filter(i => i.kind === 'on' || i.kind === 'problem').length;
+            return [`${on} on`, on > 0];
+        },
+        build: integrationsPage,
+    },
     appearance: {
         name: 'Appearance',
         build: () => [
@@ -527,15 +610,27 @@ function statusTag(key) {
 
 const GROUPS = [
     ['Widget', ['setup', 'appearance', 'rows', 'alerts', 'backup']],
-    ['Integrations', ['chrome', 'system', 'github', 'jenkins', 'calendar', 'ticktick', 'mstodo', 'agents', 'apps']],
-    ['Services', []],
+    ['Integrations', ['integrations']],
 ];
+
+// Integration pages, which open from the integrations page and lead back to it.
+function integrationPages() {
+    return new Set(data.integrations.map(i => i.page).filter(page => page !== 'setup'));
+}
+
+// The pages of integrations that are on or have a problem, for the sidebar.
+function connectedPages() {
+    const pages = [];
+    for (const item of data.integrations) {
+        if ((item.kind === 'on' || item.kind === 'problem') && item.page !== 'setup' && !pages.includes(item.page))
+            pages.push(item.page);
+    }
+    return pages;
+}
 
 // One page per token based service, built from its description in core/providers/.
 function addProviderSections() {
-    const keys = [];
     for (const p of data.providers) {
-        keys.push(p.key);
         SECTIONS[p.key] = {
             name: p.name,
             status: () => {
@@ -559,19 +654,32 @@ function addProviderSections() {
             ],
         };
     }
-    GROUPS.find(g => g[0] === 'Services')[1] = keys;
 }
 
 function drawNav() {
     nav.replaceChildren();
+    const connected = connectedPages();
+    // An integration page that is not in the sidebar keeps All integrations lit.
+    const lit = integrationPages().has(current) && !connected.includes(current) ? 'integrations' : current;
+    const button = key => {
+        const section = SECTIONS[key];
+        let [text, ok] = section.status ? section.status() : ['', false];
+        // A failing integration says so briefly; its page has the details.
+        const problem = connected.includes(key) && data.integrations.some(i => i.page === key && i.kind === 'problem');
+        if (problem)
+            text = 'needs a look';
+        return el('button', {class: key === lit ? 'current' : '', onclick: () => show(key)},
+            el('span', {}, section.name), el('span', {class: `tag${problem ? ' bad' : (ok ? ' ok' : '')}`}, text));
+    };
     for (const [title, keys] of GROUPS) {
         nav.append(el('h3', {}, title));
-        for (const key of keys) {
-            const section = SECTIONS[key];
-            const [text, ok] = section.status ? section.status() : ['', false];
-            nav.append(el('button', {class: key === current ? 'current' : '', onclick: () => show(key)},
-                el('span', {}, section.name), el('span', {class: `tag${ok ? ' ok' : ''}`}, text)));
-        }
+        for (const key of keys)
+            nav.append(button(key));
+    }
+    if (connected.length > 0) {
+        nav.append(el('h3', {}, 'Connected'));
+        for (const key of connected)
+            nav.append(button(key));
     }
 }
 
@@ -580,17 +688,18 @@ function show(key) {
     const keep = key === current ? page.scrollTop : 0;
     current = SECTIONS[key] ? key : 'appearance';
     drawNav();
-    page.replaceChildren(...SECTIONS[current].build());
+    const back = integrationPages().has(current)
+        ? el('button', {class: 'back', textContent: '‹ All integrations', onclick: () => show('integrations')}) : null;
+    page.replaceChildren(...[back, ...SECTIONS[current].build()].filter(Boolean));
     page.scrollTop = keep;
 }
 
 window.noti.on('section', key => {
-    const map = {integrations: 'chrome', github: 'github', jenkins: 'jenkins', calendar: 'calendar', ticktick: 'ticktick', apps: 'apps'};
-    show(map[key] ?? key);
+    show(key);
 });
 
 window.noti.invoke('settings:get').then(value => {
     data = value;
     addProviderSections();
-    show(current === 'integrations' ? 'chrome' : current);
+    show(current);
 });

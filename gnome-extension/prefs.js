@@ -31,6 +31,7 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 // @include core/mstodo.js
 // @include core/common.js
 // @include core/transfer.js
+// @include core/catalog.js
 
 const TOKEN_URL = GITHUB_TOKEN_URL;
 const WEB_PORT_PREFS = 47821;
@@ -100,23 +101,27 @@ export default class NotiPreferences extends ExtensionPreferences {
         window.set_default_size(760, 700);
         window.set_search_enabled(true);
 
+        // Each integration's page opens on top of the Integrations page.
+        this._subpages = {
+            chrome: this._subpage(this._chromePage()),
+            system: this._subpage(this._systemPage()),
+            github: this._subpage(this._githubPage()),
+            jenkins: this._subpage(this._jenkinsPage()),
+            calendar: this._subpage(this._calendarPage()),
+            ticktick: this._subpage(this._ticktickPage()),
+            mstodo: this._subpage(this._mstodoPage()),
+            apps: this._subpage(this._appsPage()),
+        };
+        for (const provider of PROVIDER_LIST)
+            this._subpages[provider.key] = this._subpage(this._providerPage(provider));
         const pages = {
             setup: this._setupPage(),
             appearance: this._appearancePage(),
             rows: this._rowsPage(),
             alerts: this._alertsPage(),
-            chrome: this._chromePage(),
-            system: this._systemPage(),
-            github: this._githubPage(),
-            jenkins: this._jenkinsPage(),
-            calendar: this._calendarPage(),
-            ticktick: this._ticktickPage(),
-            mstodo: this._mstodoPage(),
-            apps: this._appsPage(),
+            integrations: this._integrationsPage(),
             backup: this._backupPage(),
         };
-        for (const provider of PROVIDER_LIST)
-            pages[provider.key] = this._providerPage(provider);
         for (const page of Object.values(pages))
             window.add(page);
 
@@ -124,7 +129,12 @@ export default class NotiPreferences extends ExtensionPreferences {
         try {
             const name = new TextDecoder().decode(GLib.file_get_contents(PAGE_FILE())[1]).trim();
             GLib.unlink(PAGE_FILE());
-            window.set_visible_page_name(pages[name] ? name : (name === 'integrations' ? 'github' : 'appearance'));
+            if (this._subpages[name]) {
+                window.set_visible_page_name('integrations');
+                window.push_subpage(this._subpages[name]);
+            } else {
+                window.set_visible_page_name(pages[name] ? name : 'appearance');
+            }
         } catch (_e) {
             // Opened without a page: the first one shows.
         }
@@ -134,6 +144,94 @@ export default class NotiPreferences extends ExtensionPreferences {
 
     _page(name, title, icon) {
         return new Adw.PreferencesPage({name, title, icon_name: icon});
+    }
+
+    // A page that opens on top of another, with a back button.
+    _subpage(page) {
+        const view = new Adw.ToolbarView({content: page});
+        view.add_top_bar(new Adw.HeaderBar());
+        return new Adw.NavigationPage({title: page.get_title(), tag: page.get_name(), child: view});
+    }
+
+    // Every integration, in categories, with a search. Each row opens the
+    // integration's page, or the Setup page for hooks and the terminal.
+    _integrationsPage() {
+        const page = this._page('integrations', 'Integrations', 'application-x-addon-symbolic');
+        const search = new Gtk.SearchEntry({placeholder_text: 'Search, for example Slack, email or deploys', hexpand: true});
+        const top = new Adw.PreferencesGroup({description: 'Connect what you use. Each one opens a page with a short guide and a Test button.'});
+        top.add(search);
+        page.add(top);
+        let status = {};
+        try {
+            status = JSON.parse(this._cli('setup', 'status') ?? '{}');
+        } catch (_e) {
+            status = {};
+        }
+        const rows = [];
+        const groups = [];
+        for (const category of CATEGORIES) {
+            const group = new Adw.PreferencesGroup({title: category.name});
+            for (const item of catalogFor('gnome').filter(i => i.category === category.key)) {
+                const row = new Adw.ActionRow({title: item.name, subtitle: item.about, activatable: true});
+                const file = Gio.File.new_for_path(GLib.build_filenamev([this.path, 'icons', `${item.icon}-symbolic.svg`]));
+                row.add_prefix(new Gtk.Image({gicon: new Gio.FileIcon({file}), pixel_size: 20}));
+                const on = this._integrationOn(item.key, status);
+                if (on)
+                    row.add_suffix(new Gtk.Label({label: on, css_classes: ['success', 'caption'], valign: Gtk.Align.CENTER}));
+                row.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
+                row.connect('activated', () => {
+                    if (this._subpages[item.page])
+                        this._window.push_subpage(this._subpages[item.page]);
+                    else
+                        this._window.set_visible_page_name(item.page);
+                });
+                group.add(row);
+                rows.push({row, group, text: searchText(item)});
+            }
+            groups.push(group);
+            page.add(group);
+        }
+        const empty = new Adw.PreferencesGroup({visible: false});
+        empty.add(new Adw.ActionRow({title: 'Nothing matches', subtitle: 'App badges shows the unread badge of any app, and the noti command reports any script or terminal command.'}));
+        page.add(empty);
+        search.connect('search-changed', () => {
+            const query = search.get_text();
+            for (const {row, text} of rows)
+                row.set_visible(searchMatches(text, query));
+            for (const group of groups)
+                group.set_visible(rows.some(r => r.group === group && r.row.get_visible()));
+            empty.set_visible(!groups.some(g => g.get_visible()));
+        });
+        this._integrationSearch = search;
+        return page;
+    }
+
+    // A short word for an integration that is set up, or an empty string.
+    // The widget knows more, such as whether a token works; this is what
+    // the settings file and the setup status say.
+    _integrationOn(key, status) {
+        const config = this._config;
+        if (key === 'claude' || key === 'codex')
+            return status[key]?.connected ? 'Connected' : '';
+        if (key === 'terminal')
+            return status.shell?.installed ? 'Connected' : '';
+        if (key === 'herdr')
+            return GLib.find_program_in_path('herdr') ? 'Installed' : '';
+        if (key === 'github')
+            return config.github.token && config.github.enabled !== false ? 'On' : '';
+        if (key === 'jenkins')
+            return config.jenkins.url ? 'On' : '';
+        if (key === 'calendar')
+            return (config.calendar.ics ?? []).length > 0 ? 'On' : '';
+        if (key === 'ticktick' || key === 'mstodo')
+            return config[key].clientId ? 'On' : '';
+        if (key === 'system')
+            return config.system.enabled !== false ? 'On' : '';
+        if (key === 'apps')
+            return config.appBadges.enabled !== false ? 'On' : '';
+        if (PROVIDERS[key])
+            return config[key].enabled !== false && providerConfigured(PROVIDERS[key], config[key]) ? 'On' : '';
+        return '';
     }
 
     // Numbered setup steps. Step text may use Pango markup, including links.

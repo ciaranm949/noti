@@ -154,6 +154,7 @@ export default class ShotsDriver extends Extension {
         report(`looks test: ${await this._looksTest(ext, web)}`);
         report(`qol test: ${await this._qolTest(ext)}`);
         report(`prefs test: ${await this._prefsTest(ext, shot, 'appearance')}`);
+        report(`prefs integrations test: ${await this._prefsTest(ext, shot, 'integrations')}`);
         report(`prefs github test: ${await this._prefsTest(ext, shot, 'github')}`);
         report(`prefs alerts test: ${await this._prefsTest(ext, shot, 'alerts')}`);
         report(`prefs setup test: ${await this._prefsTest(ext, shot, 'setup')}`);

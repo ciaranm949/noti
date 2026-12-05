@@ -76,6 +76,9 @@ if (isWindows)
 
 const SLIVER = 4;
 const AUTO_HIDE_DELAY_MS = 1200;
+// How long the pointer is away before an opened dot or compact widget goes
+// back to its small look.
+const COLLAPSE_DELAY_MS = 1500;
 const GLOW_WIDTH = 90;
 const GLOW_MS = 2600;
 
@@ -126,6 +129,7 @@ class NotiApp {
         this.createTray();
         this.model.on('view', () => {
             this.sendView();
+            this.watchCollapse();
             if (this.quickOn && this.model.openList !== 'quick')
                 this.quickKeys(false);
             if (this.model.glow !== this.seenGlow) {
@@ -166,6 +170,8 @@ class NotiApp {
 
     stop() {
         // The polls use the widget window, which is gone once quitting closes it.
+        clearInterval(this.collapseTimer);
+        this.collapseTimer = null;
         for (const timer of [this.autoTimer, this.slideTimer, this.hoverTimer, this.dragTimer])
             clearInterval(timer);
         clearTimeout(this.glowTimer);
@@ -309,6 +315,40 @@ class NotiApp {
                 this.leftAt = Date.now();
             this.slideTo(!near && Date.now() - this.leftAt > AUTO_HIDE_DELAY_MS ? 1 : 0);
         }, 100);
+    }
+
+    // A dot opened into rows, or a list opened from the compact or strip
+    // look, closes once the pointer has been away for a moment. A list
+    // opened from the keyboard stays until it is closed.
+    openedSmall() {
+        const layout = this.settings.get('layout');
+        if (layout === 'dot')
+            return this.model.expanded || Boolean(this.model.openList);
+        return (layout === 'compact' || layout === 'strip') && Boolean(this.model.openList);
+    }
+
+    watchCollapse() {
+        if (!this.openedSmall() || this.collapseTimer)
+            return;
+        this.collapseLeftAt = Date.now();
+        this.collapseTimer = setInterval(() => {
+            if (!this.openedSmall() || !this.win || this.win.isDestroyed()) {
+                clearInterval(this.collapseTimer);
+                this.collapseTimer = null;
+                return;
+            }
+            const point = screen.getCursorScreenPoint();
+            const b = this.win.getBounds();
+            const near = point.x >= b.x - 2 && point.x <= b.x + b.width + 2 && point.y >= b.y - 2 && point.y <= b.y + b.height + 2;
+            const keyList = this.keyList && this.model.openList === this.keyList;
+            if (near || keyList || this.press?.dragging || this.model.openList === 'quick' || this.model.tour)
+                this.collapseLeftAt = Date.now();
+            if (Date.now() - this.collapseLeftAt > COLLAPSE_DELAY_MS) {
+                this.model.expanded = false;
+                this.model.openList = null;
+                this.model.refresh();
+            }
+        }, 150);
     }
 
     stopAutoHide() {

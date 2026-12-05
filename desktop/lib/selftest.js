@@ -600,10 +600,29 @@ export async function selfTest(noti, dir) {
         model.clickRow('dot');
         const open = model.view();
         model.clickRow('dot');
+        // An opened dot closes once the pointer has been away a moment.
+        // The widget moves away from the pointer first.
+        const point = screen.getCursorScreenPoint();
+        const area = screen.getDisplayNearestPoint(point).workArea;
+        const before = noti.win.getBounds();
+        noti.moveTo(point.x < area.x + area.width / 2 ? area.x + area.width - 300 : area.x + 20, point.y < area.y + area.height / 2 ? area.y + area.height - 300 : area.y + 20);
+        model.clickRow('dot');
+        const opened = model.expanded;
+        await sleep(2500);
+        const closed = !model.expanded;
+        noti.moveTo(before.x, before.y);
+        settings.set('layout', 'compact');
+        const prs = model.prs;
+        model.openList = 'prs';
+        model.prs = prs ?? {items: [], login: 'me', working: 0, attention: 0};
+        model.refresh();
+        await sleep(2500);
+        const listClosed = model.openList === null;
+        model.prs = prs;
         settings.set('layout', 'standard');
         const migrated = new Settings(fs.mkdtempSync(path.join(os.tmpdir(), 'noti-mig-')));
-        const ok = seen.dot === 'dot' && dot.dot.total > 0 && open.layout === 'standard' && open.expanded && migrated.get('layout') === 'standard';
-        report('layouts', ok, `layouts=${JSON.stringify(seen)} dot total=${dot.dot.total} kind=${dot.dot.kind} expands=${open.expanded}`);
+        const ok = seen.dot === 'dot' && dot.dot.total > 0 && open.layout === 'standard' && open.expanded && migrated.get('layout') === 'standard' && opened && closed && listClosed;
+        report('layouts', ok, `layouts=${JSON.stringify(seen)} dot total=${dot.dot.total} kind=${dot.dot.kind} expands=${open.expanded} closes=${opened && closed} compact list closes=${listClosed}`);
     });
 
     await attempt('alerts', async () => {

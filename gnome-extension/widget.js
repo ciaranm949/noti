@@ -86,6 +86,9 @@ const WEB_MEETINGS_STALE_SECONDS = 3 * 3600;
 const HOOK_MARK = '127.0.0.1:47821/hook/';
 // @include core/themes.js
 const AUTO_HIDE_DELAY_US = 1200 * 1000;
+// How long the pointer is away before an opened dot or compact widget goes
+// back to its small look.
+const COLLAPSE_DELAY_US = 1500 * 1000;
 const SLIVER = 4;
 const GLOW_WIDTH = 90;
 
@@ -356,6 +359,10 @@ export default class NotiWidget {
         this._stopRinging();
         this._stopHoverWatch();
         this._stopAutoHide();
+        if (this._collapseTimer) {
+            GLib.source_remove(this._collapseTimer);
+            this._collapseTimer = 0;
+        }
         this._closeWelcome();
         if (this._quickOn)
             this._quickKeys(false);
@@ -1047,6 +1054,7 @@ export default class NotiWidget {
         if (this._settings.get_boolean('hidden'))
             this._settings.set_boolean('hidden', false);
         this._onRowClick(key);
+        this._keyList = this._openList;
     }
 
     _toggleList(name) {
@@ -1248,6 +1256,7 @@ export default class NotiWidget {
         if (this._openList)
             this._rebuildDropdown();
         this._dropdown.visible = Boolean(this._openList);
+        this._watchCollapse();
 
         this._paint();
         this._indicatorLabel.text = total > 0 ? `${total}` : '';
@@ -1495,6 +1504,42 @@ export default class NotiWidget {
             if (near || this._dragging || this._ringing || this._alerting)
                 this._leftAt = now;
             this._slideTo(!near && now - this._leftAt > AUTO_HIDE_DELAY_US ? 1 : 0);
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    // A dot opened into rows, or a list opened from the compact or strip
+    // look, closes once the pointer has been away for a moment. A list
+    // opened from the keyboard stays until it is closed.
+    _openedSmall() {
+        const layout = this._settings.get_string('layout');
+        if (layout === 'dot')
+            return this._expanded || Boolean(this._openList);
+        return (layout === 'compact' || layout === 'strip') && Boolean(this._openList);
+    }
+
+    _watchCollapse() {
+        if (!this._openedSmall() || this._collapseTimer)
+            return;
+        this._collapseLeftAt = GLib.get_monotonic_time();
+        this._collapseTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
+            if (!this._actor || !this._openedSmall()) {
+                this._collapseTimer = 0;
+                return GLib.SOURCE_REMOVE;
+            }
+            const [x, y] = global.get_pointer();
+            const [ax, ay] = this._actor.get_transformed_position();
+            const [aw, ah] = this._actor.get_transformed_size();
+            const near = x >= ax - 2 && x <= ax + aw + 2 && y >= ay - 2 && y <= ay + ah + 2;
+            const now = GLib.get_monotonic_time();
+            const keyList = this._keyList && this._openList === this._keyList;
+            if (near || keyList || this._dragging || this._openList === 'quick' || this._tour)
+                this._collapseLeftAt = now;
+            if (now - this._collapseLeftAt > COLLAPSE_DELAY_US) {
+                this._expanded = false;
+                this._openList = null;
+                this._refresh();
+            }
             return GLib.SOURCE_CONTINUE;
         });
     }

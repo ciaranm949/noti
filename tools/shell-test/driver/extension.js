@@ -280,7 +280,17 @@ export default class ShotsDriver extends Extension {
         await sleep(800);
         await shot('welcome-setup', ext._welcome, 4);
         const realRows = visibleRows();
-        await click(find(ext._welcome, 'Take the tour'));
+        const take = find(ext._welcome, 'Take the tour');
+        const [bx, by] = take.get_transformed_position();
+        const [bw, bh] = take.get_transformed_size();
+        const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, bx + bw / 2, by + bh / 2);
+        const [px, py] = ext._welcome.get_transformed_position();
+        await click(take);
+        if (ext._welcomeStep !== 0) {
+            return `FAIL (the click on Take the tour did nothing: button at ${Math.round(bx)},${Math.round(by)} ${Math.round(bw)}x${Math.round(bh)}, ` +
+                `panel at ${Math.round(px)},${Math.round(py)}, picked ${picked?.constructor?.name} ${picked?.style_class ?? ''} ${picked?.text ?? ''}, ` +
+                `widget at ${ext._actor.get_transformed_position().map(Math.round)})`;
+        }
         const tourRows = visibleRows();
         await shot('welcome-tour', ext._welcome, 4);
         await shot('widget-tour');

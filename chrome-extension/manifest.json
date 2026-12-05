@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Noti for Chrome",
-  "version": "0.5.11",
+  "version": "0.5.12",
   "description": "Sends Teams and Outlook unread counts, Teams activity, missed calls and incoming calls, plus unread counts from Gmail, Slack, Discord, WhatsApp Web and Telegram Web, to the Noti desktop widget on this computer.",
   "icons": {
     "16": "icons/noti-16.png",

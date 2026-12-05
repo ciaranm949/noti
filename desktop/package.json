@@ -1,7 +1,7 @@
 {
   "name": "noti",
   "productName": "Noti",
-  "version": "0.5.11",
+  "version": "0.5.12",
   "description": "A floating widget for Teams, Outlook, meetings, Claude, Codex, builds and tasks.",
   "homepage": "https://github.com/ciaranm949/noti",
   "author": "Ciaran Maye <ciaranm949@users.noreply.github.com>",

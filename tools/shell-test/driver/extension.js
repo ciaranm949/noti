@@ -165,6 +165,7 @@ export default class ShotsDriver extends Extension {
         report(`prefs whatsapp test: ${await this._prefsTest(ext, shot, 'whatsapp')}`);
         report(`prefs system test: ${await this._prefsTest(ext, shot, 'system')}`);
         report(`prefs rows test: ${await this._prefsTest(ext, shot, 'rows')}`);
+        report(`row move test: ${await this._rowMoveTest(ext)}`);
         report(`prefs backup test: ${await this._prefsTest(ext, shot, 'backup')}`);
 
         agents(false);
@@ -692,6 +693,31 @@ export default class ShotsDriver extends Extension {
     }
 
     // The settings window opens as its own window.
+    // Regression: moving a row in GNOME Settings scrolled the page back to the
+    // top. Settings runs the check itself (see _checkRowMove in prefs.js).
+    async _rowMoveTest(ext) {
+        const dir = `${GLib.get_user_cache_dir()}/noti`;
+        GLib.mkdir_with_parents(dir, 0o700);
+        GLib.file_set_contents(`${dir}/prefs-page`, 'rows');
+        GLib.file_set_contents(`${dir}/prefs-row-check`, '');
+        Gio.Subprocess.new(['gnome-extensions', 'prefs', TARGET], Gio.SubprocessFlags.NONE);
+        let result = null;
+        for (let i = 0; i < 40 && result === null; i++) {
+            await sleep(500);
+            try {
+                result = new TextDecoder().decode(GLib.file_get_contents(`${dir}/prefs-row-check-result`)[1]);
+            } catch (_e) {
+                // Not written yet.
+            }
+        }
+        for (const actor of global.get_window_actors()) {
+            if (actor.meta_window.get_title() === 'Noti')
+                actor.meta_window.delete(global.get_current_time());
+        }
+        await sleep(1000);
+        return result ?? 'FAIL (Settings wrote no result)';
+    }
+
     async _prefsTest(ext, shot, page) {
         // The tray menu passes the page to open in a file.
         const file = `${GLib.get_user_cache_dir()}/noti/prefs-page`;

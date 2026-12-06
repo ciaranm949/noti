@@ -40,6 +40,7 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 const TOKEN_URL = GITHUB_TOKEN_URL;
 const WEB_PORT_PREFS = 47821;
 const PAGE_FILE = () => GLib.build_filenamev([GLib.get_user_cache_dir(), 'noti', 'prefs-page']);
+const ROW_CHECK_FILE = () => GLib.build_filenamev([GLib.get_user_cache_dir(), 'noti', 'prefs-row-check']);
 const CONFIG_FILE = () => GLib.build_filenamev([GLib.get_user_config_dir(), 'noti', 'config.json']);
 const CORNERS = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
 
@@ -203,6 +204,46 @@ export default class NotiPreferences extends ExtensionPreferences {
         } catch (_e) {
             // Opened without a page: the first one shows.
         }
+        // The GNOME shell test asks for a check of moving a row this way.
+        if (GLib.file_test(ROW_CHECK_FILE(), GLib.FileTest.EXISTS)) {
+            GLib.unlink(ROW_CHECK_FILE());
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, () => {
+                this._checkRowMove();
+                return GLib.SOURCE_REMOVE;
+            });
+        }
+    }
+
+    // Scrolls the Rows page down, moves a row there and writes whether the
+    // page stayed where it was, then puts the order back.
+    _checkRowMove() {
+        const write = text => GLib.file_set_contents(`${ROW_CHECK_FILE()}-result`, text);
+        const keys = this._shownRows();
+        const row = this._rowWidgets?.get(keys[Math.floor(keys.length / 2)]);
+        const scroller = row?.down.get_ancestor(Gtk.ScrolledWindow.$gtype);
+        if (!scroller) {
+            write('FAIL (no Rows page)');
+            return;
+        }
+        const saved = this._settings.get_strv('row-order');
+        const adjustment = scroller.get_vadjustment();
+        const key = keys[Math.floor(keys.length / 2)];
+        // A real click gives the arrow the focus first, which scrolls it into view.
+        row.down.grab_focus();
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
+            const before = adjustment.get_value();
+            row.down.emit('clicked');
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
+                const after = adjustment.get_value();
+                const moved = this._shownRows().indexOf(key) === keys.indexOf(key) + 1;
+                const focused = row.down.is_focus();
+                this._settings.set_strv('row-order', saved);
+                this._placeRows();
+                write(`${before > 0 && Math.abs(after - before) < 1 && moved && focused ? 'PASS' : 'FAIL'} (scrolled ${Math.round(before)} -> ${Math.round(after)}, moved=${moved}, focus kept=${focused})`);
+                return GLib.SOURCE_REMOVE;
+            });
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     // Building blocks
@@ -597,30 +638,41 @@ export default class NotiPreferences extends ExtensionPreferences {
         return page;
     }
 
-    // Built again after a move, so the order on screen matches.
+    // The rows that match the search, in the saved order.
+    _shownRows() {
+        const query = this._rowsQuery ?? '';
+        return orderRows(Object.keys(SOURCES), this._settings.get_strv('row-order'))
+            .filter(key => searchMatches(SOURCES[key].name.toLowerCase(), query));
+    }
+
+    // Built again when the search changes. A move only puts the same rows in
+    // their new order (see _placeRows), so the page keeps its place.
     _fillRows() {
         const page = this._rowsPageWidget;
         if (this._rowsGroup)
             page.remove(this._rowsGroup);
         const group = new Adw.PreferencesGroup({title: 'Rows'});
-        const keys = Object.keys(SOURCES);
-        const query = this._rowsQuery ?? '';
-        const order = orderRows(keys, this._settings.get_strv('row-order'))
-            .filter(key => searchMatches(SOURCES[key].name.toLowerCase(), query));
-        if (order.length === 0)
+        // A plain list, so a move can put one row at a given place.
+        this._rowsList = new Gtk.ListBox({selection_mode: Gtk.SelectionMode.NONE, css_classes: ['boxed-list']});
+        group.add(this._rowsList);
+        this._rowsGroup = group;
+        this._rowWidgets = new Map();
+        const order = this._shownRows();
+        if (order.length === 0) {
             group.set_description('No row matches.');
+            this._rowsList.set_visible(false);
+        }
         const rules = Object.keys(ALERT_RULES);
-        order.forEach((key, i) => {
+        for (const key of order) {
             const source = SOURCES[key];
             const expander = new Adw.ExpanderRow({title: source.name});
+            const arrows = {};
             for (const [icon, delta] of [['go-up-symbolic', -1], ['go-down-symbolic', 1]]) {
                 const button = new Gtk.Button({icon_name: icon, valign: Gtk.Align.CENTER, css_classes: ['flat'],
-                    sensitive: delta < 0 ? i > 0 : i < order.length - 1, tooltip_text: delta < 0 ? 'Move up' : 'Move down'});
-                button.connect('clicked', () => {
-                    this._settings.set_strv('row-order', moveRow(keys, this._settings.get_strv('row-order'), key, delta, query ? order : null));
-                    this._fillRows();
-                });
+                    tooltip_text: delta < 0 ? 'Move up' : 'Move down'});
+                button.connect('clicked', () => this._moveRow(key, delta, button));
                 expander.add_suffix(button);
+                arrows[delta < 0 ? 'up' : 'down'] = button;
             }
             const show = new Adw.SwitchRow({title: 'Show this row'});
             show.set_active(!this._settings.get_strv('hidden-rows').includes(key));
@@ -636,10 +688,51 @@ export default class NotiPreferences extends ExtensionPreferences {
             expander.add_row(show);
             expander.add_row(empty);
             expander.add_row(alerts);
-            group.add(expander);
-        });
-        this._rowsGroup = group;
+            this._rowWidgets.set(key, {expander, ...arrows});
+            this._rowsList.append(expander);
+        }
+        this._setArrows();
         page.add(group);
+    }
+
+    // Which arrows work: not up on the first row or down on the last.
+    _setArrows() {
+        const order = this._shownRows();
+        order.forEach((key, i) => {
+            const row = this._rowWidgets.get(key);
+            row.up.set_sensitive(i > 0);
+            row.down.set_sensitive(i < order.length - 1);
+        });
+    }
+
+    // Puts every row back in the saved order, as after the shell test's check.
+    _placeRows() {
+        for (const {expander} of this._rowWidgets.values())
+            this._rowsList.remove(expander);
+        for (const key of this._shownRows())
+            this._rowsList.append(this._rowWidgets.get(key).expander);
+        this._setArrows();
+    }
+
+    // Regression: each move rebuilt the page, and the clicked arrow lost the
+    // focus, so the page scrolled back to the top. Now only the neighbour
+    // moves, to the other side of the row: the clicked row never leaves the
+    // list, so it keeps the focus and the page keeps its place.
+    _moveRow(key, delta, button) {
+        const query = this._rowsQuery ?? '';
+        const before = this._shownRows();
+        const at = before.indexOf(key);
+        const neighbour = this._rowWidgets.get(before[at + delta])?.expander;
+        if (!neighbour)
+            return;
+        this._settings.set_strv('row-order', moveRow(Object.keys(SOURCES), this._settings.get_strv('row-order'), key, delta,
+            query ? before : null));
+        this._rowsList.remove(neighbour);
+        this._rowsList.insert(neighbour, at);
+        this._setArrows();
+        // At the top or bottom the arrow turns off, so the other one takes the focus.
+        if (!button.get_sensitive())
+            this._rowWidgets.get(key)[delta < 0 ? 'down' : 'up'].grab_focus();
     }
 
     _readJson(key) {

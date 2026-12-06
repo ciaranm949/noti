@@ -98,26 +98,34 @@ function shellQuote(word) {
     return `'${String(word).replace(/'/g, `'\\''`)}'`;
 }
 
-// Opens a terminal window running argv, for programs that need one, such as
-// attaching to a tmux session. Returns whether a terminal was started.
-export function openInTerminal(argv) {
-    if (process.platform === 'darwin') {
+// The program and arguments that open a terminal window running argv on this
+// system, or null when there is none. Separate from openInTerminal so the
+// quoting can be checked without opening a window.
+export function terminalCommand(argv, platform = process.platform, find = which) {
+    if (platform === 'darwin') {
         const command = argv.map(shellQuote).join(' ');
         // AppleScript strings know only \\ and \" as escapes, and cannot hold a
         // line break, so those are left out of the command.
         const literal = `"${command.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/[\\"]/g, '\\$&')}"`;
         const script = `tell application "Terminal"\nactivate\ndo script ${literal}\nend tell`;
-        spawn('/usr/bin/osascript', ['-e', script], {stdio: 'ignore', detached: true}).on('error', () => {}).unref();
-        return true;
+        return {file: '/usr/bin/osascript', args: ['-e', script]};
     }
-    for (const [name, flag] of process.platform === 'linux' ? LINUX_TERMINALS : []) {
-        const terminal = which(name);
-        if (terminal) {
-            spawn(terminal, [flag, ...argv], {stdio: 'ignore', detached: true}).on('error', () => {}).unref();
-            return true;
-        }
+    for (const [name, flag] of platform === 'linux' ? LINUX_TERMINALS : []) {
+        const terminal = find(name);
+        if (terminal)
+            return {file: terminal, args: [flag, ...argv]};
     }
-    return false;
+    return null;
+}
+
+// Opens a terminal window running argv, for programs that need one, such as
+// attaching to a tmux session. Returns whether a terminal was started.
+export function openInTerminal(argv) {
+    const command = terminalCommand(argv);
+    if (!command)
+        return false;
+    spawn(command.file, command.args, {stdio: 'ignore', detached: true}).on('error', () => {}).unref();
+    return true;
 }
 
 // 14:30, in this computer's time zone.

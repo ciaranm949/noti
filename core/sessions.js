@@ -223,7 +223,9 @@ export const herdrCorePanes = muxPanes;
 export function applyHookEvent(sessions, app, payload, now, pane = '', event = '') {
     if (!SESSION_APPS[app] || !payload || typeof payload !== 'object')
         return false;
-    const id = String(payload.session_id ?? payload.sessionId ?? payload.conversation_id ?? '').slice(0, 100);
+    const rawId = payload.session_id ?? payload.sessionId ?? payload.conversation_id ?? '';
+    // Only text or a number names a session; an object would become "[object Object]".
+    const id = typeof rawId === 'string' || typeof rawId === 'number' ? String(rawId).slice(0, 100) : '';
     if (!id)
         return false;
     const key = `${app}|${id}`;

@@ -14,6 +14,7 @@
     "start": "node scripts/prepare.js && electron .",
     "self-test": "node scripts/prepare.js && electron . --self-test=self-test",
     "test": "node scripts/prepare.js && node --test test/*.test.js",
+    "test:coverage": "node scripts/prepare.js && node --test --experimental-test-coverage test/*.test.js",
     "dist": "node scripts/prepare.js && electron-builder --publish never"
   },
   "dependencies": {

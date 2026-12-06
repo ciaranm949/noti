@@ -113,7 +113,7 @@ export class WindowsReader extends DesktopReader {
 
     nameFor(id) {
         return this.startApps.find(a => a.AppID.toLowerCase() === id.toLowerCase())?.Name ??
-            id.replace(/_[a-z0-9]{13}!.*$/i, '').replace(/^.*\./, '');
+            id.replace(/(_[a-z0-9]{13})?!.*$/i, '').replace(/^.*\./, '');
     }
 
     async pollProcesses() {

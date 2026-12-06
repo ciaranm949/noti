@@ -41,10 +41,11 @@ node --test "$root"/desktop/test/*.test.js > "$tmp/desktop-tests.txt" || { cat "
 
 echo "Python"
 for file in "$root/gnome-extension/chrome-pack.py" "$root/gnome-extension/noti-cli.py" "$root/tools/shell-test/gallery.py" \
-    "$root/scripts/inline-core.py" "$root/scripts/test-cli.py" "$root/scripts/render-icons.py"; do
+    "$root/scripts/inline-core.py" "$root/scripts/test-cli.py" "$root/scripts/test-cli-more.py" "$root/scripts/render-icons.py"; do
     python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$file"
 done
 python3 -I "$root/scripts/test-cli.py"
+python3 -I "$root/scripts/test-cli-more.py"
 sh "$root/scripts/test-shell-hook.sh"
 
 echo "JSON"

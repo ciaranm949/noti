@@ -1061,6 +1061,171 @@ export async function selfTest(noti, dir) {
         report('setup', keys === `claude,codex,shell,command,github,chrome,login${extra}` && states && data.setup.length === items.length && rowsFit, `items=${keys} rows=${rowKeys.length}`);
     });
 
+    // Every page in Settings opens, draws a heading and no broken text, and
+    // raises no error in the page.
+    await attempt('settings pages', async () => {
+        await sleep(600);
+        noti.openSettings('appearance');
+        await sleep(1000);
+        const page = noti.settingsWindow.webContents;
+        const errors = [];
+        const onMessage = (_event, level, message) => {
+            if (level >= 3)
+                errors.push(message);
+        };
+        page.on('console-message', onMessage);
+        const keys = await page.executeJavaScript('Object.keys(SECTIONS)');
+        const bad = [];
+        for (const key of keys) {
+            try {
+                const result = await page.executeJavaScript(`(() => {
+                    show(${JSON.stringify(key)});
+                    const text = document.getElementById("page").innerText;
+                    const h1 = document.querySelector("#page h1")?.textContent ?? "";
+                    return {h1, broken: /undefined|\\[object|NaN/.test(text), current};
+                })()`);
+                if (!result.h1 || result.broken || result.current !== key)
+                    bad.push(`${key}${result.h1 ? '' : ' has no heading'}${result.broken ? ' shows broken text' : ''}`);
+            } catch (e) {
+                bad.push(`${key}: ${e.message}`);
+            }
+        }
+        // The pages named in the spec of the sidebar are all there.
+        const expected = ['appearance', 'setup', 'integrations', 'rows', 'alerts', 'system', 'agents', 'backup', 'github', 'ticktick', 'weather'];
+        const missing = expected.filter(k => !keys.includes(k));
+        page.off('console-message', onMessage);
+        noti.settingsWindow.close();
+        report('settings pages', bad.length === 0 && missing.length === 0 && errors.length === 0 && keys.length >= 20,
+            `pages=${keys.length} bad=${bad.join('; ') || 'none'} missing=${missing.join(',') || 'none'} page errors=${errors.length}`);
+    });
+
+    // Settings, connecting and disconnecting Claude and Codex, in a throwaway home.
+    await attempt('connect agents', async () => {
+        const home = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-connect-'));
+        const saved = {HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE};
+        process.env.HOME = home;
+        process.env.USERPROFILE = home;
+        // The sample stubs checkHooks and the model keeps the home it started with.
+        const realHome = model.host.home;
+        model.host.home = home;
+        delete model.checkHooks;
+        model.hooks = {};
+        try {
+            fs.mkdirSync(path.join(home, '.claude'));
+            fs.mkdirSync(path.join(home, '.codex'));
+            const claudeFile = path.join(home, '.claude', 'settings.json');
+            const codexFile = path.join(home, '.codex', 'config.toml');
+            const on = () => (fs.existsSync(claudeFile) ? fs.readFileSync(claudeFile, 'utf8') : '');
+            await noti.settingsAction('connect', 'claude');
+            await noti.settingsAction('connect', 'codex');
+            const connected = /\/hook\/claude/.test(on()) && fs.existsSync(codexFile) && fs.existsSync(path.join(home, '.codex', 'hooks.json'));
+            const shown = Boolean(model.hooks.claude) && Boolean(model.hooks.codex);
+            await noti.settingsAction('disconnect', 'claude');
+            await noti.settingsAction('disconnect', 'codex');
+            const gone = !/\/hook\/claude/.test(on()) && !(fs.existsSync(path.join(home, '.codex', 'hooks.json')) && /\/hook\/codex/.test(fs.readFileSync(path.join(home, '.codex', 'hooks.json'), 'utf8')));
+            const off = !model.hooks.claude && !model.hooks.codex;
+            // An unknown name changes nothing.
+            const before = fs.readdirSync(home).join();
+            await noti.settingsAction('connect', '../../etc');
+            const same = fs.readdirSync(home).join() === before;
+            report('connect agents', connected && shown && gone && off && same, `connected=${connected} shown=${shown} removed=${gone} shown off=${off} unknown ignored=${same}`);
+        } finally {
+            for (const [key, value] of Object.entries(saved)) {
+                if (value === undefined)
+                    delete process.env[key];
+                else
+                    process.env[key] = value;
+            }
+            fs.rmSync(home, {recursive: true, force: true});
+            model.host.home = realHome;
+            loadSample(model);
+        }
+    });
+
+    // A hook arrives, the row counts it, a click shows it in the list, and
+    // opening the session takes the count away. For Claude and Codex.
+    await attempt('hook flow', async () => {
+        const post = (app, event, id, headers = {}) => fetch(`${base}/hook/${app}`, {
+            method: 'POST', headers: {'Content-Type': 'application/json', 'X-Noti': '1', ...headers},
+            body: JSON.stringify({hook_event_name: event, session_id: id, cwd: '/tmp/selftest-flow'}),
+        });
+        const results = [];
+        for (const app of ['claude', 'codex']) {
+            const id = `flow-${app}`;
+            const before = model.rows[app]?.count ?? 0;
+            await post(app, 'UserPromptSubmit', id);
+            await post(app, 'Stop', id);
+            model.refresh();
+            const counted = model.rows[app].count === before + 1 && model.sessions.get(`${app}|${id}`)?.seen === false;
+            model.clickRow(app);
+            model.view();
+            const item = model.listFor(app).flatMap(g => g.items).find(i => model.sessions.get(`${app}|${id}`) && i.id.includes(id));
+            const listed = Boolean(item) && model.openList === app;
+            model.clickItem(item?.id);
+            model.refresh();
+            const seen = model.sessions.get(`${app}|${id}`)?.seen === true && model.rows[app].count === before;
+            model.clickRow(app);
+            model.openList = null;
+            model.sessions.delete(`${app}|${id}`);
+            model.refresh();
+            results.push({app, counted, listed, seen});
+        }
+        report('hook flow', results.every(r => r.counted && r.listed && r.seen), results.map(r => `${r.app}: counted=${r.counted} listed=${r.listed} seen=${r.seen}`).join(' '));
+    });
+
+    // noti run reports a command as a job: working, then done or failed with its exit code.
+    await attempt('cli run', async () => {
+        const script = noti.cliScript();
+        const runCli = args => new Promise(resolve => {
+            const child = spawn(process.execPath, [script, ...args], {env: {...process.env, ELECTRON_RUN_AS_NODE: '1', NOTI_PORT: String(port)}});
+            let out = '';
+            child.stdout.on('data', d => {
+                out += d;
+            });
+            child.stderr.on('data', d => {
+                out += d;
+            });
+            child.on('exit', code => resolve({code, out}));
+        });
+        const job = async id => (await (await fetch(`${base}/jobs`, {headers: {'X-Noti': '1'}})).json()).find(j => j.id === id);
+        const good = await runCli(['run', 'run-ok', '--title', 'Runs fine', '--', process.execPath, '-e', '0']);
+        const okJob = await job('run-ok');
+        const bad = await runCli(['run', 'run-bad', '--', process.execPath, '-e', 'process.exit(3)']);
+        const badJob = await job('run-bad');
+        const missing = await runCli(['run', 'run-missing', '--', '/no/such/program-noti']);
+        const cleared = await runCli(['clear', 'run-ok']);
+        const after = await job('run-ok');
+        await runCli(['clear', 'run-bad']);
+        await runCli(['clear', 'run-missing']);
+        const ok = good.code === 0 && okJob?.status === 'done' && okJob.title === 'Runs fine' && bad.code === 3 && badJob?.status === 'failed' &&
+            /3/.test(badJob.detail) && missing.code === 127 && cleared.code === 0 && !after;
+        report('cli run', ok, `ok=${good.code}/${okJob?.status} failing=${bad.code}/${badJob?.status} ${badJob?.detail} missing program=${missing.code} cleared=${!after}`);
+    });
+
+    // The tray menu's Do not disturb and Snooze, as a user clicks them.
+    await attempt('snooze and dnd', async () => {
+        const item = (template, label) => template.find(i => i.label === label);
+        settings.set('dnd', {...settings.get('dnd'), on: false});
+        settings.set('snoozed', {});
+        model.refresh();
+        const start = item(noti.menuTemplate(), 'Do not disturb')?.checked === false;
+        item(noti.menuTemplate(), 'Do not disturb').click();
+        const turnedOn = settings.get('dnd').on === true && model.dndNow() && item(noti.menuTemplate(), 'Do not disturb').checked === true;
+        item(noti.menuTemplate(), 'Do not disturb').click();
+        const turnedOff = settings.get('dnd').on === false && !model.dndNow();
+        const prs = () => item(noti.menuTemplate(), 'Snooze a row')?.submenu.find(i => i.label === 'GitHub' || i.label.startsWith('GitHub'));
+        const entry = prs();
+        const offered = Boolean(entry?.submenu?.length);
+        entry?.submenu[0].click();
+        model.refresh();
+        const hidden = !model.rows.prs.visible && /snoozed, bring back/.test(prs()?.label ?? '');
+        prs().click();
+        model.refresh();
+        const back = model.rows.prs.visible && !/snoozed/.test(prs()?.label ?? '');
+        report('snooze and dnd', start && turnedOn && turnedOff && offered && hidden && back,
+            `starts off=${start} on=${turnedOn} off=${turnedOff} snooze offered=${offered} hides=${hidden} comes back=${back}`);
+    });
+
     await attempt('tray', async () => {
         // The menu keeps to what is used often; integrations are in Settings.
         const template = noti.menuTemplate();

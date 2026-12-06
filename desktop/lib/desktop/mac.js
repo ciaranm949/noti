@@ -102,8 +102,10 @@ export function parseDock(out) {
 }
 
 export class MacReader extends DesktopReader {
-    constructor() {
+    // exec runs a program; tests give it a fake.
+    constructor(exec = run) {
         super();
+        this.exec = exec;
         this.supported = true;
         this.installed = {
             teams: ['/Applications/Microsoft Teams.app', '/Applications/Microsoft Teams (work or school).app'].some(p => fs.existsSync(p)),
@@ -128,7 +130,7 @@ export class MacReader extends DesktopReader {
             return;
         this.busy = true;
         try {
-            this.setState(parseDock(await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', SCRIPT], {timeout: 15})));
+            this.setState(parseDock(await this.exec('/usr/bin/osascript', ['-l', 'JavaScript', '-e', SCRIPT], {timeout: 15})));
         } catch (e) {
             const permission = /-1719|-1743|-25211|assistive|not allowed|not authori[sz]ed/i.test(e.message);
             this.setState(emptyState(), permission ? 'permission' : e.message);
@@ -144,12 +146,12 @@ export class MacReader extends DesktopReader {
     }
 
     activate(name) {
-        run('/usr/bin/open', ['-a', name]).catch(e => console.error(`noti: cannot open ${name}: ${e.message}`));
+        this.exec('/usr/bin/open', ['-a', name]).catch(e => console.error(`noti: cannot open ${name}: ${e.message}`));
     }
 
     status() {
         if (this.error === 'permission')
-            return ['allow Accessibility', () => run('/usr/bin/open', [SETTINGS_URL]).catch(() => {})];
+            return ['allow Accessibility', () => this.exec('/usr/bin/open', [SETTINGS_URL]).catch(() => {})];
         if (this.error)
             return ['cannot read the Dock', null];
         const found = ['teams', 'outlook'].filter(k => this.state[k]?.running).map(k => (k === 'teams' ? 'Teams' : 'Outlook'));

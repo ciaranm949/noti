@@ -66,8 +66,10 @@ export class Model extends EventEmitter {
     // the Teams and Outlook desktop apps. host: notify, openUri, editConfig
     // and the other things only the Electron side can do.
     // offline skips the polled integrations, for the self-test.
-    constructor({settings, dir, version, desktop, herdr, agents, host, port = PORT, offline = false}) {
+    constructor({settings, dir, version, desktop, herdr, agents, host, port = PORT, offline = false, readers = {readSystem, readReminders}}) {
         super();
+        // How System and Reminders are read from this computer; tests give fakes.
+        this.readers = readers;
         this.settings = settings;
         this.dir = dir;
         this.version = version;
@@ -234,6 +236,8 @@ export class Model extends EventEmitter {
     // Resolves to the error message, or null when it worked.
     async test(name) {
         const polls = {github: 'pollGitHub', jenkins: 'pollJenkins', ticktick: 'pollTickTick', calendar: 'pollCalendars', mstodo: 'pollMsTodo', weather: 'pollWeather'};
+        if (!PROVIDERS[name] && !polls[name])
+            return `unknown integration: ${name}`;
         while (this.busy[name])
             await new Promise(resolve => setTimeout(resolve, 200));
         await (PROVIDERS[name] ? this.pollProvider(name) : this[polls[name]]());
@@ -620,7 +624,7 @@ export class Model extends EventEmitter {
                 this.localData.system = null;
                 return;
             }
-            const info = await readSystem();
+            const info = await this.readers.readSystem();
             // A VPN counts as dropped once it has been seen and then goes, and
             // is remembered for 15 minutes so an intended disconnect fades.
             const now = Date.now();
@@ -651,7 +655,7 @@ export class Model extends EventEmitter {
             }
             const now = Date.now();
             try {
-                this.localData.reminders = parseReminders(await readReminders(REMINDERS_SCRIPT), now, endOfToday());
+                this.localData.reminders = parseReminders(await this.readers.readReminders(REMINDERS_SCRIPT), now, endOfToday());
             } catch (e) {
                 throw new Error(/not allowed|-1743|authoriz/i.test(e.message) ? 'allow Noti to control Reminders in System Settings, Privacy & Security, Automation' : e.message.slice(0, 120));
             }

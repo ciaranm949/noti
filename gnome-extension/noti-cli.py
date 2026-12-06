@@ -159,7 +159,7 @@ def without_noti_hooks(entry):
     """The hook group without Noti's commands, or None when nothing else is left in it."""
     # A flat entry, as Cursor writes them, holds the command itself.
     if isinstance(entry, dict) and isinstance(entry.get('command'), str):
-        return None if HOOK_MARK in entry['command'] else entry
+        return None if HOOK_MARK in entry['command'] or 'noti-cli.py hook' in entry['command'] else entry
     if not isinstance(entry, dict) or not isinstance(entry.get('hooks'), list):
         return entry
     rest = [h for h in entry['hooks'] if not (isinstance(h, dict) and (
@@ -241,7 +241,7 @@ def set_hooks(app, connect):
         enable_codex_hooks()
 
 
-FEATURES_TABLE = r'^\[[ \t]*features[ \t]*\][ \t]*(?:#.*)?\r?$(.*?)(?=^\[|\Z)'
+FEATURES_TABLE = r'^\[[ \t]*features[ \t]*\][ \t]*(?:#[^\n]*)?\r?$(.*?)(?=^\[|\Z)'
 
 
 def codex_features_inline(text):

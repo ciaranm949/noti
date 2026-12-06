@@ -82,11 +82,12 @@ function plainSection(section) {
     return section !== null && typeof section === 'object' && !Array.isArray(section) ? section : {};
 }
 
-// Fills in missing sections of a settings file from the defaults.
+// Fills in missing sections of a settings file from the defaults. Lists in
+// the defaults are copied, so changing the result never changes them.
 export function mergeConfig(config) {
     const merged = {};
     for (const [key, value] of Object.entries(DEFAULT_CONFIG))
-        merged[key] = typeof value === 'object' ? {...value, ...plainSection(config?.[key])} : value;
+        merged[key] = typeof value === 'object' ? {...JSON.parse(JSON.stringify(value)), ...plainSection(config?.[key])} : value;
     return merged;
 }
 

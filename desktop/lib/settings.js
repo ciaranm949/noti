@@ -89,8 +89,10 @@ export class Settings extends EventEmitter {
         // A saved row order from before Weather existed gets it at the top.
         if (Array.isArray(saved.rowOrder))
             saved.rowOrder = putRowFirst(saved.rowOrder, 'weather');
+        // A copy of the defaults, so changing a list or object in place never
+        // changes the defaults other instances start from.
         this.values = {
-            ...DEFAULT_SETTINGS, ...saved, shortcuts: {...DEFAULT_SETTINGS.shortcuts, ...saved.shortcuts},
+            ...structuredClone(DEFAULT_SETTINGS), ...saved, shortcuts: {...DEFAULT_SETTINGS.shortcuts, ...saved.shortcuts},
             dnd: {...DEFAULT_SETTINGS.dnd, ...saved.dnd}, quiet: {...DEFAULT_SETTINGS.quiet, ...saved.quiet},
             digest: {...DEFAULT_SETTINGS.digest, ...saved.digest},
         };

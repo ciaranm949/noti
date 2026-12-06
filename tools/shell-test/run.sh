@@ -21,6 +21,10 @@ cp -r "$here/driver" "$extensions/noti-test@dev"
 cp "$here/fake-herdr" "$home/.local/bin/herdr"
 cp "$here/fake-hc" "$home/.local/bin/hc"
 cp "$here/fake-herdr-app" "$home/.local/bin/herdr-app"
+# A settings file, as every user who has opened Settings has. Regression:
+# 0.5.20 read it before it could record errors and never loaded with one.
+mkdir -p "$home/.config/noti"
+printf '{"_about": "shell test"}\n' > "$home/.config/noti/config.json"
 # Two sample apps for the app badges row.
 mkdir -p "$home/.local/share/applications"
 printf '[Desktop Entry]\nType=Application\nName=Chat\nExec=true\nIcon=user-available\n' > "$home/.local/share/applications/noti-sample-chat.desktop"

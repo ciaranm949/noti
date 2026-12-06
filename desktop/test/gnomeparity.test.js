@@ -25,3 +25,19 @@ test('the GNOME widget places the corner and clamps drags in the work area', () 
     assert.match(widget, /const monitor = this\._area\(this\._monitor\(\)\);\s*const savedX/);
     assert.match(widget, /const monitor = this\._area\(this\._monitorNear\(x \+ w \/ 2, y \+ h \/ 2\)\);\s*return \[/);
 });
+
+test('the GNOME widget can record a settings file error before it first reads the file', () => {
+    // Regression: 0.5.20 read config.json in enable() before creating
+    // _integrationErrors, so the extension never loaded once the file existed.
+    const enable = widget.slice(widget.indexOf('\n    enable() {'), widget.indexOf('\n    disable() {'));
+    const created = enable.indexOf('this._integrationErrors = {};');
+    const read = enable.indexOf('this._loadConfig()');
+    assert.ok(created > 0 && read > 0);
+    assert.ok(created < read, '_integrationErrors must exist before _loadConfig() runs');
+});
+
+test('the GNOME loader takes down a widget whose start failed and does not keep it', () => {
+    const loader = fs.readFileSync(new URL('../../gnome-extension/extension.js', import.meta.url), 'utf8');
+    const load = loader.slice(loader.indexOf('async _load()'));
+    assert.match(load, /catch \(e\) \{[\s\S]*impl\.disable\(\)[\s\S]*throw e;[\s\S]*\}\s*this\._impl = impl;/);
+});

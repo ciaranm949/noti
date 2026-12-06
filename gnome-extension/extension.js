@@ -63,7 +63,19 @@ export default class NotiLoader extends Extension {
         if (!this._enabled || generation !== this._generation)
             return;
         this.widgetPath = path;
-        this._impl = new Widget(this);
-        this._impl.enable();
+        const impl = new Widget(this);
+        try {
+            impl.enable();
+        } catch (e) {
+            // Take down what the widget built before it failed, so GNOME does
+            // not keep a half-built widget that disable() cannot tear down.
+            try {
+                impl.disable();
+            } catch (e2) {
+                console.error(`noti: cannot tear down after a failed start: ${e2.message}`);
+            }
+            throw e;
+        }
+        this._impl = impl;
     }
 }

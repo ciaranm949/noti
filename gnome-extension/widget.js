@@ -315,6 +315,8 @@ export default class NotiWidget {
         this._laters = {};
         this._agentPanes = [];
         this._subscribedSignature = null;
+        // Before _loadConfig, which records a settings file it cannot read here.
+        this._integrationErrors = {};
         this._config = this._loadConfig();
         this._http = new Soup.Session({timeout: 20});
         this._sessions = this._loadMap('sessions.json');
@@ -347,7 +349,6 @@ export default class NotiWidget {
         this._reminded = new Set();
         this._badges = new Map();
         this._ownNotifications = new Set();
-        this._integrationErrors = {};
 
         this._buildActor();
         this._buildIndicator();

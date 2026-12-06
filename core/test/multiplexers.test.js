@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
 import {CATALOG} from '../catalog.js';
-import {MULTIPLEXERS, applySeen, multiplexersFor, parseAgentDeck, parseCmux, parseHerdrCore, parseOrca} from '../multiplexers.js';
+import {MULTIPLEXERS, MULTIPLEXER_CHOICES, applySeen, chosenMultiplexer, multiplexersFor, parseAgentDeck, parseCmux, parseHerdrCore, parseOrca} from '../multiplexers.js';
 
 const NOW = Date.parse('2026-12-06T12:00:00Z');
 
@@ -118,4 +118,17 @@ test('each multiplexer has a catalog card, and Orca never runs orca on Linux', (
     assert.deepEqual(MULTIPLEXERS.find(m => m.key === 'orca').bins.linux, ['orca-ide']);
     assert.deepEqual(multiplexersFor('linux').map(m => m.key), ['herdr-core', 'orca', 'agent-deck']);
     assert.deepEqual(multiplexersFor('win32').map(m => m.key), ['herdr-core', 'orca', 'rex']);
+});
+
+test('Noti uses one multiplexer: the one picked, or the first installed one', () => {
+    assert.equal(chosenMultiplexer('auto', {}), null);
+    assert.equal(chosenMultiplexer('auto', {orca: true, 'herdr-core': true}), 'herdr-core');
+    assert.equal(chosenMultiplexer('auto', {'herdr-tui': true, cmux: true}), 'herdr-tui');
+    assert.equal(chosenMultiplexer(undefined, {rex: true}), 'rex');
+    assert.equal(chosenMultiplexer('none', {'herdr-core': true}), null);
+    // A program picked by hand is used even when it is not installed.
+    assert.equal(chosenMultiplexer('cmux', {'herdr-core': true}), 'cmux');
+    // An unknown value falls back to detecting.
+    assert.equal(chosenMultiplexer('tmux', {orca: true}), 'orca');
+    assert.deepEqual(MULTIPLEXER_CHOICES, ['herdr-core', 'herdr-tui', 'orca', 'cmux', 'agent-deck', 'rex']);
 });

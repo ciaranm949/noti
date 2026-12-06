@@ -193,7 +193,7 @@ test('hook values keep only what the shell expanded', () => {
     assert.equal(hookPane('', '', '/s', '|%HC_TERMINAL_ID%|t9'), 'hc:t9');
 });
 
-test('a stale pane is only replaced by a Codex session of the same program', () => {
+test('a stale pane is only replaced for Codex, and Claude never moves', () => {
     const sessions = new Map();
     applyHookEvent(sessions, 'claude', {session_id: 'c', hook_event_name: 'Stop', cwd: '/w'}, 1, 'w1:p1');
     applyHookEvent(sessions, 'codex', {session_id: 'x', hook_event_name: 'Stop', cwd: '/w'}, 1, 'w1:p1');
@@ -201,16 +201,43 @@ test('a stale pane is only replaced by a Codex session of the same program', () 
         {machine: null, agent: 'claude', pane: 'hc:t5', cwd: '/w'},
         {machine: null, agent: 'codex', pane: 'hc:t5', cwd: '/w'},
     ];
-    // A TUI pane never moves to a herdr desktop terminal, and Claude never moves at all.
-    assert.equal(linkSessionsToHerdr(sessions, agents), false);
-    assert.equal(sessions.get('codex|x').pane, 'w1:p1');
+    // Claude sends the pane it runs in, so it is never moved.
+    assert.equal(linkSessionsToHerdr(sessions, agents), true);
     assert.equal(sessions.get('claude|c').pane, 'w1:p1');
-    const hc = new Map();
-    applyHookEvent(hc, 'codex', {session_id: 'x', hook_event_name: 'Stop', cwd: '/w'}, 1, 'hc:t0');
-    assert.equal(linkSessionsToHerdr(hc, agents), true);
-    assert.equal(hc.get('codex|x').pane, 'hc:t5');
-    // A herdr desktop session does not move to a TUI pane either.
-    const tui = new Map();
-    applyHookEvent(tui, 'codex', {session_id: 'x', hook_event_name: 'Stop', cwd: '/w'}, 1, 'hc:t0');
-    assert.equal(linkSessionsToHerdr(tui, [{machine: null, agent: 'codex', pane: 'w2:p1', cwd: '/w'}]), false);
+    // Codex hooks name the pane its app server started in, which can be any program's.
+    assert.equal(sessions.get('codex|x').pane, 'hc:t5');
+});
+
+// Regression, 0.5.20: Codex's app server started in herdr TUI pane w16:p1 on
+// an earlier day, so every Codex hook named that pane. Sessions resumed in
+// herdr desktop terminals showed in the Codex row as unread, because the
+// stale TUI pane could only be linked to another TUI pane.
+test('a Codex session whose app server names an old herdr TUI pane joins its herdr desktop terminal', () => {
+    const sessions = new Map();
+    applyHookEvent(sessions, 'codex', {session_id: 'diss', hook_event_name: 'Stop', cwd: '/College-Notes'}, 1, 'w16:p1');
+    applyHookEvent(sessions, 'codex', {session_id: 'ce', hook_event_name: 'Stop', cwd: '/CE5021'}, 1, 'w16:p1');
+    const agents = muxPanes([
+        {source: 'herdr-core', machine: null, pane: 't1c', agent: 'codex', cwd: '/College-Notes'},
+        {source: 'herdr-core', machine: null, pane: 't1d', agent: 'codex', cwd: '/CE5021'},
+    ]);
+    assert.equal(linkSessionsToHerdr(sessions, agents), true);
+    assert.equal(sessions.get('codex|diss').pane, 'hc:t1c');
+    assert.equal(sessions.get('codex|ce').pane, 'hc:t1d');
+    const open = herdrPanes(agents);
+    assert.equal(seeSessionsInHerdr(sessions, open), true);
+    assert.equal(summarizeApp(sessions, 'codex', open).sessions.length, 0);
+});
+
+test('a Codex session whose app server started outside every multiplexer joins the agent in its folder', () => {
+    const sessions = new Map();
+    applyHookEvent(sessions, 'codex', {session_id: 'x', hook_event_name: 'Stop', cwd: '/w'}, 1, '');
+    const agents = [{machine: null, agent: 'codex', pane: 'orca:h1', cwd: '/w'}];
+    assert.equal(linkSessionsToHerdr(sessions, agents), true);
+    assert.equal(sessions.get('codex|x').pane, 'orca:h1');
+    // No agent in its folder, or two, and it stays as it was.
+    const alone = new Map();
+    applyHookEvent(alone, 'codex', {session_id: 'y', hook_event_name: 'Stop', cwd: '/w'}, 1, '');
+    assert.equal(linkSessionsToHerdr(alone, [...agents, {machine: null, agent: 'codex', pane: 'hc:t2', cwd: '/w'}]), false);
+    assert.equal(linkSessionsToHerdr(alone, [{machine: null, agent: 'codex', pane: 'hc:t2', cwd: '/other'}]), false);
+    assert.equal(alone.get('codex|y').pane, '');
 });

@@ -241,6 +241,22 @@ export const MULTIPLEXERS = [
     },
 ];
 
+// The programs Noti can take agents from. Noti uses one at a time: the one
+// picked in Settings, or with "auto", the first of these that is installed.
+export const MULTIPLEXER_CHOICES = ['herdr-core', 'herdr-tui', 'orca', 'cmux', 'agent-deck', 'rex'];
+
+// The multiplexer Noti uses, or null for none. setting is "auto", "none" or
+// one of MULTIPLEXER_CHOICES; installed maps those keys to whether the program
+// is installed on this computer. A program picked by hand is used even when
+// it is not installed, so Settings can say so.
+export function chosenMultiplexer(setting, installed) {
+    if (setting === 'none')
+        return null;
+    if (MULTIPLEXER_CHOICES.includes(setting))
+        return setting;
+    return MULTIPLEXER_CHOICES.find(key => installed[key]) ?? null;
+}
+
 export function multiplexersFor(platform) {
     return MULTIPLEXERS.filter(m => m.bins[platform]);
 }

@@ -933,7 +933,7 @@ export default class ShotsDriver extends Extension {
         // Started from a shell that exits at once, so nothing above it is a
         // build: this run itself sits under make.
         const starter = Gio.Subprocess.new(['sh', '-c', 'sleep 14 > /dev/null 2>&1 & echo $!'], Gio.SubprocessFlags.STDOUT_PIPE);
-        const [printed] = await new Promise(resolve => starter.communicate_utf8_async(null, null, (proc, res) => resolve(proc.communicate_utf8_finish(res))));
+        const [, printed] = await new Promise(resolve => starter.communicate_utf8_async(null, null, (proc, res) => resolve(proc.communicate_utf8_finish(res))));
         const sleeperPid = Number(printed.trim());
         const jobsBefore = ext._config.jobs;
         ext._config.jobs = {...jobsBefore, also: 'sleep', minSeconds: 3};

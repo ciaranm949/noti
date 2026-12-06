@@ -784,8 +784,16 @@ test('a meeting with no join link opens the Outlook calendar', () => withModel({
     assert.deepEqual(uris, ['https://outlook.office.com/calendar']);
 }));
 
+// A meeting start an hour from now, or earlier if that would be tomorrow:
+// upcoming() lists today's meetings only.
+function soonToday() {
+    const endOfDay = new Date();
+    endOfDay.setHours(23, 59, 0, 0);
+    return Math.min(Date.now() + 60 * 60000, endOfDay.getTime() - 1800000);
+}
+
 test('Outlook meetings from Chrome count only while recent, and can be turned off', () => withModel({}, ({model}) => {
-    const start = Date.now() + 60 * 60000;
+    const start = soonToday();
     model.onState({outlook: {open: true, count: 0, meetings: [{title: 'Review', start: new Date(start).toISOString(), end: new Date(start + 1800000).toISOString()}]}});
     assert.equal(model.upcoming().length, 1);
     model.config.calendar.outlook = false;
@@ -796,7 +804,7 @@ test('Outlook meetings from Chrome count only while recent, and can be turned of
 }));
 
 test('the same meeting from Outlook and a calendar link is listed once', () => withModel({}, ({model}) => {
-    const start = Date.now() + 60 * 60000;
+    const start = soonToday();
     model.icsEvents = new Map([['x', [{title: 'Review', start, end: start + 1800000}]]]);
     model.onState({outlook: {open: true, count: 0, meetings: [{title: 'review', start: new Date(start).toISOString(), end: new Date(start + 1800000).toISOString()}]}});
     assert.equal(model.upcoming().length, 1);

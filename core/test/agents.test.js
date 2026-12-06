@@ -33,8 +33,8 @@ test('the herdr row is called Agents, and every agent has a row of its own', () 
 test('no user facing text says Herdr as a row name', () => {
     for (const item of CATALOG)
         assert.ok(!/Herdr/.test(`${item.name} ${item.about}`), item.key);
-    const herdr = CATALOG.find(i => i.key === 'herdr');
-    assert.match(herdr.about, /^If you use herdr/);
+    for (const key of ['herdr-tui', 'herdr-core'])
+        assert.match(CATALOG.find(i => i.key === key).about, /^If you use herdr/);
 });
 
 test('brand marks exist for the agents that have one', () => {

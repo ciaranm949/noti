@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for the herdr desktop app's command: records what it was asked.
+echo "$*" >> "$HOME/herdr-app.log"
+echo '{"ok":true}'

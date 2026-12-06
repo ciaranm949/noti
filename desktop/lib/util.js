@@ -1,5 +1,5 @@
 // Small helpers for running programs and reading the web.
-import {execFile} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -85,6 +85,32 @@ export function writePrivate(file, text) {
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, text, {mode: 0o600});
     fs.renameSync(tmp, file);
+}
+
+// Terminals that run a command given after the flag, tried in order on Linux.
+const LINUX_TERMINALS = [['ptyxis', '--'], ['gnome-terminal', '--'], ['konsole', '-e'], ['x-terminal-emulator', '-e']];
+
+function shellQuote(word) {
+    return `'${String(word).replace(/'/g, `'\\''`)}'`;
+}
+
+// Opens a terminal window running argv, for programs that need one, such as
+// attaching to a tmux session. Returns whether a terminal was started.
+export function openInTerminal(argv) {
+    if (process.platform === 'darwin') {
+        const command = argv.map(shellQuote).join(' ');
+        const script = `tell application "Terminal"\nactivate\ndo script ${JSON.stringify(command)}\nend tell`;
+        spawn('/usr/bin/osascript', ['-e', script], {stdio: 'ignore', detached: true}).unref();
+        return true;
+    }
+    for (const [name, flag] of process.platform === 'linux' ? LINUX_TERMINALS : []) {
+        const terminal = which(name);
+        if (terminal) {
+            spawn(terminal, [flag, ...argv], {stdio: 'ignore', detached: true}).unref();
+            return true;
+        }
+    }
+    return false;
 }
 
 // 14:30, in this computer's time zone.

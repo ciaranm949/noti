@@ -66,13 +66,14 @@ export class Model extends EventEmitter {
     // the Teams and Outlook desktop apps. host: notify, openUri, editConfig
     // and the other things only the Electron side can do.
     // offline skips the polled integrations, for the self-test.
-    constructor({settings, dir, version, desktop, herdr, host, port = PORT, offline = false}) {
+    constructor({settings, dir, version, desktop, herdr, agents, host, port = PORT, offline = false}) {
         super();
         this.settings = settings;
         this.dir = dir;
         this.version = version;
         this.desktop = desktop;
         this.herdr = herdr;
+        this.agents = agents;
         this.host = host;
         this.port = port;
         this.offline = offline;
@@ -132,7 +133,7 @@ export class Model extends EventEmitter {
     start() {
         this.checkHooks();
         this.watchConfig();
-        this.herdr.on('changed', () => {
+        this.agents.on('changed', () => {
             this.seeHerdrSessions();
             this.changed();
         });
@@ -941,10 +942,10 @@ export class Model extends EventEmitter {
             };
         }
         if (key === 'agents') {
-            const n = this.herdr.attention.length;
+            const n = this.agents.attention.length;
             return {
-                available: !this.herdr.missing || this.herdr.machines.length > 0, count: n, running: this.herdr.working,
-                kind: n > 0 ? 'urgent' : (this.herdr.working > 0 ? 'running' : 'idle'),
+                available: this.agents.available, count: n, running: this.agents.working,
+                kind: n > 0 ? 'urgent' : (this.agents.working > 0 ? 'running' : 'idle'),
             };
         }
         const raw = this.summary(key);
@@ -1003,14 +1004,14 @@ export class Model extends EventEmitter {
             }];
         }
         case 'agents': {
-            if (this.herdr.agents.length === 0)
+            if (this.agents.agents.length === 0)
                 return null;
-            const groups = this.herdr.groups();
+            const groups = this.agents.groups();
             const headers = groups.length > 1;
             return groups.map(g => ({
                 title: headers ? `${g.title}${!g.online ? ' · offline' : (g.agents.length === 0 ? ' · no agents' : '')}` : null,
-                items: [...g.agents].sort(byStatus).map(a => item(`${a.machine}|${a.pane}`, a.workspace,
-                    STATUS_WORDS[a.status] ?? a.status, a.status, () => this.herdr.focus(a))),
+                items: [...g.agents].sort(byStatus).map(a => item(`${g.source}|${a.machine}|${a.pane}`, a.workspace,
+                    STATUS_WORDS[a.status] ?? a.status, a.status, () => this.agents.focus(a))),
             }));
         }
         case 'ollama': {

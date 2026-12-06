@@ -12,6 +12,7 @@ import Soup from 'gi://Soup?version=3.0';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 // Logic shared with the widget, inlined by the build (scripts/inline-core.py).
+// @include core/multiplexers.js
 // @include core/github.js
 // @include core/query.js
 // @include core/providers/gitlab.js
@@ -296,8 +297,11 @@ export default class NotiPreferences extends ExtensionPreferences {
             return status[key === 'chatgpt' ? 'codex' : key]?.connected ? 'Connected' : '';
         if (key === 'terminal')
             return status.shell?.installed ? 'Connected' : '';
-        if (key === 'herdr')
+        if (key === 'herdr-tui')
             return herdrInstalled() ? 'Installed' : '';
+        const mux = MULTIPLEXERS.find(m => m.key === key && m.bins.linux);
+        if (mux)
+            return mux.bins.linux.some(name => GLib.file_test(GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', name]), GLib.FileTest.IS_EXECUTABLE) || GLib.find_program_in_path(name)) ? 'Installed' : '';
         if (key === 'github')
             return config.github.token && config.github.enabled !== false ? 'On' : '';
         if (key === 'jenkins')

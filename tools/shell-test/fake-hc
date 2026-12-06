@@ -1,0 +1,21 @@
+#!/bin/sh
+# Stands in for herdr-core's hc: two agents in the herdr desktop app, one
+# finished and not yet seen. "events" prints one change, then waits.
+case "${1:-}" in
+connect)
+    cat > /dev/null
+    cat <<'JSON'
+{"id":1,"jsonrpc":"2.0","result":{"machines":[],"terminals":[
+{"address":"t1","state":"live","parent":null,"turn":3,"cwd":"/home/user/src/app","status":{"app":"claude-code","state":"done"},"labels":{"where":"App / 1","herdr.seen":"2"}},
+{"address":"t2","state":"live","parent":null,"turn":0,"cwd":"/home/user/src/site","status":{"app":"codex","state":"working"},"labels":{"where":"Site / 1"}}
+]}}
+JSON
+    ;;
+events)
+    echo '{"jsonrpc":"2.0","method":"event","params":{"seq":1,"terminal":"t1","type":"status"}}'
+    exec sleep 3600
+    ;;
+*)
+    exit 2
+    ;;
+esac

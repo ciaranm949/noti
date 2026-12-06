@@ -222,7 +222,12 @@ Generated from `core/catalog.js`. Each one has its own page in Settings with a g
 - opencode: Whether each opencode session is working, waiting for you or done, through a small plugin.
 - Grok: Whether each Grok Build session is working or done.
 - Ollama: The models Ollama has loaded. The row shows only while Ollama is running.
-- Agents in herdr: If you use herdr: the coding agents in its panes, on this computer and your other machines.
+- herdr TUI: If you use herdr in the terminal: the coding agents in its panes, on this computer and your other machines.
+- herdr desktop: If you use herdr's desktop app: the coding agents in its spaces, on this computer and your other machines.
+- Orca: If you use Orca: the coding agents in its worktrees, while Orca is open.
+- agent-deck (macOS, Linux): If you use agent-deck: the coding agents in its sessions.
+- cmux (macOS): If you use cmux: the coding agents its hooks report, and which need you.
+- Rex (macOS, Windows): If you use Rex: the coding agents that report their status in its terminals.
 - Terminal commands: Commands that run longer than ten seconds, then whether they passed.
 
 **Tasks and projects**
@@ -287,7 +292,7 @@ See [Development](docs/development.md) and [CONTRIBUTING.md](CONTRIBUTING.md). T
 - **A Teams or Outlook count looks wrong:** open DevTools on that tab and look for `[noti]` console lines, which say how each reading was made.
 - **A service shows an error:** open its page in Settings and press **Test**.
 - **Linux logs:** `journalctl --user -b -o cat | grep noti:`
-- **The Agents row is missing:** it is only for agents running in herdr, an optional tool. Without herdr your agents have their own rows once they are connected (Settings, Agents).
+- **The Agents row is missing:** it is only for agents running in an agent multiplexer such as herdr, Orca or cmux, which are optional. Without herdr your agents have their own rows once they are connected (Settings, Agents).
 
 To remove Noti, first run `noti disconnect APP` for each agent you connected (`claude`, `codex`, `gemini`, `copilot`, `cursor`, `opencode`, `grok`) to take out its hooks. Then:
 

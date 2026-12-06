@@ -100,6 +100,13 @@ Each hook is one `curl` that posts the event to Noti and never holds the agent u
 
 **herdr.** herdr is optional. If you use it, an Agents row lists the agents in its panes, on this computer and your saved machines, and a session open in a herdr pane shows there instead of in its own row. Without herdr that row never shows and nothing else changes.
 
+**Other agent multiplexers.** The Agents row also lists the agents of herdr's desktop app, Orca, agent-deck, cmux and Rex, one group per program, when they are installed and running. There is nothing to set up. Clicking an agent shows it in its program: herdr desktop, Orca, cmux and Rex switch to it, and agent-deck opens a terminal attached to its session. A finished agent counts as done until you see it there or click it in Noti.
+
+- **herdr desktop** is read through herdr-core's `hc` command, and needs `herdr-app` to switch to an agent.
+- **Orca** must be open, with its command installed (Settings, General, Orca CLI). On Linux the command is `orca-ide`.
+- **cmux** is read from the files its agent hooks write, so its socket needs no change. To switch to an agent from Noti, set cmux's socket control to Automation in its settings; otherwise Noti only brings cmux forward.
+- **Rex** support follows Rex's documentation and has not been tried against a real install.
+
 ## The noti command
 
 The installer adds `noti` to `~/.local/bin`. Any script can add a row to the Jobs list:

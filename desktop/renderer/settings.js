@@ -863,11 +863,12 @@ const SECTIONS = {
                         }}) : el('span'));
             })),
             el('div', {class: 'card'}, field('Ollama', 'Shows the models Ollama has loaded, while it runs. Nothing to set up.', el('span'))),
-            el('div', {class: 'card'}, field('herdr', data.herdrInstalled
-                ? 'Installed. If you use herdr, the Agents row shows its agents, on this computer and your other machines.'
-                : 'Optional. If you use herdr, which runs coding agents in panes, an Agents row shows them. Noti works without it.',
-            data.herdrInstalled ? el('span', {class: 'result ok'}, 'Installed')
-                : el('button', {class: 'action', textContent: 'About herdr…', onclick: () => act('open-url', 'https://herdr.dev')}))),
+            el('h2', {class: 'category'}, 'Agent multiplexers'),
+            el('p', {class: 'lead'}, 'Programs that run several coding agents at once. Noti shows the agents of each one you use in the Agents row. Nothing to set up.'),
+            el('div', {class: 'card'}, ...data.multiplexers.map(m => field(m.name,
+                !m.installed ? 'Not installed.' : (m.running ? 'Running. Its agents show in the Agents row.' : 'Installed, not running.'),
+                m.installed ? el('span', {class: `result${m.running ? ' ok' : ''}`}, m.running ? 'Running' : 'Installed')
+                    : el('button', {class: 'action', textContent: 'About…', onclick: () => act('open-url', m.site)})))),
         ],
     },
     apps: {

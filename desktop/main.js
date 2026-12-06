@@ -14,7 +14,10 @@ import {hookFile, setHooks} from './cli.js';
 import {CaretWatcher, TypingDodge} from './lib/caret.js';
 import {removeIntegrations} from './lib/cleanup.js';
 import {desktopReader} from './lib/desktop/index.js';
+import {Agents} from './lib/agents.js';
 import {Herdr} from './lib/herdr.js';
+import {Multiplexer} from './lib/multiplexers.js';
+import {multiplexersFor} from './shared/core/multiplexers.js';
 import {currentShell, ghToken, profileBlocked, setShell, shellInstalled} from './lib/setup.js';
 import {Model, PORT} from './lib/model.js';
 import {Server} from './lib/server.js';
@@ -104,9 +107,10 @@ class NotiApp {
         this.port = Number(process.env.NOTI_PORT) || (sampleMode ? PORT + 9 : PORT);
         this.settings = new Settings(this.dir);
         this.herdr = new Herdr(this.dir);
+        this.agents = new Agents(this.herdr, multiplexersFor(process.platform).map(spec => new Multiplexer(spec, this.dir)));
         this.desktop = desktopReader();
         this.model = new Model({
-            settings: this.settings, dir: this.dir, version: app.getVersion(), desktop: this.desktop, herdr: this.herdr,
+            settings: this.settings, dir: this.dir, version: app.getVersion(), desktop: this.desktop, herdr: this.herdr, agents: this.agents,
             port: this.port, host: this.host(), offline: sampleMode,
         });
         this.server = new Server(this.model, this.port);
@@ -186,7 +190,7 @@ class NotiApp {
         this.model.start();
         if (!sampleMode) {
             this.desktop.start();
-            this.herdr.start();
+            this.agents.start();
             this.registerShortcuts();
             this.checkAccessibilityAfterUpdate();
             this.startSetup().catch(e => console.error(`noti: setup: ${e.message}`));
@@ -221,7 +225,7 @@ class NotiApp {
         this.autoTimer = this.slideTimer = this.hoverTimer = this.dragTimer = null;
         globalShortcut.unregisterAll();
         this.desktop.stop();
-        this.herdr.stop();
+        this.agents.stop();
         this.model.stop();
         this.server.stop();
     }
@@ -1194,8 +1198,11 @@ class NotiApp {
                 return card(item, ...this.chatCardStatus(item.key, apps[item.key], accessibility));
             if (WEB_APPS[item.key])
                 return chrome ? card(item, 'in Chrome', 'on') : card(item, 'set up', 'todo');
-            if (item.key === 'herdr')
+            if (item.key === 'herdr-tui')
                 return this.model.herdr.missing ? card(item, 'not installed', 'missing') : card(item, 'installed', 'on');
+            const mux = this.agents.muxes.find(m => m.spec.key === item.key);
+            if (mux)
+                return mux.missing ? card(item, 'not installed', 'missing') : card(item, mux.running ? 'running' : 'installed', 'on');
             if (item.key === 'terminal') {
                 const state = this.setupItems().find(i => i.key === 'shell')?.state;
                 if (state === 'unavailable')
@@ -1245,7 +1252,10 @@ class NotiApp {
             chromeConnected: this.model.webLive(),
             categories: CATEGORIES,
             integrations: this.integrationCards(),
-            herdrInstalled: !this.model.herdr.missing,
+            multiplexers: [
+                {key: 'herdr-tui', name: 'herdr TUI', site: 'https://herdr.dev', installed: !this.model.herdr.missing, running: this.model.herdr.localLoaded},
+                ...this.agents.muxes.map(m => ({key: m.spec.key, name: m.spec.name, site: m.spec.site, installed: !m.missing, running: m.running})),
+            ],
             openAtLogin: openAtLogin(),
             desktopSupported: this.desktop.supported,
         };

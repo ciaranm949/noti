@@ -88,6 +88,7 @@ export default class ShotsDriver extends Extension {
         s.set_strv('hidden-rows', COMPACT_HIDDEN);
         await sleep(600);
         report(`rows test: ${await this._rowsTest(ext)}`);
+        report(`multiplexer test: ${await this._multiplexerTest(ext)}`);
 
         // Click the Agents row through the real input path.
         const seat = Clutter.get_default_backend().get_default_seat();
@@ -127,8 +128,9 @@ export default class ShotsDriver extends Extension {
         report(`welcome test: ${await this._welcomeTest(ext, click, shot)}`);
 
         await click(ext._rows.agents.row);
-        // The app's heading, two machine headers and six agents.
-        const opened = ext._openList === 'agents' && ext._dropdown.visible && ext._dropdown.get_n_children() === 9;
+        // The app's heading, herdr's two machine headers and six agents,
+        // and the fake herdr desktop's header and two agents.
+        const opened = ext._openList === 'agents' && ext._dropdown.visible && ext._dropdown.get_n_children() === 12;
         await click(ext._rows.agents.row);
         const closed = !ext._openList && !ext._dropdown.visible;
         report(`click test: ${opened && closed ? 'PASS' : 'FAIL'} (opened=${opened}, closed again=${closed})`);
@@ -335,6 +337,32 @@ export default class ShotsDriver extends Extension {
         ext._refresh();
         const ok = before === 1 && after === 0 && kept && fresh === 1 && again === 1 && cleared;
         report(`seen test: ${ok ? 'PASS' : 'FAIL'} (before=${before}, after=${after}, kept=${kept}, new=${fresh}, failed again=${again}, request cleared=${cleared})`);
+    }
+
+    // The fake hc's agents show in their own group of the Agents row, and
+    // clicking one asks the fake herdr-app to show it and marks it seen.
+    async _multiplexerTest(ext) {
+        const mux = ext._muxes.find(m => m.spec.key === 'herdr-core');
+        for (let i = 0; i < 40 && !(mux?.running && mux.agents.length === 2); i++)
+            await sleep(250);
+        const statuses = (mux?.agents ?? []).map(a => `${a.pane}=${a.status}`).join(',');
+        const inRow = ext._agents.some(a => a.source === 'herdr-core');
+        const group = (ext._listFor('agents') ?? []).find(g => g.title === 'herdr desktop');
+        const item = group?.items.find(i => i.text === 'App');
+        item?.action();
+        await sleep(800);
+        let log = '';
+        try {
+            log = new TextDecoder().decode(GLib.file_get_contents(GLib.build_filenamev([GLib.get_home_dir(), 'herdr-app.log']))[1]);
+        } catch (_e) {
+            // Not asked.
+        }
+        const focused = log.includes('do agent.focus --terminal t1');
+        await ext._pollMux(mux);
+        const seen = mux?.agents.find(a => a.pane === 't1')?.status === 'idle';
+        const watching = Boolean(mux?.watcher);
+        const ok = statuses === 't1=done,t2=working' && inRow && Boolean(group) && focused && seen && watching;
+        return `${ok ? 'PASS' : 'FAIL'} (agents=${statuses || 'none'}, in row=${inRow}, group=${Boolean(group)}, focused=${focused}, seen=${seen}, watching=${watching})`;
     }
 
     // The welcome panel opens by itself on the first run. Its tour shows

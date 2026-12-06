@@ -19,6 +19,8 @@ chmod 700 "$work/runtime"
 unzip -q "$root/dist/noti@ciaranm949.github.io.shell-extension.zip" -d "$extensions/noti@ciaranm949.github.io"
 cp -r "$here/driver" "$extensions/noti-test@dev"
 cp "$here/fake-herdr" "$home/.local/bin/herdr"
+cp "$here/fake-hc" "$home/.local/bin/hc"
+cp "$here/fake-herdr-app" "$home/.local/bin/herdr-app"
 # Two sample apps for the app badges row.
 mkdir -p "$home/.local/share/applications"
 printf '[Desktop Entry]\nType=Application\nName=Chat\nExec=true\nIcon=user-available\n' > "$home/.local/share/applications/noti-sample-chat.desktop"
@@ -33,11 +35,11 @@ env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
 cat "$work/shots/report.txt" 2>/dev/null || { tail -20 "$work/shots/shell.log"; exit 1; }
 # The socket test needs port 47821, which a running Noti holds on a desktop,
 # so it may be skipped locally but must pass in CI.
-required='rows|welcome|click|teams|shortcut|call|chrome pack|menu|seen|tray layout|chat|reload'
-count=12
+required='rows|welcome|click|teams|shortcut|call|chrome pack|menu|seen|tray layout|chat|reload|multiplexer'
+count=13
 if [ -n "${CI:-}" ]; then
     required="$required|socket|endpoints"
-    count=14
+    count=15
 fi
 passes="$(grep -c -E "^($required) test: PASS" "$work/shots/report.txt" || true)"
 if grep -q -E '^(ERROR|[a-z ]+ test: FAIL)' "$work/shots/report.txt" || [ "$passes" != "$count" ]; then

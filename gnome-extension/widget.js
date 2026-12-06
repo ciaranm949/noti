@@ -17,6 +17,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // Logic shared with the Windows and Mac app, inlined here by the build
 // (scripts/inline-core.py), because widget.js cannot import sibling files.
 // @include core/sessions.js
+// @include core/multiplexers.js
 // @include core/ollama.js
 // @include core/jobs.js
 // @include core/github.js
@@ -133,9 +134,9 @@ const CALL_KEYS = ['teams', 'whatsapp'];
 
 // Runs a command and returns its output. With a timeout, the process is
 // killed if it runs longer, for example an SSH call to a machine that is off.
-async function run(argv, cancellable, timeoutSeconds = 0) {
-    const proc = Gio.Subprocess.new(
-        argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+async function run(argv, cancellable, timeoutSeconds = 0, input = null) {
+    const flags = Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE;
+    const proc = Gio.Subprocess.new(argv, input === null ? flags : flags | Gio.SubprocessFlags.STDIN_PIPE);
     let timer = 0;
     if (timeoutSeconds > 0) {
         timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, timeoutSeconds, () => {
@@ -145,7 +146,7 @@ async function run(argv, cancellable, timeoutSeconds = 0) {
         });
     }
     try {
-        const [stdout] = await proc.communicate_utf8_async(null, cancellable);
+        const [stdout] = await proc.communicate_utf8_async(input, cancellable);
         if (!proc.get_successful()) {
             const how = proc.get_if_exited() ? `exited with ${proc.get_exit_status()}` : 'was stopped';
             throw new Error(`${argv[0]} ${how}`);
@@ -188,6 +189,15 @@ function acceleratorLabel(accelerator) {
 
 function herdrSocketPath() {
     return GLib.build_filenamev([GLib.get_user_config_dir(), 'herdr', 'herdr.sock']);
+}
+
+// A program by full path, or by name in ~/.local/bin, which the shell's PATH
+// often lacks, or on PATH.
+function findProgram(name) {
+    const path = GLib.path_is_absolute(name) ? name : GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', name]);
+    if (GLib.file_test(path, GLib.FileTest.IS_EXECUTABLE))
+        return path;
+    return GLib.path_is_absolute(name) ? null : GLib.find_program_in_path(name);
 }
 
 // The shell's PATH often lacks ~/.local/bin, where the herdr installer puts it.
@@ -258,6 +268,10 @@ export default class NotiWidget {
         this._attention = [];
         this._agents = [];
         this._localAgents = [];
+        // The programs in core/multiplexers.js, each with its agents.
+        this._muxes = multiplexersFor('linux').map(spec => ({
+            spec, agents: [], missing: true, running: false, busy: false, watcher: null, seen: this._loadMuxSeen(spec.key),
+        }));
         this._machines = [];
         this._remotes = new Map();
         this._seen = this._loadSeen();
@@ -397,6 +411,10 @@ export default class NotiWidget {
         this._every(15, () => this._refresh());
         this._every(60, () => this._dailyDigest());
         this._every(REMOTE_POLL_SECONDS, () => this._pollRemotes());
+        this._every(MUX_POLL_SECONDS, () => {
+            for (const mux of this._muxes)
+                this._pollMux(mux);
+        });
         this._every(UPDATE_CHECK_SECONDS, () => this._checkForUpdates());
         this._startIntegrations();
         this._armTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, ARM_PULSE_SECONDS, () => {
@@ -439,6 +457,10 @@ export default class NotiWidget {
                 GLib.source_remove(id);
         }
         this._herdrDisconnect();
+        for (const mux of this._muxes) {
+            mux.watcher?.force_exit();
+            mux.watcher = null;
+        }
         global.display.disconnectObject(this);
         for (const actor of global.get_window_actors())
             actor.meta_window.disconnectObject(this);
@@ -690,7 +712,7 @@ export default class NotiWidget {
         if (key === 'agents') {
             const n = this._attention.length;
             return {
-                available: !this._herdrMissing || this._machines.length > 0, count: n, running: this._working,
+                available: !this._herdrMissing || this._machines.length > 0 || this._muxes.some(m => m.running), count: n, running: this._working,
                 kind: n > 0 ? 'urgent' : (this._working > 0 ? 'running' : 'idle'),
             };
         }
@@ -779,15 +801,27 @@ export default class NotiWidget {
         case 'agents': {
             if (this._agents.length === 0)
                 return null;
-            const groups = [{machine: null, title: 'This computer', online: true, agents: this._localAgents}];
-            for (const label of this._machines) {
-                const remote = this._remotes.get(label);
-                groups.push({machine: label, title: label, online: remote?.online ?? true, agents: remote?.agents ?? []});
+            // herdr's TUI groups keep their own titles while it is the only program.
+            const others = this._muxes.filter(m => m.agents.length > 0);
+            const groups = [];
+            if (!this._herdrMissing || this._machines.length > 0) {
+                const tui = machine => (others.length === 0 ? null : `herdr TUI${machine ? ` · ${machine}` : ''}`);
+                groups.push({source: 'herdr-tui', machine: null, title: tui(null) ?? 'This computer', online: true, agents: this._localAgents});
+                for (const label of this._machines) {
+                    const remote = this._remotes.get(label);
+                    groups.push({source: 'herdr-tui', machine: label, title: tui(label) ?? label, online: remote?.online ?? true, agents: remote?.agents ?? []});
+                }
+            }
+            for (const mux of others) {
+                for (const machine of new Set(mux.agents.map(a => a.machine))) {
+                    groups.push({source: mux.spec.key, machine, online: true, title: `${mux.spec.name}${machine ? ` · ${machine}` : ''}`,
+                        agents: mux.agents.filter(a => a.machine === machine)});
+                }
             }
             const headers = groups.length > 1;
             return groups.map(g => ({
                 title: headers ? `${g.title}${!g.online ? ' · offline' : (g.agents.length === 0 ? ' · no agents' : '')}` : null,
-                items: [...g.agents].sort(byStatus).map(a => item(`${a.machine}|${a.pane}`, a.workspace,
+                items: [...g.agents].sort(byStatus).map(a => item(`${g.source}|${a.machine}|${a.pane}`, a.workspace,
                     STATUS_WORDS[a.status] ?? a.status, a.status, () => this._focusAgent(a))),
             }));
         }
@@ -996,6 +1030,11 @@ export default class NotiWidget {
     }
 
     async _focusAgent(agent) {
+        const mux = this._muxes.find(m => m.spec.key === agent.source);
+        if (mux) {
+            await this._focusMuxAgent(mux, agent);
+            return;
+        }
         const herdr = herdrPath();
         if (!herdr)
             return;
@@ -3627,7 +3666,8 @@ export default class NotiWidget {
         }
     }
 
-    // Combines this computer's agents with those of every saved machine.
+    // Combines this computer's agents with those of every saved machine,
+    // and with the agents of the other programs.
     _mergeAgents() {
         this._seeHerdrSessions();
         const all = [...this._localAgents];
@@ -3639,10 +3679,149 @@ export default class NotiWidget {
             this._seenDirty = false;
             this._saveSeen();
         }
-        this._agents = all.sort(byStatus);
+        this._agents = [...all, ...this._muxes.flatMap(m => m.agents)].sort(byStatus);
         // blocked means waiting for input, done means finished and unseen.
         this._attention = this._agents.filter(a => a.status === 'blocked' || a.status === 'done');
         this._working = this._agents.filter(a => a.status === 'working').length;
+    }
+
+    _muxSeenPath(key) {
+        return GLib.build_filenamev([GLib.get_user_data_dir(), 'noti', `seen-${key}.json`]);
+    }
+
+    _loadMuxSeen(key) {
+        try {
+            const [, bytes] = GLib.file_get_contents(this._muxSeenPath(key));
+            return new Map(Object.entries(JSON.parse(new TextDecoder().decode(bytes))));
+        } catch (_e) {
+            return new Map();
+        }
+    }
+
+    _saveMuxSeen(mux) {
+        const path = this._muxSeenPath(mux.spec.key);
+        try {
+            GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o700);
+            GLib.file_set_contents(path, JSON.stringify(Object.fromEntries(mux.seen)));
+        } catch (e) {
+            console.error(`noti: cannot save seen agents: ${e.message}`);
+        }
+    }
+
+    _muxBin(names) {
+        for (const name of names) {
+            const found = findProgram(name);
+            if (found)
+                return found;
+        }
+        return null;
+    }
+
+    // Lists one program's agents. One that is not installed or not running
+    // has none.
+    async _pollMux(mux) {
+        if (mux.busy)
+            return;
+        mux.busy = true;
+        const before = JSON.stringify(mux.agents);
+        try {
+            const bin = this._muxBin(mux.spec.bins.linux);
+            mux.missing = !bin;
+            if (!bin)
+                throw new Error('not installed');
+            const exec = (args, input = null) => run([bin, ...args], this._cancellable, MUX_TIMEOUT_SECONDS, input);
+            const agents = mux.spec.load ? await mux.spec.load(exec)
+                : mux.spec.parse(await exec(mux.spec.list.args, mux.spec.list.input ?? null));
+            mux.agents = agents.filter(a => !a.pid || GLib.file_test(`/proc/${a.pid}`, GLib.FileTest.EXISTS));
+            mux.running = true;
+            this._watchMux(mux, bin);
+        } catch (_e) {
+            mux.agents = [];
+            mux.running = false;
+        } finally {
+            mux.busy = false;
+        }
+        if (this._cancellable.is_cancelled())
+            return;
+        if (applySeen(mux.agents, mux.seen))
+            this._saveMuxSeen(mux);
+        if (JSON.stringify(mux.agents) !== before) {
+            this._mergeAgents();
+            this._refresh();
+        }
+    }
+
+    // A program that prints a line on each change is followed, so a change
+    // shows at once instead of at the next poll.
+    _watchMux(mux, bin) {
+        if (!mux.spec.watch || mux.watcher || this._cancellable.is_cancelled())
+            return;
+        let proc;
+        try {
+            proc = Gio.Subprocess.new([bin, ...mux.spec.watch], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+        } catch (_e) {
+            return;
+        }
+        mux.watcher = proc;
+        const input = Gio.DataInputStream.new(proc.get_stdout_pipe());
+        const readLine = () => {
+            input.read_line_async(GLib.PRIORITY_DEFAULT, this._cancellable, (stream, result) => {
+                let line = null;
+                try {
+                    [line] = stream.read_line_finish_utf8(result);
+                } catch (_e) {
+                    // Cancelled, or the program exited.
+                }
+                if (line === null) {
+                    if (mux.watcher === proc)
+                        mux.watcher = null;
+                    return;
+                }
+                this._later(`mux-${mux.spec.key}`, EVENT_DEBOUNCE_MS, () => this._pollMux(mux));
+                readLine();
+            });
+        };
+        readLine();
+    }
+
+    // Marks the finished turn seen and runs the program's steps to show it.
+    async _focusMuxAgent(mux, agent) {
+        if (agent.completion !== null && mux.seen.get(seenKey(agent)) !== agent.completion) {
+            mux.seen.set(seenKey(agent), agent.completion);
+            this._saveMuxSeen(mux);
+            if (agent.status === 'done')
+                agent.status = 'idle';
+            this._mergeAgents();
+            this._refresh();
+        }
+        for (const step of mux.spec.focus(agent)) {
+            const bin = this._muxBin(step.bins ?? mux.spec.bins.linux);
+            if (!bin)
+                continue;
+            if (step.terminal) {
+                this._openInTerminal([bin, ...step.args]);
+                continue;
+            }
+            try {
+                await run([bin, ...step.args], this._cancellable, MUX_TIMEOUT_SECONDS);
+            } catch (e) {
+                console.error(`noti: ${mux.spec.name} focus failed: ${e.message}`);
+            }
+        }
+    }
+
+    _openInTerminal(argv) {
+        for (const [name, flag] of TERMINALS) {
+            const terminal = GLib.find_program_in_path(name);
+            if (!terminal)
+                continue;
+            try {
+                Gio.Subprocess.new([terminal, flag, ...argv], Gio.SubprocessFlags.NONE);
+                return;
+            } catch (e) {
+                console.error(`noti: cannot start ${name}: ${e.message}`);
+            }
+        }
     }
 
     // Saved machines come from "herdr machine add". Disabled ones are skipped,

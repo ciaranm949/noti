@@ -31,10 +31,10 @@ import {PROVIDER_LIST} from './shared/core/providers.js';
 import {ALERT_RULES, LAYOUTS, SNOOZES, isSnoozed, moveRow, orderRows} from './shared/core/qol.js';
 import {THEMES, paletteFor} from './shared/core/themes.js';
 import {TOUR_STEPS, stepText} from './shared/core/tour.js';
-import {CATEGORIES, catalogFor, searchText, statusKind} from './shared/core/catalog.js';
+import {CATEGORIES, catalogFor, rowAvailable, searchText, statusKind} from './shared/core/catalog.js';
 import {geocodeUrl, parseGeocode} from './shared/core/weather.js';
 import {WEB_APPS} from './shared/core/webapps.js';
-import {CREDENTIAL_FILE_NAMES, EXPORT_EXTENSION, describeImport, isEncryptedExport, makeBundle, passwordProblem, readBundle, readExport} from './shared/core/transfer.js';
+import {CREDENTIAL_FILE_NAMES, EXPORT_EXTENSION, describeImport, isEncryptedExport, makeBundle, passwordProblem, readBundle, readExport, restoredSettings} from './shared/core/transfer.js';
 import {decryptText, encryptText} from './lib/exportcrypt.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1253,7 +1253,8 @@ class NotiApp {
             colors: windowColors(this.shownTheme()),
             config: this.model.config,
             themes: Object.entries(THEMES).map(([id, t]) => [id, t.name, t.bg, t.text, t.accent]),
-            rows: orderRows(Object.keys(SOURCES), this.settings.get('rowOrder')).map(key => [key, SOURCES[key].name]),
+            // Only rows this system can read.
+            rows: orderRows(Object.keys(SOURCES), this.settings.get('rowOrder')).filter(key => rowAvailable(key, process.platform)).map(key => [key, SOURCES[key].name]),
             typingAvailable: Boolean(CARET_COMMAND),
             layouts: Object.entries(LAYOUTS),
             alertRules: Object.entries(ALERT_RULES),
@@ -1276,7 +1277,7 @@ class NotiApp {
             integrations: this.integrationCards(),
             multiplexers: [
                 {key: 'herdr-tui', name: 'herdr TUI', site: 'https://herdr.dev', installed: !this.model.herdr.missing, running: this.model.herdr.localLoaded},
-                ...this.agents.muxes.map(m => ({key: m.spec.key, name: m.spec.name, site: m.spec.site, installed: !m.missing, running: m.running})),
+                ...this.agents.muxes.map(m => ({key: m.spec.key, name: m.spec.name, site: m.spec.site, installed: !m.missing, running: m.running, noFocus: !m.missing && !m.focusAvailable()})),
             ],
             openAtLogin: openAtLogin(),
             desktopSupported: this.desktop.supported,
@@ -1337,7 +1338,7 @@ class NotiApp {
 
     // Applies what readExportFile returned.
     applyImport({settings, config, files, skipped}) {
-        for (const [name, value] of Object.entries(settings))
+        for (const [name, value] of Object.entries(restoredSettings(settings, this.settings.values)))
             this.settings.set(name, value);
         for (const [section, values] of Object.entries(config))
             this.saveConfig(section, values);
@@ -1532,7 +1533,7 @@ class NotiApp {
                 : item('shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs, then turn done or failed.',
                     !plan ? 'unavailable' : (shellInstalled(plan) ? 'done' : 'todo'), 'Your shell is not zsh, bash, fish or PowerShell.'),
             item('command', 'The noti command', isMac ? 'Lets terminals and scripts report to Noti. macOS asks for your password to add it to /usr/local/bin.' : 'Lets terminals and scripts report to Noti.',
-                this.cliInstalled() || (!isWindows && shellInstalled(plan)) ? 'done' : 'todo', '', isMac),
+                this.cliInstalled() || (isMac && shellInstalled(plan)) ? 'done' : 'todo', '', isMac),
             item('github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
                 this.model.config.github.token ? 'done' : (which('gh') ? 'todo' : 'unavailable'),
                 'Install the GitHub CLI and run gh auth login, or add a token on the GitHub page.'),
@@ -1651,8 +1652,9 @@ class NotiApp {
         const done = [];
         // Hooks, the terminal hook (its own folder goes on the path, so no
         // password is needed) and the GitHub CLI's sign in. On Windows the
-        // command goes on the user's path instead.
-        const quiet = isWindows ? [...HOOK_APP_KEYS, 'command', 'shell', 'github'] : [...HOOK_APP_KEYS, 'github', 'shell', 'menu'];
+        // command goes on the user's path instead, and on Linux it is linked
+        // into ~/.local/bin, so scripts and hooks outside a shell find it.
+        const quiet = isWindows ? [...HOOK_APP_KEYS, 'command', 'shell', 'github'] : [...HOOK_APP_KEYS, 'github', 'shell', ...(isLinux ? ['command'] : []), 'menu'];
         for (const key of quiet) {
             const item = this.setupItems().find(i => i.key === key);
             if (item?.state !== 'todo' || item.ask)

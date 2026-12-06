@@ -39,24 +39,44 @@ export const HOOK_APPS = {
 };
 export const HOOK_APP_KEYS = Object.keys(HOOK_APPS);
 
-// Hooks also send the herdr TUI pane or herdr desktop terminal they run in,
-// so a session open in herdr is shown once, in the Agents row. Empty outside
-// herdr.
-export const HERDR_HEADERS = `-H "X-Herdr-Pane: $HERDR_PANE_ID" -H "X-Herdr-Socket: $HERDR_SOCKET_PATH" -H "X-Hc-Terminal: $HC_TERMINAL_ID"`;
+// Hooks also send the terminal they run in, so a session open in herdr, Orca,
+// agent-deck, cmux or Rex is shown once, in the Agents row. Each program sets
+// its own variables in its terminals; they are empty elsewhere.
+const IDENTITY_HEADERS = [
+    ['X-Herdr-Pane', 'HERDR_PANE_ID'],
+    ['X-Herdr-Socket', 'HERDR_SOCKET_PATH'],
+    ['X-Hc-Terminal', 'HC_TERMINAL_ID'],
+    ['X-Orca-Terminal', 'ORCA_TERMINAL_HANDLE'],
+    ['X-Agentdeck-Instance', 'AGENTDECK_INSTANCE_ID'],
+    ['X-Cmux-Surface', 'CMUX_SURFACE_ID'],
+    ['X-Rex-Block', 'REX_BLOCK'],
+];
+
+// The last header added: a hook without it was written by an older Noti.
+const IDENTITY_MARK = IDENTITY_HEADERS[IDENTITY_HEADERS.length - 1][0];
+
+// On Windows the shell is not known, and each one reads variables its own
+// way: Git Bash $NAME, cmd %NAME%, PowerShell $env:NAME. All three are sent,
+// and the receiver takes the one that was not left as text (hookValue).
+function identityHeaders(platform) {
+    const value = name => (platform === 'win32' ? `$${name}|%${name}%|$env:${name}` : `$${name}`);
+    return IDENTITY_HEADERS.map(([header, name]) => `-H "${header}: ${value(name)}"`).join(' ');
+}
+
+export const HERDR_HEADERS = identityHeaders('linux');
 
 // The command a hook runs: post the event and never hold the agent up.
 // Windows ships curl.exe; naming the .exe skips PowerShell's curl alias, and
-// double quotes work in cmd, PowerShell and Git Bash alike. herdr does not
-// run on Windows. exit 0 after a failed post, such as when Noti is gone,
-// keeps the user's tool call from failing; cmd, PowerShell 7 and Git Bash
-// all understand it. event is added to the URL for agents whose payload does
-// not name the event (Copilot CLI). Cursor reads a JSON answer from the
-// hook, so it gets an empty one.
+// double quotes work in cmd, PowerShell and Git Bash alike. exit 0 after a
+// failed post, such as when Noti is gone, keeps the user's tool call from
+// failing; cmd, PowerShell 7 and Git Bash all understand it. event is added
+// to the URL for agents whose payload does not name the event (Copilot CLI).
+// Cursor reads a JSON answer from the hook, so it gets an empty one.
 export function hookCommand(app, platform, event = '') {
     const path = event ? `${app}/${event}` : app;
     const cursor = app === 'cursor';
     if (platform === 'win32') {
-        const post = `curl.exe -s -m 2 -o NUL -H "X-Noti: 1" -H "Content-Type: application/json" --data-binary @- http://${HOOK_MARK}${path}`;
+        const post = `curl.exe -s -m 2 -o NUL -H "X-Noti: 1" -H "Content-Type: application/json" ${identityHeaders(platform)} --data-binary @- http://${HOOK_MARK}${path}`;
         return cursor ? `${post} & echo {}` : `${post} || exit 0`;
     }
     const post = `curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' ${HERDR_HEADERS} --data-binary @- http://${HOOK_MARK}${path} >/dev/null 2>&1 || true`;
@@ -87,7 +107,8 @@ function hookEntry(app, event, platform) {
     if (HOOK_APPS[app].style === 'flat')
         return {command, timeout: 5};
     if (HOOK_APPS[app].style === 'copilot')
-        return {type: 'command', bash: command, powershell: command, timeoutSec: 5};
+        // Windows PowerShell 5.1 has no ||, so its field ends with a statement instead.
+        return {type: 'command', bash: command, powershell: command.replace(/ \|\| exit 0$/, '; exit 0'), timeoutSec: 5};
     // Gemini CLI wants a matcher and a timeout in milliseconds.
     if (app === 'gemini')
         return {matcher: '*', hooks: [{type: 'command', command, timeout: 5000}]};
@@ -136,6 +157,10 @@ export const NotiPlugin = async ({directory}) => {
                 'X-Herdr-Pane': process.env.HERDR_PANE_ID ?? '',
                 'X-Herdr-Socket': process.env.HERDR_SOCKET_PATH ?? '',
                 'X-Hc-Terminal': process.env.HC_TERMINAL_ID ?? '',
+                'X-Orca-Terminal': process.env.ORCA_TERMINAL_HANDLE ?? '',
+                'X-Agentdeck-Instance': process.env.AGENTDECK_INSTANCE_ID ?? '',
+                'X-Cmux-Surface': process.env.CMUX_SURFACE_ID ?? '',
+                'X-Rex-Block': process.env.REX_BLOCK ?? '',
             },
             body: JSON.stringify({session_id: sessionId, cwd: directory, hook_event_name: event}),
             signal: AbortSignal.timeout(2000),
@@ -174,9 +199,9 @@ export function hasHooks(text, app) {
     return String(text ?? '').includes(`${HOOK_MARK}${app}`);
 }
 
-// Hooks written by a version before the herdr desktop terminal was sent.
-export function hooksOutdated(text, app, platform) {
-    return platform !== 'win32' && hasHooks(text, app) && !String(text).includes('X-Hc-Terminal');
+// Hooks written by a version before every terminal header was sent.
+export function hooksOutdated(text, app) {
+    return hasHooks(text, app) && !String(text).includes(IDENTITY_MARK);
 }
 
 // Codex runs hooks only with the hooks feature on in config.toml. Returns

@@ -151,32 +151,76 @@ function statusFor(payload, fallbackEvent) {
     return EVENT_STATUS[event] ?? null;
 }
 
-// The herdr pane a hook came from, or ''. The hook sends the pane and herdr
-// socket from its environment. A pane belongs to the herdr session whose
-// socket it names, so it counts only for the default session Noti watches.
-// Outside herdr's TUI, terminal is the herdr desktop terminal the hook ran
-// in, kept as "hc:" and its address to match herdrCorePanes.
-export function hookPane(pane, socket, herdrSocket, terminal = '') {
-    const id = String(pane ?? '').trim().slice(0, 100);
-    const from = String(socket ?? '').trim();
-    if (id && (!from || from === herdrSocket))
-        return id;
-    const address = String(terminal ?? '').trim().slice(0, 100);
-    return address ? `hc:${address}` : '';
+// What a hook sends from its environment can be a few forms joined with "|":
+// the Windows hook command names the variable for Git Bash, cmd and
+// PowerShell at once, and each shell leaves the other forms as text. The
+// first value that is not such leftover text counts.
+export function hookValue(raw) {
+    for (const part of String(raw ?? '').split('|')) {
+        const value = part.trim();
+        if (value && !/^[$%:]/.test(value))
+            return value.slice(0, 100);
+    }
+    return '';
 }
 
-// herdr desktop names some agents differently from Noti's rows.
-const HERDR_CORE_APPS = {'claude-code': 'claude'};
+// The programs that run agents in terminals, with the key of each one's
+// agent records, the prefix its terminals have in a session's pane, and the
+// id of the terminal an agent record names. hookPane and muxPanes agree.
+const MUX_TERMINALS = {
+    'herdr-core': {prefix: 'hc', id: a => a.pane},
+    orca: {prefix: 'orca', id: a => a.handle ?? a.pane},
+    'agent-deck': {prefix: 'agent-deck', id: a => a.pane},
+    cmux: {prefix: 'cmux', id: a => a.surface ?? a.pane},
+    rex: {prefix: 'rex', id: a => a.pane},
+};
+const MUX_PREFIXES = Object.values(MUX_TERMINALS).map(m => m.prefix);
 
-// herdr desktop's agents on this computer in the form herdrPanes takes: the
-// app as Noti names it, and the terminal as hookPane keeps it.
-export function herdrCorePanes(agents) {
-    return agents.filter(a => a.source === 'herdr-core' && a.machine === null).map(a => ({
-        machine: null,
-        agent: HERDR_CORE_APPS[a.agent] ?? a.agent,
-        pane: `hc:${a.pane}`,
-        cwd: a.cwd,
-    }));
+// The herdr pane or other multiplexer terminal a hook came from, or ''. The
+// hook sends the pane and herdr socket from its environment. A pane belongs
+// to the herdr session whose socket it names, so it counts only for the
+// default session Noti watches. Outside herdr's TUI, the terminal is kept as
+// "hc:" for herdr desktop, and mux holds the ids Orca, agent-deck, cmux and
+// Rex give their terminals, as "orca:", "agent-deck:", "cmux:" and "rex:".
+// These match muxPanes.
+export function hookPane(pane, socket, herdrSocket, terminal = '', mux = {}) {
+    const id = hookValue(pane);
+    const from = hookValue(socket);
+    if (id && (!from || from === herdrSocket))
+        return id;
+    const ids = {...mux, hc: terminal};
+    for (const prefix of MUX_PREFIXES) {
+        const address = hookValue(ids[prefix]);
+        if (address)
+            return `${prefix}:${address}`;
+    }
+    return '';
+}
+
+// The programs name some agents differently from Noti's rows.
+const MUX_AGENT_APPS = {'claude-code': 'claude'};
+
+// The agents of herdr desktop, Orca, agent-deck, cmux and Rex on this
+// computer in the form herdrPanes takes: the app as Noti names it, and the
+// terminal as hookPane keeps it.
+export function muxPanes(agents) {
+    const panes = [];
+    for (const a of agents) {
+        const terminal = MUX_TERMINALS[a.source];
+        if (!terminal || a.machine !== null)
+            continue;
+        const name = String(a.agent ?? '').toLowerCase();
+        panes.push({machine: null, agent: MUX_AGENT_APPS[name] ?? name, pane: `${terminal.prefix}:${terminal.id(a)}`, cwd: a.cwd});
+    }
+    return panes;
+}
+
+export const herdrCorePanes = muxPanes;
+
+// Which program a pane belongs to: herdr's TUI has no prefix.
+function paneProvider(pane) {
+    const match = /^([a-z-]+):/.exec(pane);
+    return match && MUX_PREFIXES.includes(match[1]) ? match[1] : 'tui';
 }
 
 // Applies one hook event to the sessions map, keyed by app and session id.
@@ -218,17 +262,22 @@ export function herdrPanes(agents) {
 
 // Codex runs its hooks from a background app server, which keeps the
 // HERDR_PANE_ID of the pane it was first started from. So a hook can name a
-// pane that has closed or moved. When a session's pane is not one where herdr
-// sees that app, it is linked to the herdr pane running the same app in the
-// same folder, if there is exactly one. Returns true when a pane changed.
+// pane that has closed or moved. When a Codex session's pane is not one where
+// a program sees that app, it is linked to the pane of the same program
+// running the same app in the same folder, if there is exactly one. Other
+// apps send their own pane, so they are not moved. Returns true when a pane
+// changed.
 export function linkSessionsToHerdr(sessions, agents) {
     const local = agents.filter(a => a.machine === null && SESSION_APPS[a.agent]);
     const open = new Set(local.map(a => `${a.agent}|${a.pane}`));
     let changed = false;
     for (const session of sessions.values()) {
+        if (session.app !== 'codex' && session.app !== 'chatgpt')
+            continue;
         if (!session.pane || open.has(`${session.app}|${session.pane}`) || !session.cwd)
             continue;
-        const matches = local.filter(a => a.agent === session.app && a.cwd === session.cwd);
+        const provider = paneProvider(session.pane);
+        const matches = local.filter(a => a.agent === session.app && a.cwd === session.cwd && paneProvider(a.pane) === provider);
         if (matches.length === 1) {
             session.pane = matches[0].pane;
             changed = true;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {HOOK_EVENTS, hasHooks, hookCommand, hooksOutdated, codexHooksOn, withCodexHooksFeature, withHooks} from '../hooks.js';
+import {HOOK_EVENTS, hasHooks, hookCommand, hooksOutdated, opencodePlugin, codexHooksOn, withCodexHooksFeature, withHooks} from '../hooks.js';
 
 test('connecting adds one hook per event and keeps other hooks', () => {
     const own = {hooks: [{type: 'command', command: 'echo mine'}]};
@@ -76,8 +76,41 @@ test('hooks send the herdr pane and terminal, and older hooks are found to be ou
         `curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' -H "X-Herdr-Pane: $HERDR_PANE_ID" -H "X-Herdr-Socket: $HERDR_SOCKET_PATH" --data-binary @- http://127.0.0.1:47821/hook/claude >/dev/null 2>&1 || true`}]}]}});
     assert.equal(hooksOutdated(pane, 'claude', 'darwin'), true);
     assert.equal(hooksOutdated('', 'claude', 'darwin'), false);
-    // herdr does not run on Windows, so its hook stays as it is.
+    // Hooks from 0.5.19 send the herdr desktop terminal but not Orca, agent-deck, cmux or Rex.
+    const v19 = JSON.stringify({hooks: {Stop: [{hooks: [{type: 'command', timeout: 5, command:
+        `curl -s -m 2 -H 'X-Noti: 1' -H "X-Hc-Terminal: $HC_TERMINAL_ID" --data-binary @- http://127.0.0.1:47821/hook/claude >/dev/null 2>&1 || true`}]}]}});
+    assert.equal(hooksOutdated(v19, 'claude', 'darwin'), true);
+});
+
+test('every platform sends the terminal of each program that runs there, and old Windows hooks are rewritten', () => {
+    const vars = ['HERDR_PANE_ID', 'HERDR_SOCKET_PATH', 'HC_TERMINAL_ID', 'ORCA_TERMINAL_HANDLE', 'AGENTDECK_INSTANCE_ID', 'CMUX_SURFACE_ID', 'REX_BLOCK'];
+    for (const platform of ['darwin', 'linux', 'win32']) {
+        for (const app of ['claude', 'cursor', 'codex']) {
+            const command = hookCommand(app, platform);
+            for (const name of vars)
+                assert.ok(command.includes(`$${name}`), `${platform} ${app} ${name}`);
+        }
+    }
+    // Windows names the variable for Git Bash, cmd and PowerShell, whichever runs the hook.
+    const win = hookCommand('claude', 'win32');
+    assert.ok(win.includes('-H "X-Hc-Terminal: $HC_TERMINAL_ID|%HC_TERMINAL_ID%|$env:HC_TERMINAL_ID"'));
+    assert.ok(win.includes('-H "X-Rex-Block: $REX_BLOCK|%REX_BLOCK%|$env:REX_BLOCK"'));
     assert.equal(hooksOutdated(JSON.stringify(withHooks({}, 'claude', true, 'win32')), 'claude', 'win32'), false);
+    const old = JSON.stringify({hooks: {Stop: [{hooks: [{type: 'command', timeout: 5, command:
+        'curl.exe -s -m 2 -o NUL -H "X-Noti: 1" -H "Content-Type: application/json" --data-binary @- http://127.0.0.1:47821/hook/claude || exit 0'}]}]}});
+    assert.equal(hooksOutdated(old, 'claude', 'win32'), true);
+});
+
+test('the opencode plugin sends every terminal header', () => {
+    for (const header of ['X-Herdr-Pane', 'X-Hc-Terminal', 'X-Orca-Terminal', 'X-Agentdeck-Instance', 'X-Cmux-Surface', 'X-Rex-Block'])
+        assert.ok(opencodePlugin().includes(`'${header}': process.env.`), header);
+});
+
+test('Copilot on Windows gets a powershell command that Windows PowerShell 5.1 can parse', () => {
+    const entry = withHooks({}, 'copilot', true, 'win32').hooks.sessionStart[0];
+    assert.ok(entry.bash.endsWith(' || exit 0'));
+    assert.ok(!entry.powershell.includes('||'));
+    assert.ok(entry.powershell.endsWith('; exit 0'));
 });
 
 test('the Codex hooks feature in the dotted and inline forms', () => {

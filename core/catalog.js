@@ -35,7 +35,7 @@ export const CATALOG = [
         about: 'Unread iMessages and texts, from the Messages app.', words: 'imessage sms texts apple chat'},
     {key: 'facetime', page: 'facetime', name: 'FaceTime', icon: 'call', category: 'chat', platforms: ['darwin'],
         about: 'Incoming FaceTime and iPhone calls with the caller\'s name, and missed calls.', words: 'calls phone video audio apple iphone'},
-    {key: 'apps', page: 'apps', name: 'App badges', icon: 'apps', category: 'chat',
+    {key: 'apps', page: 'apps', name: 'App badges', icon: 'apps', category: 'chat', platforms: ['darwin', 'win32', 'gnome'],
         about: 'The unread badge of any other app, such as Signal or a mail app.', words: 'signal dock taskbar badge notifications desktop apps'},
     {key: 'calendar', page: 'calendar', name: 'Calendar', icon: 'meeting', category: 'meetings',
         about: 'A countdown to your next meeting, and a reminder five minutes before.', words: 'google calendar ical ics outlook meetings events zoom'},
@@ -110,6 +110,13 @@ export const CATALOG = [
 // The integrations offered on a system.
 export function catalogFor(platform) {
     return CATALOG.filter(i => !i.platforms || i.platforms.includes(platform));
+}
+
+// False for a row whose integration this system cannot read, such as
+// Messages away from a Mac. A row without a catalog entry is always offered.
+export function rowAvailable(key, platform) {
+    const item = CATALOG.find(i => i.key === key);
+    return !item?.platforms || item.platforms.includes(platform);
 }
 
 // The text a search looks in: the name, the line about it, its category

@@ -71,6 +71,10 @@ export const NotiPlugin = async ({directory}) => {
                 'X-Herdr-Pane': process.env.HERDR_PANE_ID ?? '',
                 'X-Herdr-Socket': process.env.HERDR_SOCKET_PATH ?? '',
                 'X-Hc-Terminal': process.env.HC_TERMINAL_ID ?? '',
+                'X-Orca-Terminal': process.env.ORCA_TERMINAL_HANDLE ?? '',
+                'X-Agentdeck-Instance': process.env.AGENTDECK_INSTANCE_ID ?? '',
+                'X-Cmux-Surface': process.env.CMUX_SURFACE_ID ?? '',
+                'X-Rex-Block': process.env.REX_BLOCK ?? '',
             },
             body: JSON.stringify({session_id: sessionId, cwd: directory, hook_event_name: event}),
             signal: AbortSignal.timeout(2000),
@@ -132,11 +136,13 @@ def hook_command(app, event=''):
     target = f'{app}/{event}' if event else app
     curl = shutil.which('curl')
     if curl:
-        # The herdr pane or herdr desktop terminal, so a session open in herdr
-        # is shown once, in the Agents row.
+        # The terminal the agent runs in (herdr, Orca, agent-deck, cmux, Rex),
+        # so a session open in one is shown once, in the Agents row.
         post = (f"curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' "
                 f'-H "X-Herdr-Pane: $HERDR_PANE_ID" -H "X-Herdr-Socket: $HERDR_SOCKET_PATH" '
-                f'-H "X-Hc-Terminal: $HC_TERMINAL_ID" '
+                f'-H "X-Hc-Terminal: $HC_TERMINAL_ID" -H "X-Orca-Terminal: $ORCA_TERMINAL_HANDLE" '
+                f'-H "X-Agentdeck-Instance: $AGENTDECK_INSTANCE_ID" -H "X-Cmux-Surface: $CMUX_SURFACE_ID" '
+                f'-H "X-Rex-Block: $REX_BLOCK" '
                 f"--data-binary @- http://{HOOK_MARK}{target} >/dev/null 2>&1 || true")
     else:
         post = f"python3 {pathlib.Path(__file__).resolve()} hook {app} {event} >/dev/null 2>&1 || true"
@@ -167,13 +173,15 @@ def write_json(path, data):
     if path.exists() and not backup.exists():
         shutil.copy2(path, backup)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + '.')
+    # A symlinked file, such as one in a dotfiles repository, is written through.
+    target = pathlib.Path(os.path.realpath(path)) if path.exists() else path
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=target.name + '.')
     with os.fdopen(fd, 'w') as f:
         json.dump(data, f, indent=2)
         f.write('\n')
-    if path.exists():
-        os.chmod(tmp, path.stat().st_mode & 0o777)
-    os.replace(tmp, path)
+    # Keep an existing file's permissions; a new file is 0644 like the desktop app's.
+    os.chmod(tmp, target.stat().st_mode & 0o777 if target.exists() else 0o644)
+    os.replace(tmp, target)
 
 
 def hook_entry(app, event):
@@ -233,24 +241,56 @@ def set_hooks(app, connect):
         enable_codex_hooks()
 
 
+FEATURES_TABLE = r'^\[[ \t]*features[ \t]*\][ \t]*(?:#.*)?\r?$(.*?)(?=^\[|\Z)'
+
+
+def codex_features_inline(text):
+    """True when features is written dotted (features.hooks = ...) or inline (features = {...})."""
+    return bool(re.search(r'^\s*features\s*[.=]', text, re.M)) and not re.search(r'^\[[ \t]*features[ \t]*\]', text, re.M)
+
+
+def codex_hooks_on(text):
+    """Whether config.toml turns the hooks feature on, in any of the three forms."""
+    if codex_features_inline(text):
+        return bool(re.search(r'^\s*features\.hooks\s*=\s*true\b', text, re.M) or
+                    re.search(r'^\s*features\s*=\s*\{[^}\n]*\bhooks\s*=\s*true\b', text, re.M))
+    section = re.search(FEATURES_TABLE, text, re.M | re.S)
+    return bool(section) and bool(re.search(r'^\s*hooks\s*=\s*true\b', section.group(1), re.M))
+
+
+def with_codex_hooks_feature(text):
+    """Same as withCodexHooksFeature in core/hooks.js."""
+    if codex_features_inline(text):
+        # Only features.hooks = false is changed; a second features table would make the file invalid.
+        return re.sub(r'^(\s*features\.hooks\s*=\s*)false\b', r'\g<1>true', text, count=1, flags=re.M)
+    section = re.search(FEATURES_TABLE, text, re.M | re.S)
+    if section and re.search(r'^\s*hooks\s*=\s*true\b', section.group(1), re.M):
+        return text
+    if section and re.search(r'^\s*hooks\s*=', section.group(1), re.M):
+        body = re.sub(r'^(\s*)hooks\s*=.*$', r'\g<1>hooks = true', section.group(1), count=1, flags=re.M)
+        return text[:section.start(1)] + body + text[section.end(1):]
+    if section:
+        end = section.end(0)
+        return text[:end].rstrip('\n') + '\nhooks = true\n\n' + text[end:].lstrip('\n')
+    return text.rstrip('\n') + ('\n\n' if text else '') + '[features]\nhooks = true\n'
+
+
 def enable_codex_hooks():
     """Codex runs hooks only with the hooks feature on in config.toml."""
     config = pathlib.Path.home() / '.codex' / 'config.toml'
-    text = config.read_text() if config.exists() else ''
-    section = re.search(r'^\[features\]\s*$(.*?)(?=^\[|\Z)', text, re.M | re.S)
-    if section and re.search(r'^\s*hooks\s*=\s*true\b', section.group(1), re.M):
+    # newline='' keeps a CRLF file as it is.
+    text = ''
+    if config.exists():
+        with open(config, newline='') as f:
+            text = f.read()
+    after = with_codex_hooks_feature(text)
+    if after == text:
         return
-    if section and re.search(r'^\s*hooks\s*=', section.group(1), re.M):
-        body = re.sub(r'^(\s*)hooks\s*=.*$', r'\1hooks = true', section.group(1), count=1, flags=re.M)
-        text = text[:section.start(1)] + body + text[section.end(1):]
-    elif section:
-        text = text[:section.end(0)].rstrip('\n') + '\nhooks = true\n\n' + text[section.end(0):].lstrip('\n')
-    else:
-        text = text.rstrip('\n') + ('\n\n' if text else '') + '[features]\nhooks = true\n'
     backup = config.with_name('config.toml.noti-backup')
     if config.exists() and not backup.exists():
         shutil.copy2(config, backup)
-    config.write_text(text)
+    with open(config, 'w', newline='') as f:
+        f.write(after)
 
 
 BLOCK_START = '# >>> noti shell hook >>>'
@@ -272,18 +312,35 @@ def shell_plan():
 
 def shell_block(shell):
     if shell == 'fish':
-        line = 'if command -q noti\n    noti shell-hook fish | source\nend'
+        line = 'if command -q noti\n    noti shell-hook fish 2>/dev/null | source\nend'
     else:
-        line = f'command -v noti >/dev/null 2>&1 && eval "$(noti shell-hook {shell})"'
+        line = f'command -v noti >/dev/null 2>&1 && eval "$(noti shell-hook {shell} 2>/dev/null)"'
     return f'{BLOCK_START}\n{line}\n{BLOCK_END}\n'
+
+
+def find_block(text):
+    """The start and end of the first complete block, or None. Same rules as findBlock in core/shellsetup.js."""
+    start_from = 0
+    while True:
+        start = text.find(BLOCK_START, start_from)
+        if start < 0:
+            return None
+        end = text.find(BLOCK_END, start + len(BLOCK_START))
+        if end < 0:
+            return None
+        nxt = text.find(BLOCK_START, start + len(BLOCK_START))
+        if 0 <= nxt < end:
+            # This start is an orphan; the block starts at the next one.
+            start_from = nxt
+            continue
+        return start, end
 
 
 def shell_installed():
     plan = shell_plan()
     if not plan or not plan[1].exists():
         return False
-    text = plan[1].read_text()
-    return BLOCK_START in text and BLOCK_END in text
+    return find_block(plan[1].read_text()) is not None
 
 
 def set_shell(install):
@@ -292,12 +349,14 @@ def set_shell(install):
         sys.exit('noti: only zsh, bash and fish are supported')
     shell, path, _whole = plan
     text = path.read_text() if path.exists() else ''
-    has = BLOCK_START in text and BLOCK_END in text
-    if install and not has:
+    found = find_block(text)
+    if install and not found:
+        # Drop a start line that lost its end, or removing the new block later would be confused by it.
+        text = '\n'.join(line for line in text.split('\n') if line.strip() != BLOCK_START)
         gap = '' if text == '' or text.endswith('\n\n') else ('\n' if text.endswith('\n') else '\n\n')
         text = text + gap + shell_block(shell)
-    elif not install and has:
-        start, end = text.index(BLOCK_START), text.index(BLOCK_END) + len(BLOCK_END)
+    elif not install and found:
+        start, end = found[0], found[1] + len(BLOCK_END)
         if text[end:end + 1] == '\n':
             end += 1
         text = re.sub(r'\n\n$', '\n', text[:start]) + text[end:]
@@ -313,7 +372,9 @@ def set_shell(install):
 def hooks_connected(app):
     path = hook_file(app)
     try:
-        return HOOK_MARK in path.read_text()
+        text = path.read_text()
+        # The fallback without curl runs this file, which reads the terminal itself.
+        return HOOK_MARK in text or 'noti-cli.py hook' in text
     except OSError:
         return False
 
@@ -370,16 +431,31 @@ def setup_run():
     """Does every setup step that can be done without asking. Prints what it did."""
     done = []
     status = setup_status()
+    failed = []
+
+    def step(label, action):
+        # One bad file must not stop the other steps; sys.exit in a step is a failure too.
+        try:
+            action()
+            return True
+        except SystemExit as e:
+            failed.append(f'{label}: {e.code}')
+        except Exception as e:
+            failed.append(f'{label}: {e}')
+        return False
+
     for app in HOOK_APPS:
-        if status[app]['installed'] and not status[app]['connected']:
-            set_hooks(app, True)
+        if status[app]['installed'] and not status[app]['connected'] and step(f'connect {app}', lambda: set_hooks(app, True)):
             done.append(f'connected {app}')
-    if status['shell']['shell'] and not status['shell']['installed']:
-        set_shell(True)
+    if status['shell']['shell'] and not status['shell']['installed'] and step('terminal hook', lambda: set_shell(True)):
         done.append('added the terminal hook')
-    if set_github_token():
+    token = []
+    if step('GitHub token', lambda: token.append(set_github_token())) and token[0]:
         done.append('took the GitHub token from the GitHub CLI')
     print(json.dumps(done))
+    for message in failed:
+        print(f'noti: {message}', file=sys.stderr)
+    return 1 if failed else 0
 
 
 def main():
@@ -396,7 +472,7 @@ def main():
             p.add_argument('--ttl', type=int, help='seconds until the job clears itself')
             p.add_argument('--quiet', action='store_true', help='no desktop notification when it finishes')
         else:
-            p.add_argument('argv', nargs=argparse.REMAINDER)
+            p.add_argument('argv', nargs='*')
     sub.add_parser('clear').add_argument('id')
     sub.add_parser('list')
     sub.add_parser('shell-hook').add_argument('shell', choices=['bash', 'zsh', 'fish', 'powershell'])
@@ -409,6 +485,20 @@ def main():
     # Everything after -- is the command for run, even words that look like options.
     raw = sys.argv[1:]
     trailing = []
+    if raw[:1] in (['set'], ['run']):
+        # A value that starts with - (a command line used as a title) is a value, not an option.
+        joined, i = [], 0
+        while i < len(raw):
+            if raw[i] == '--' and raw[:1] == ['run']:
+                joined += raw[i:]
+                break
+            if raw[i] in ('--title', '--detail', '--url', '--ttl', '--status') and i + 1 < len(raw):
+                joined.append(f'{raw[i]}={raw[i + 1]}')
+                i += 2
+            else:
+                joined.append(raw[i])
+                i += 1
+        raw = joined
     if raw[:1] == ['run'] and '--' in raw:
         split = raw.index('--')
         trailing = raw[split + 1:]
@@ -455,7 +545,7 @@ def main():
         if args.what == 'status':
             print(json.dumps(setup_status()))
         elif args.what == 'run':
-            setup_run()
+            return setup_run()
         elif args.what == 'github':
             print(json.dumps(set_github_token()))
         else:
@@ -467,6 +557,9 @@ def main():
         print(f"{'Connected' if args.command == 'connect' else 'Disconnected'} {args.app} ({path})")
         if args.app == 'codex' and args.command == 'connect':
             print('Codex asks you to approve the new hooks the next time it starts.')
+            config = pathlib.Path.home() / '.codex' / 'config.toml'
+            if config.exists() and not codex_hooks_on(config.read_bytes().decode()):
+                print(f'Add "hooks = true" to the features in {config} yourself; Noti did not change its features setting.')
             print('ChatGPT desktop app sessions report through the same hooks and show in their own row.')
         return 0
     if args.command == 'hook':
@@ -474,7 +567,11 @@ def main():
             payload = json.loads(sys.stdin.read() or '{}')
             herdr = {'X-Herdr-Pane': os.environ.get('HERDR_PANE_ID', ''),
                      'X-Herdr-Socket': os.environ.get('HERDR_SOCKET_PATH', ''),
-                     'X-Hc-Terminal': os.environ.get('HC_TERMINAL_ID', '')}
+                     'X-Hc-Terminal': os.environ.get('HC_TERMINAL_ID', ''),
+                     'X-Orca-Terminal': os.environ.get('ORCA_TERMINAL_HANDLE', ''),
+                     'X-Agentdeck-Instance': os.environ.get('AGENTDECK_INSTANCE_ID', ''),
+                     'X-Cmux-Surface': os.environ.get('CMUX_SURFACE_ID', ''),
+                     'X-Rex-Block': os.environ.get('REX_BLOCK', '')}
             request('POST', f'/hook/{args.app}' + (f'/{args.event}' if args.event else ''), payload, timeout=2, headers=herdr)
         except (ValueError, urllib.error.URLError, OSError):
             pass

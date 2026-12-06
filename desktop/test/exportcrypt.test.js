@@ -21,6 +21,21 @@ const OPENSSL = findOpenssl();
 // these checks do not apply there.
 const skip = process.platform === 'win32' ? 'openssl is only used on Linux' : (OPENSSL ? false : 'no openssl with -pbkdf2 on this computer');
 
+// CBC has no authentication: about one wrong password in 256 leaves valid
+// padding, and decrypting then gives garbage instead of an error. What stops
+// it is the format check on the text (readExport), which every import runs.
+// So "refused" means the decrypt throws or the text is not an export.
+async function refused(bytes, password) {
+    let plain;
+    try {
+        plain = await decryptText(bytes, password);
+    } catch (e) {
+        assert.match(e.message, /Wrong password or not a Noti export/);
+        return;
+    }
+    assert.throws(() => readExport(plain), /Wrong password or not a Noti export/);
+}
+
 const config = mergeConfig({github: {token: 'ghp_secret'}});
 const text = `${JSON.stringify(makeBundle({theme: 'nord'}, config, '3.0.0', {'ticktick.json': {access_token: 't'}}))}\n`;
 
@@ -42,19 +57,11 @@ test('two exports of the same text differ, because the salt does', async () => {
 
 test('a wrong password or another file is refused', async () => {
     const file = await encryptText(text, 'correct horse');
-    await assert.rejects(decryptText(file, 'wrong horse!'), /Wrong password or not a Noti export/);
+    await refused(file, 'wrong horse!');
     await assert.rejects(decryptText(Buffer.from('{"kind":"noti-settings"}'), 'x'), /Wrong password or not a Noti export/);
     // A password that happens to leave valid padding still fails the format check.
-    for (let i = 0; i < 8; i++) {
-        let plain = null;
-        try {
-            plain = await decryptText(file, `guess number ${i}`);
-        } catch (e) {
-            assert.match(e.message, /Wrong password/);
-            continue;
-        }
-        assert.throws(() => readExport(plain), /Wrong password or not a Noti export/);
-    }
+    for (let i = 0; i < 8; i++)
+        await refused(file, `guess number ${i}`);
     const cut = file.subarray(0, file.length - 5);
     await assert.rejects(decryptText(cut, 'correct horse'), /Wrong password/);
 });
@@ -68,12 +75,15 @@ test('the real openssl decrypts what node encrypted', {skip}, async () => {
 test('node decrypts what the real openssl encrypted', {skip}, async () => {
     const file = execFileSync(OPENSSL, ['enc', '-e', ...EXPORT_OPENSSL_ARGS], {input: text, env: {...process.env, NOTI_EXPORT_PASSWORD: 'päss w0rd'}});
     assert.equal(await decryptText(file, 'päss w0rd'), text);
-    await assert.rejects(decryptText(file, 'nope nope'), /Wrong password/);
+    await refused(file, 'nope nope');
 });
 
 test('the real openssl refuses a wrong password', {skip}, async () => {
     const file = await encryptText(text, 'right one 1');
     const run = spawnSync(OPENSSL, ['enc', '-d', ...EXPORT_OPENSSL_ARGS], {input: file, env: {...process.env, NOTI_EXPORT_PASSWORD: 'wrong one 1'}});
-    assert.notEqual(run.status, 0);
+    // About one wrong password in 256 passes openssl's padding check; the
+    // text it gives is then not an export, which readExport refuses.
+    if (run.status === 0)
+        assert.throws(() => readExport(run.stdout.toString('utf8')), /Wrong password or not a Noti export/);
 });
 

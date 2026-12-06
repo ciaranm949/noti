@@ -577,6 +577,45 @@ export async function selfTest(noti, dir) {
         report('herdr sessions', hidden && seen && back, `shown=${shown.join(',') || 'none'} hidden=${hidden} seen=${seen} back=${back}`);
     });
 
+    // The same for a session in a herdr desktop, Orca, agent-deck, cmux or Rex terminal: the hook
+    // posts the terminal header through the real server, the session leaves the Claude row, and the
+    // matching agent is listed in the Agents row. Hiding the Agents row brings the session back.
+    await attempt('terminal sessions', async () => {
+        const agentsBefore = model.agents.agents;
+        const missingBefore = model.herdr.missing;
+        const hiddenBefore = model.settings.get('hiddenRows');
+        const cases = [
+            {header: 'X-Hc-Terminal', id: 't9', agent: {source: 'herdr-core', pane: 't9', agent: 'claude-code'}},
+            {header: 'X-Orca-Terminal', id: 'term_orca1', agent: {source: 'orca', pane: 'term_orca1', handle: 'term_orca1', agent: 'claude'}},
+            {header: 'X-Agentdeck-Instance', id: 'ad-1', agent: {source: 'agent-deck', pane: 'ad-1', agent: 'claude'}},
+            {header: 'X-Cmux-Surface', id: 'surf-1', agent: {source: 'cmux', pane: 'sess-1', surface: 'surf-1', agent: 'claude'}},
+            {header: 'X-Rex-Block', id: 'blk-1', agent: {source: 'rex', pane: 'blk-1', agent: 'claude'}},
+        ];
+        model.herdr.missing = false;
+        model.agents.agents = cases.map(c => ({machine: null, status: 'done', completion: null, focused: false, workspace: 'noti', cwd: '/tmp/selftest', ...c.agent}));
+        const results = [];
+        for (const c of cases) {
+            const sid = `term-${c.header}`;
+            await fetch(`${base}/hook/claude`, {
+                method: 'POST', headers: {'Content-Type': 'application/json', 'X-Noti': '1', [c.header]: c.id},
+                body: JSON.stringify({hook_event_name: 'Stop', session_id: sid, cwd: '/tmp/selftest'}),
+            });
+            const left = !model.summary('claude').sessions.some(sn => sn.id === sid);
+            const listed = model.agents.agents.some(a => a.source === c.agent.source);
+            results.push(left && listed && model.sessions.get(`claude|${sid}`)?.seen === true);
+        }
+        const available = model.rowState('agents').available;
+        // With the Agents row hidden, nothing shows the agents, so the sessions are back in their own row.
+        model.settings.set('hiddenRows', [...hiddenBefore, 'agents']);
+        const shownAgain = model.summary('claude').sessions.filter(sn => sn.id.startsWith('term-')).length === cases.length;
+        model.settings.set('hiddenRows', hiddenBefore);
+        model.agents.agents = agentsBefore;
+        model.herdr.missing = missingBefore;
+        for (const c of cases)
+            model.sessions.delete(`claude|term-${c.header}`);
+        report('terminal sessions', results.every(Boolean) && available && shownAgain, `left=${results.join(',')} agents row=${available} back when hidden=${shownAgain}`);
+    });
+
     await attempt('socket', async () => {
         const open = origin => new Promise(resolve => {
             const ws = new WebSocket(`ws://127.0.0.1:${port}/events`, {origin});
@@ -946,7 +985,11 @@ export async function selfTest(noti, dir) {
         const states = items.every(i => ['done', 'todo', 'unavailable'].includes(i.state));
         // Then a Mac's Accessibility step, or an AppImage's app menu entry.
         const extra = process.platform === 'darwin' ? ',accessibility' : (process.env.APPIMAGE ? ',menu' : '');
-        report('setup', keys === `claude,codex,shell,command,github,chrome,login${extra}` && states && data.setup.length === items.length, `items=${keys}`);
+        // The Rows page offers only rows this system can read.
+        const rowKeys = data.rows.map(r => r[0]);
+        const rowsFit = (process.platform === 'darwin' || !rowKeys.some(k => ['imessage', 'facetime', 'reminders'].includes(k)))
+            && (process.platform !== 'linux' || !rowKeys.includes('apps'));
+        report('setup', keys === `claude,codex,shell,command,github,chrome,login${extra}` && states && data.setup.length === items.length && rowsFit, `items=${keys} rows=${rowKeys.length}`);
     });
 
     await attempt('tray', async () => {

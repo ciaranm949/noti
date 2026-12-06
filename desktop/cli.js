@@ -35,9 +35,9 @@ function parseJson(text) {
     return JSON.parse(text.replace(/^\uFEFF/, ''));
 }
 
-function hooksConnected(app) {
+function hooksConnected(app, home = os.homedir()) {
     try {
-        return hasHooks(fs.readFileSync(hookFile(app), 'utf8'), app);
+        return hasHooks(fs.readFileSync(hookFile(app, home), 'utf8'), app);
     } catch (_e) {
         return false;
     }
@@ -90,10 +90,10 @@ export function setHooks(app, connect, {home = os.homedir(), platform = process.
     return file;
 }
 
-async function request(method, route, body) {
+async function request(method, route, body, headers = {}) {
     const response = await fetch(`${BASE}${route}`, {
         method, signal: AbortSignal.timeout(3000),
-        headers: {'X-Noti': '1', 'Content-Type': 'application/json'},
+        headers: {'X-Noti': '1', 'Content-Type': 'application/json', ...headers},
         body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await response.text();
@@ -140,6 +140,25 @@ function parseOptions(args, names) {
 
 function compact(object) {
     return Object.fromEntries(Object.entries(object).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+}
+
+// Does every setup step that needs no question: connects the installed
+// agents that are not connected, and adds the terminal hook. Returns what it did.
+export async function setupRun({home = os.homedir(), env = process.env, platform = process.platform} = {}) {
+    const {currentShell, setShell, shellInstalled} = await import('./lib/setup.js');
+    const done = [];
+    for (const app of APPS) {
+        if (fs.existsSync(path.join(home, ...HOOK_APPS[app].dir)) && !hooksConnected(app, home)) {
+            setHooks(app, true, {home, platform});
+            done.push(`connected ${app}`);
+        }
+    }
+    const plan = currentShell(home, env, platform);
+    if (plan && !shellInstalled(plan)) {
+        setShell(true, plan);
+        done.push('added the terminal hook');
+    }
+    return done;
 }
 
 export async function main(argv) {
@@ -239,10 +258,12 @@ export async function main(argv) {
                 }])),
                 shell: {shell: plan?.shell ?? null, file: plan?.file ?? null, installed: shellInstalled(plan)},
             }));
+        } else if (what === 'run') {
+            console.log(JSON.stringify(await setupRun()));
         } else if (what === 'shell' || what === 'no-shell') {
             setShell(what === 'shell');
         } else {
-            throw new Error('setup takes status, shell or no-shell');
+            throw new Error('setup takes status, run, shell or no-shell');
         }
         return 0;
     }
@@ -268,7 +289,15 @@ export async function main(argv) {
         // Kept for hooks written by other versions; the hooks Noti writes post with curl.
         try {
             const input = fs.readFileSync(0, 'utf8');
-            await request('POST', `/hook/${args[0]}`, parseJson(input || '{}'));
+            // The terminal the agent runs in, as the hooks written now send it.
+            const env = process.env;
+            const terminal = {
+                'X-Herdr-Pane': env.HERDR_PANE_ID, 'X-Herdr-Socket': env.HERDR_SOCKET_PATH, 'X-Hc-Terminal': env.HC_TERMINAL_ID,
+                'X-Orca-Terminal': env.ORCA_TERMINAL_HANDLE, 'X-Agentdeck-Instance': env.AGENTDECK_INSTANCE_ID,
+                'X-Cmux-Surface': env.CMUX_SURFACE_ID, 'X-Rex-Block': env.REX_BLOCK,
+            };
+            const headers = Object.fromEntries(Object.entries(terminal).map(([name, value]) => [name, value ?? '']));
+            await request('POST', `/hook/${args[0]}${args[1] ? `/${args[1]}` : ''}`, parseJson(input || '{}'), headers);
         } catch (_e) {
             // Never fail the agent.
         }

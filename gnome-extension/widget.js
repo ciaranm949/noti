@@ -199,8 +199,9 @@ function acceleratorLabel(accelerator) {
     return [...names, key.length === 1 ? key.toUpperCase() : key].join('+');
 }
 
+// herdr's own docs put its socket in ~/.config/herdr whatever XDG_CONFIG_HOME says, as the desktop app does.
 function herdrSocketPath() {
-    return GLib.build_filenamev([GLib.get_user_config_dir(), 'herdr', 'herdr.sock']);
+    return GLib.build_filenamev([GLib.get_home_dir(), '.config', 'herdr', 'herdr.sock']);
 }
 
 // A program by full path, or by name in ~/.local/bin, which the shell's PATH
@@ -746,7 +747,7 @@ export default class NotiWidget {
     _summary(key) {
         if (SESSION_APPS[key]) {
             // Sessions open in herdr are in the Agents row. Without herdr the list is empty and every session shows here.
-            const summary = summarizeApp(this._sessions, key, herdrPanes(this._herdrLocal()));
+            const summary = summarizeApp(this._sessions, key, this._openInAgents());
             // The ChatGPT row appears with its first session; it shares Codex's hooks.
             const connected = key !== 'chatgpt' && this._hooks[hookApp(key)];
             return connected || summary.sessions.length > 0 ? summary : null;
@@ -1088,11 +1089,16 @@ export default class NotiWidget {
         return best ?? Main.layoutManager.primaryMonitor;
     }
 
+    // The part of a monitor the top bar and dock leave free.
+    _area(monitor) {
+        return Main.layoutManager.getWorkAreaForMonitor(monitor.index);
+    }
+
     // Where the widget sits when shown: its saved spot or its corner.
     _shownPosition() {
         if (this._isTray())
             return this._trayPosition();
-        const monitor = this._monitor();
+        const monitor = this._area(this._monitor());
         const savedX = this._settings.get_int('x');
         const savedY = this._settings.get_int('y');
         const [w, h] = this._actor.get_size();
@@ -1419,7 +1425,7 @@ export default class NotiWidget {
 
     _clamped(x, y) {
         const [w, h] = this._actor.get_size();
-        const monitor = this._monitorNear(x + w / 2, y + h / 2);
+        const monitor = this._area(this._monitorNear(x + w / 2, y + h / 2));
         return [
             Math.round(Math.min(Math.max(x, monitor.x), monitor.x + monitor.width - w)),
             Math.round(Math.min(Math.max(y, monitor.y), monitor.y + monitor.height - h))];
@@ -1433,8 +1439,9 @@ export default class NotiWidget {
     _finishDrag() {
         const [x, y] = this._actor.get_position();
         const [w, h] = this._actor.get_size();
-        const monitor = this._monitorNear(x + w / 2, y + h / 2);
-        this._settings.set_int('monitor', Main.layoutManager.monitors.indexOf(monitor));
+        const screen = this._monitorNear(x + w / 2, y + h / 2);
+        this._settings.set_int('monitor', Main.layoutManager.monitors.indexOf(screen));
+        const monitor = this._area(screen);
         const left = x - monitor.x;
         const right = monitor.x + monitor.width - (x + w);
         const top = y - monitor.y;
@@ -2506,7 +2513,10 @@ export default class NotiWidget {
             return;
         const [, , route, event = ''] = path.split('/');
         const headers = msg.get_request_headers();
-        const pane = hookPane(headers.get_one('X-Herdr-Pane'), headers.get_one('X-Herdr-Socket'), herdrSocketPath(), headers.get_one('X-Hc-Terminal'));
+        const pane = hookPane(headers.get_one('X-Herdr-Pane'), headers.get_one('X-Herdr-Socket'), herdrSocketPath(), headers.get_one('X-Hc-Terminal'), {
+            orca: headers.get_one('X-Orca-Terminal'), 'agent-deck': headers.get_one('X-Agentdeck-Instance'),
+            cmux: headers.get_one('X-Cmux-Surface'), rex: headers.get_one('X-Rex-Block'),
+        });
         try {
             const payload = this._readBody(msg);
             if (!HOOK_ROUTES.includes(route) || !payload || typeof payload !== 'object') {
@@ -2570,9 +2580,10 @@ export default class NotiWidget {
             } catch (_e) {
                 // Not set up yet.
             }
-            this._hooks[app] = text.includes(`${HOOK_MARK}${app}`);
-            // Hooks from before they sent the herdr desktop terminal.
-            this._hooksOutdated[app] = this._hooks[app] && !text.includes('X-Hc-Terminal');
+            // The fallback without curl runs noti-cli.py, which reads the terminal itself.
+            this._hooks[app] = text.includes(`${HOOK_MARK}${app}`) || text.includes('noti-cli.py hook');
+            // Hooks from before they sent every terminal header.
+            this._hooksOutdated[app] = text.includes(`${HOOK_MARK}${app}`) && !text.includes('X-Rex-Block');
         }
         const home = GLib.get_home_dir();
         for (const [app, parts] of Object.entries(HOOK_DIRS))
@@ -2600,15 +2611,22 @@ export default class NotiWidget {
         this._checkHooks();
     }
 
-    // The agents herdr's TUI and herdr desktop show on this computer.
+    // The agents herdr's TUI, herdr desktop, Orca, agent-deck, cmux and Rex show on this computer.
     _herdrLocal() {
-        return [...this._localAgents, ...herdrCorePanes(this._muxes.flatMap(m => m.agents))];
+        return [...this._localAgents, ...muxPanes(this._muxes.flatMap(m => m.agents))];
+    }
+
+    // The sessions open in those agents. They are left out of their app's row
+    // only while the Agents row shows them: hidden or snoozed, it does not.
+    _openInAgents() {
+        const hidden = this._settings.get_strv('hidden-rows').includes('agents') || isSnoozed(this._json('snoozed'), 'agents', Date.now());
+        return hidden ? new Set() : herdrPanes(this._herdrLocal());
     }
 
     _seeHerdrSessions() {
         const local = this._herdrLocal();
         const linked = linkSessionsToHerdr(this._sessions, local);
-        if (seeSessionsInHerdr(this._sessions, herdrPanes(local)) || linked)
+        if (seeSessionsInHerdr(this._sessions, this._openInAgents()) || linked)
             this._saveLater('sessions.json', this._sessions);
     }
 
@@ -3447,13 +3465,17 @@ export default class NotiWidget {
         const config = this._config.appBadges;
         if (config.enabled === false)
             return [];
-        const ignore = new Set(Array.isArray(config.ignore) ? config.ignore : []);
+        // Names and ids are matched alike, whatever their case, as on the desktop app.
+        const ignore = new Set((Array.isArray(config.ignore) ? config.ignore : []).map(s => String(s).toLowerCase()));
         const apps = [];
         for (const [id, entry] of this._badges) {
-            if (!entry.visible || entry.count <= 0 || ignore.has(id) || ignore.has(id.replace(/\.desktop$/, '')))
+            if (!entry.visible || entry.count <= 0)
                 continue;
             const info = Shell.AppSystem.get_default().lookup_app(id);
-            apps.push({id, count: entry.count, name: info?.get_name() ?? id.replace(/\.desktop$/, ''), gicon: info?.get_icon() ?? null});
+            const name = info?.get_name() ?? id.replace(/\.desktop$/, '');
+            if ([id, id.replace(/\.desktop$/, ''), name].some(v => ignore.has(v.toLowerCase())))
+                continue;
+            apps.push({id, count: entry.count, name, gicon: info?.get_icon() ?? null});
         }
         return apps.sort((a, b) => b.count - a.count);
     }
@@ -3779,7 +3801,11 @@ export default class NotiWidget {
     _updateSeenItems() {
         let changed = false;
         for (const key of Object.keys(SOURCES)) {
-            const items = countsNew(key) ? this._summary(key)?.items : null;
+            let items = countsNew(key) ? this._summary(key)?.items : null;
+            // The System row has no summary once nothing needs a look. That is an empty list, so a problem
+            // that comes back is new. Before the first poll the row has no data and keeps what it had.
+            if (!items && key === 'system' && this._localData.system === null)
+                items = [];
             if (!Array.isArray(items))
                 continue;
             const before = this._seenItems[key] ?? [];

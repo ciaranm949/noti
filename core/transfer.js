@@ -151,6 +151,20 @@ export function readExport(text) {
     return readBundle(text);
 }
 
+// The settings an import writes, given what this computer has now. The daily
+// summary keeps its own last-sent day, so a restore cannot resend or skip one,
+// and a restored corner clears a dragged position, as choosing a corner does.
+export function restoredSettings(settings, current = {}) {
+    const out = {...settings};
+    if (out.digest)
+        out.digest = {...current.digest, on: out.digest.on, hour: out.digest.hour};
+    if ('corner' in out) {
+        out.x = -1;
+        out.y = -1;
+    }
+    return out;
+}
+
 // Checks an exported file's text (version 2, or a plain version 1 file) and
 // returns only what is safe to apply: {settings, config, files, skipped,
 // hasCredentials}. Anything unknown or mistyped is dropped and counted. Saved

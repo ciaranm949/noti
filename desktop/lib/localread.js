@@ -8,6 +8,23 @@ import {
 } from '../shared/core/localrows.js';
 import {run} from './util.js';
 
+// The first readable battery under a power_supply folder; one that cannot be
+// read or parsed is skipped.
+export function readSysfsBattery(base = '/sys/class/power_supply') {
+    for (const name of fs.readdirSync(base)) {
+        if (!name.startsWith('BAT'))
+            continue;
+        try {
+            const found = batteryFromSysfs(fs.readFileSync(path.join(base, name, 'capacity'), 'utf8'), fs.readFileSync(path.join(base, name, 'status'), 'utf8'));
+            if (found)
+                return found;
+        } catch (_e) {
+            // This one cannot be read; try the next.
+        }
+    }
+    return null;
+}
+
 async function battery() {
     try {
         if (process.platform === 'darwin')
@@ -19,12 +36,7 @@ async function battery() {
             // BatteryStatus 1 is discharging.
             return m ? {percent: Number(m[1]), charging: m[2] !== '1'} : null;
         }
-        const base = '/sys/class/power_supply';
-        for (const name of fs.readdirSync(base)) {
-            if (!name.startsWith('BAT'))
-                continue;
-            return batteryFromSysfs(fs.readFileSync(path.join(base, name, 'capacity'), 'utf8'), fs.readFileSync(path.join(base, name, 'status'), 'utf8'));
-        }
+        return readSysfsBattery();
     } catch (_e) {
         // No battery, or it cannot be read.
     }

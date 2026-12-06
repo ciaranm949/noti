@@ -150,8 +150,15 @@ export class Multiplexer extends EventEmitter {
 
     // Clicking an agent marks its finished turn seen, runs the program's
     // steps to show it, then brings the program's Mac app forward.
+    // False when the program is there but the command that shows an agent is not.
+    focusAvailable() {
+        const steps = this.spec.focus({pane: ''});
+        return steps.length === 0 || steps.some(step => this.bin(step.bins));
+    }
+
     async focus(agent) {
-        if (agent.completion !== null && this.seen.get(seenKey(agent)) !== agent.completion) {
+        // With no way to show the agent, its turn was not seen.
+        if (this.focusAvailable() && agent.completion !== null && this.seen.get(seenKey(agent)) !== agent.completion) {
             this.seen.set(seenKey(agent), agent.completion);
             this.saveSeen();
             if (agent.status === 'done')

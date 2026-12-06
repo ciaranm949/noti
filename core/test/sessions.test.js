@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {applyHookEvent, forgetOldSessions, herdrCorePanes, herdrPanes, hookPane, linkSessionsToHerdr, markSessionSeen, seeSessionsInHerdr, summarizeApp, SESSION_FORGET_MS} from '../sessions.js';
+import {applyHookEvent, forgetOldSessions, herdrPanes, hookPane, hookValue, linkSessionsToHerdr, markSessionSeen, muxPanes, seeSessionsInHerdr, summarizeApp, SESSION_FORGET_MS} from '../sessions.js';
 
 const event = (name, extra = {}) => ({hook_event_name: name, session_id: 's1', cwd: '/home/u/src/api', ...extra});
 
@@ -92,9 +92,9 @@ test('a session in a herdr desktop terminal is left out of its row', () => {
         {source: 'herdr-core', machine: null, pane: 't9', agent: 'claude-code', cwd: '/w'},
         {source: 'herdr-core', machine: null, pane: 't3', agent: 'codex', cwd: '/w'},
         {source: 'herdr-core', machine: 'box', pane: 'box/t9', agent: 'claude-code', cwd: '/w'},
-        {source: 'orca', machine: null, pane: 't9', agent: 'claude', cwd: '/w'},
+        {source: 'herdr-tui', machine: null, pane: 't9', agent: 'claude', cwd: '/w'},
     ];
-    const open = herdrPanes(herdrCorePanes(agents));
+    const open = herdrPanes(muxPanes(agents));
     assert.deepEqual([...open].sort(), ['claude|hc:t9', 'codex|hc:t3']);
     assert.deepEqual(summarizeApp(sessions, 'claude', open).sessions.map(s => s.key), ['claude|c']);
     assert.equal(summarizeApp(sessions, 'codex', open).sessions.length, 0);
@@ -145,4 +145,72 @@ test('a Codex session whose hook names a stale pane joins the herdr pane in its 
     assert.equal(linkSessionsToHerdr(sessions, [...agents, {machine: null, agent: 'codex', pane: 'x:p1', cwd: '/work/a'}]), false);
     sessions.get('codex|s').pane = 'wW:p1';
     assert.equal(linkSessionsToHerdr(sessions, agents), false);
+});
+
+test('sessions in Orca, agent-deck, cmux and Rex terminals are left out of their row', () => {
+    const watched = '/tmp/herdr.sock';
+    const ids = {orca: 'term_1', 'agent-deck': 'ad-7', cmux: 'S-UUID', rex: 'blk9'};
+    assert.equal(hookPane('', '', watched, '', {orca: 'term_1'}), 'orca:term_1');
+    assert.equal(hookPane('', '', watched, '', {'agent-deck': 'ad-7'}), 'agent-deck:ad-7');
+    assert.equal(hookPane('', '', watched, '', {cmux: 'S-UUID'}), 'cmux:S-UUID');
+    assert.equal(hookPane('', '', watched, '', {rex: 'blk9'}), 'rex:blk9');
+    assert.equal(hookPane('', '', watched, '', {}), '');
+    assert.equal(hookPane('w1:p1', '', watched, 't9', ids), 'w1:p1');
+    const sessions = new Map();
+    for (const [i, source] of Object.keys(ids).entries())
+        applyHookEvent(sessions, 'claude', {session_id: `s${i}`, hook_event_name: 'Stop', cwd: '/w'}, 1, hookPane('', '', watched, '', {[source]: ids[source]}));
+    applyHookEvent(sessions, 'claude', {session_id: 'plain', hook_event_name: 'Stop', cwd: '/w'}, 1, '');
+    const agents = [
+        {source: 'orca', machine: null, pane: 'term_1', handle: 'term_1', agent: 'claude', cwd: '/w'},
+        {source: 'agent-deck', machine: null, pane: 'ad-7', agent: 'claude', cwd: ''},
+        // cmux's agent is the session, its terminal is the surface.
+        {source: 'cmux', machine: null, pane: 'sess-1', surface: 'S-UUID', agent: 'claude-code', cwd: '/w'},
+        {source: 'rex', machine: null, pane: 'blk9', agent: 'claude', cwd: ''},
+        {source: 'orca', machine: 'box', pane: 'term_2', handle: 'term_2', agent: 'claude', cwd: '/w'},
+    ];
+    const open = herdrPanes(muxPanes(agents));
+    assert.deepEqual([...open].sort(), ['claude|agent-deck:ad-7', 'claude|cmux:S-UUID', 'claude|orca:term_1', 'claude|rex:blk9']);
+    assert.deepEqual(summarizeApp(sessions, 'claude', open).sessions.map(s => s.key), ['claude|plain']);
+    assert.equal(seeSessionsInHerdr(sessions, open), true);
+    assert.equal([...sessions.values()].filter(s => s.seen).length, 4);
+});
+
+test('another program\'s terminal id does not match a herdr desktop one', () => {
+    const sessions = new Map();
+    applyHookEvent(sessions, 'claude', {session_id: 'a', hook_event_name: 'Stop', cwd: '/w'}, 1, hookPane('', '', '', 't1', {}));
+    const open = herdrPanes(muxPanes([{source: 'rex', machine: null, pane: 't1', agent: 'claude', cwd: ''}]));
+    assert.equal(summarizeApp(sessions, 'claude', open).sessions.length, 1);
+});
+
+test('hook values keep only what the shell expanded', () => {
+    // The Windows hook names the variable for Git Bash, cmd and PowerShell.
+    assert.equal(hookValue('t9|%HC_TERMINAL_ID%|$env:HC_TERMINAL_ID'), 't9');
+    assert.equal(hookValue('$HC_TERMINAL_ID|t9|$env:HC_TERMINAL_ID'), 't9');
+    assert.equal(hookValue('|%HC_TERMINAL_ID%|t9'), 't9');
+    assert.equal(hookValue('|%HC_TERMINAL_ID%|:HC_TERMINAL_ID'), '');
+    assert.equal(hookValue('$HC_TERMINAL_ID|%HC_TERMINAL_ID%|$env:HC_TERMINAL_ID'), '');
+    assert.equal(hookValue('C:\\Users\\a b\\herdr.sock|%X%|'), 'C:\\Users\\a b\\herdr.sock');
+    assert.equal(hookPane('', '', '/s', '|%HC_TERMINAL_ID%|t9'), 'hc:t9');
+});
+
+test('a stale pane is only replaced by a Codex session of the same program', () => {
+    const sessions = new Map();
+    applyHookEvent(sessions, 'claude', {session_id: 'c', hook_event_name: 'Stop', cwd: '/w'}, 1, 'w1:p1');
+    applyHookEvent(sessions, 'codex', {session_id: 'x', hook_event_name: 'Stop', cwd: '/w'}, 1, 'w1:p1');
+    const agents = [
+        {machine: null, agent: 'claude', pane: 'hc:t5', cwd: '/w'},
+        {machine: null, agent: 'codex', pane: 'hc:t5', cwd: '/w'},
+    ];
+    // A TUI pane never moves to a herdr desktop terminal, and Claude never moves at all.
+    assert.equal(linkSessionsToHerdr(sessions, agents), false);
+    assert.equal(sessions.get('codex|x').pane, 'w1:p1');
+    assert.equal(sessions.get('claude|c').pane, 'w1:p1');
+    const hc = new Map();
+    applyHookEvent(hc, 'codex', {session_id: 'x', hook_event_name: 'Stop', cwd: '/w'}, 1, 'hc:t0');
+    assert.equal(linkSessionsToHerdr(hc, agents), true);
+    assert.equal(hc.get('codex|x').pane, 'hc:t5');
+    // A herdr desktop session does not move to a TUI pane either.
+    const tui = new Map();
+    applyHookEvent(tui, 'codex', {session_id: 'x', hook_event_name: 'Stop', cwd: '/w'}, 1, 'hc:t0');
+    assert.equal(linkSessionsToHerdr(tui, [{machine: null, agent: 'codex', pane: 'w2:p1', cwd: '/w'}]), false);
 });

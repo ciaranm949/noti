@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import {CATALOG, CATEGORIES, catalogFor, searchCatalog, statusKind} from '../catalog.js';
+import {CATALOG, CATEGORIES, catalogFor, rowAvailable, searchCatalog, statusKind} from '../catalog.js';
 import {PROVIDER_LIST} from '../providers.js';
 import {WEB_APPS} from '../webapps.js';
 
@@ -54,4 +54,16 @@ test('the Chrome extension fits the Chrome Web Store limits', async () => {
     const manifest = JSON.parse(readFileSync(new URL('../../chrome-extension/manifest.json', import.meta.url), 'utf8'));
     assert.ok(manifest.description.length <= 132, `description is ${manifest.description.length} characters`);
     assert.ok(manifest.name.length <= 75);
+});
+
+test('App badges and Apple-only rows are offered only where they can be read', () => {
+    assert.ok(!catalogFor('linux').some(i => i.key === 'apps'));
+    for (const platform of ['darwin', 'win32', 'gnome'])
+        assert.ok(catalogFor(platform).some(i => i.key === 'apps'), platform);
+    assert.equal(rowAvailable('apps', 'linux'), false);
+    assert.equal(rowAvailable('apps', 'darwin'), true);
+    assert.equal(rowAvailable('imessage', 'win32'), false);
+    assert.equal(rowAvailable('reminders', 'linux'), false);
+    assert.equal(rowAvailable('claude', 'linux'), true);
+    assert.equal(rowAvailable('meeting', 'linux'), true);
 });

@@ -144,6 +144,7 @@ export default class ShotsDriver extends Extension {
         report(`teams test: ${teamsOpened && teamsClosed ? 'PASS' : 'FAIL'} (opened=${teamsOpened}, closed again=${teamsClosed})`);
         report(`socket test: ${socketResult}`);
         report(`endpoints test: ${await this._endpointsTest(ext)}`);
+        report(`terminal sessions test: ${await this._terminalSessionsTest(ext)}`);
         report(`shortcut test: ${await this._shortcutTest(ext, now)}`);
         pointer.notify_absolute_motion(now(), 40, 760);
         await sleep(300);
@@ -337,8 +338,45 @@ export default class ShotsDriver extends Extension {
         ext._prs = null;
         ext._seenItems = {};
         ext._refresh();
-        const ok = before === 1 && after === 0 && kept && fresh === 1 && again === 1 && cleared;
-        report(`seen test: ${ok ? 'PASS' : 'FAIL'} (before=${before}, after=${after}, kept=${kept}, new=${fresh}, failed again=${again}, request cleared=${cleared})`);
+        // The System row forgets a problem that cleared, so one that comes back counts again.
+        const battery = {attention: 1, working: 0, overdue: 1, items: [{id: 'battery', title: 'Battery low', note: '10%', status: 'failed'}]};
+        ext._localData.system = battery;
+        ext._refresh();
+        const systemNew = ext._counts.system;
+        ext._openList = 'system';
+        ext._refresh();
+        ext._openList = null;
+        ext._refresh();
+        const systemSeen = ext._counts.system;
+        ext._localData.system = null;
+        ext._refresh();
+        ext._localData.system = battery;
+        ext._refresh();
+        const systemBack = ext._counts.system;
+        ext._localData.system = null;
+        ext._seenItems = {};
+        ext._refresh();
+        // Badge exclusions match names and ids whatever their case.
+        const savedBadges = ext._badges;
+        const savedIgnore = ext._config.appBadges.ignore;
+        ext._badges = new Map([['noti-sample-chat.desktop', {count: 3, visible: true}], ['noti-sample-mail.desktop', {count: 1, visible: true}]]);
+        ext._config.appBadges.ignore = ['NOTI-Sample-Chat'];
+        const shownApps = ext._badgeApps().map(a => a.id);
+        ext._config.appBadges.ignore = savedIgnore;
+        ext._badges = savedBadges;
+        const ignoredAlike = shownApps.length === 1 && shownApps[0] === 'noti-sample-mail.desktop';
+        // The corner and a drag stay below the top bar, in the work area.
+        const area = ext._area(ext._monitor());
+        const keys = ['x', 'y', 'corner', 'margin'];
+        const saved = keys.map(k => ext._settings.get_int(k));
+        [-1, -1, 0, 0].forEach((v, i) => ext._settings.set_int(keys[i], v));
+        const cornerY = ext._shownPosition()[1];
+        saved.forEach((v, i) => ext._settings.set_int(keys[i], v));
+        const dragged = ext._clamped(0, 0)[1];
+        const belowBar = cornerY >= area.y && dragged >= area.y;
+        const ok = before === 1 && after === 0 && kept && fresh === 1 && again === 1 && cleared &&
+            systemNew === 1 && systemSeen === 0 && systemBack === 1 && ignoredAlike && belowBar;
+        report(`seen test: ${ok ? 'PASS' : 'FAIL'} (before=${before}, after=${after}, kept=${kept}, new=${fresh}, failed again=${again}, request cleared=${cleared}, system ${systemNew}/${systemSeen}/${systemBack}, badge ignore=${ignoredAlike}, corner y=${cornerY} drag y=${dragged} work area y=${area.y})`);
     }
 
     // The fake hc's agents show in their own group of the Agents row, and
@@ -805,6 +843,45 @@ export default class ShotsDriver extends Extension {
         ext._jobs.delete('endpoint-test');
         ext._refresh();
         return `${ok ? 'PASS' : 'FAIL'} (hook=${hook} ${session?.status}, job=${job} ${saved?.status}, bad id=${bad}, no header=${refused}, rebound host=${rebound})`;
+    }
+
+    // A Claude hook posted with the X-Hc-Terminal header of a terminal the fake
+    // hc lists (t1, a claude-code agent) leaves the Claude row and counts as
+    // seen, while the agent is listed in the Agents row. With the Agents row
+    // hidden nothing shows the agent, so the session is back in its own row.
+    async _terminalSessionsTest(ext) {
+        if (!ext._server)
+            return 'SKIP (port in use, probably by the Noti on this desktop)';
+        const post = headers => new Promise(resolve => {
+            const msg = Soup.Message.new('POST', 'http://127.0.0.1:47821/hook/claude');
+            msg.get_request_headers().append('X-Noti', '1');
+            for (const [name, value] of Object.entries(headers))
+                msg.get_request_headers().append(name, value);
+            msg.set_request_body_from_bytes('application/json', new GLib.Bytes(new TextEncoder().encode(
+                JSON.stringify({hook_event_name: 'Stop', session_id: 'terminal-test', cwd: '/home/user/src/app'}))));
+            new Soup.Session().send_and_read_async(msg, GLib.PRIORITY_DEFAULT, null, (session, res) => {
+                try {
+                    session.send_and_read_finish(res);
+                } catch (_e) {
+                    // The status says enough.
+                }
+                resolve(msg.get_status());
+            });
+        });
+        const inClaudeRow = () => ext._summary('claude').sessions.some(sn => sn.id === 'terminal-test');
+        const status = await post({'X-Hc-Terminal': 't1'});
+        const session = ext._sessions.get('claude|terminal-test');
+        const listed = ext._agents.some(a => a.source === 'herdr-core' && a.pane === 't1');
+        const left = !inClaudeRow();
+        const seen = session?.seen === true && session?.pane === 'hc:t1';
+        const hidden = ext._settings.get_strv('hidden-rows');
+        ext._settings.set_strv('hidden-rows', [...hidden, 'agents']);
+        const back = inClaudeRow();
+        ext._settings.set_strv('hidden-rows', hidden);
+        ext._sessions.delete('claude|terminal-test');
+        ext._refresh();
+        const ok = status === 204 && listed && left && seen && back;
+        return `${ok ? 'PASS' : 'FAIL'} (hook=${status}, pane=${session?.pane}, agent listed=${listed}, left Claude row=${left}, seen=${seen}, back when Agents hidden=${back})`;
     }
 
     // Connects as the Chrome extension would and checks a click on a Teams

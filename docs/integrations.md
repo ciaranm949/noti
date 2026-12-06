@@ -98,9 +98,9 @@ Each hook is one `curl` that posts the event to Noti and never holds the agent u
 
 **Ollama.** Ollama is a model server, not an agent, so it has no hooks and nothing to connect. Noti asks `http://127.0.0.1:11434/api/ps` every 10 seconds, and the Ollama row lists the models loaded in memory as working. It shows only while Ollama answers.
 
-**herdr.** herdr is optional. If you use it, an Agents row lists the agents in its panes, on this computer and your saved machines, and a session open in a herdr pane shows there instead of in its own row. Without herdr that row never shows and nothing else changes.
+**herdr.** herdr is optional. If you use it, an Agents row lists the agents in its panes, on this computer and your saved machines, and a session open in a herdr pane shows there instead of in its own row. Without herdr or another multiplexer that row never shows and nothing else changes.
 
-**Other agent multiplexers.** The Agents row also lists the agents of herdr's desktop app, Orca, agent-deck, cmux and Rex, one group per program, when they are installed and running. There is nothing to set up. Clicking an agent shows it in its program: herdr desktop, Orca, cmux and Rex switch to it, and agent-deck opens a terminal attached to its session. A finished agent counts as done until you see it there or click it in Noti.
+**Other agent multiplexers.** The Agents row also lists the agents of herdr's desktop app, Orca, agent-deck, cmux and Rex, one group per program, when they are installed and running. There is nothing to set up. Clicking an agent shows it in its program: herdr desktop, Orca, cmux and Rex switch to it, and agent-deck opens a terminal attached to its session. A finished agent counts as done until you see it there or click it in Noti. As with herdr, a Claude, Codex or other connected session open in one of these programs on this computer shows in the Agents row instead of its own row, unless the Agents row is hidden or snoozed.
 
 - **herdr desktop** is read through herdr-core's `hc` command, and needs `herdr-app` to switch to an agent.
 - **Orca** must be open, with its command installed (Settings, General, Orca CLI). On Linux the command is `orca-ide`.

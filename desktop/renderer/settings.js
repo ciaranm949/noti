@@ -868,7 +868,7 @@ const SECTIONS = {
             el('h2', {class: 'category'}, 'Agent multiplexers'),
             el('p', {class: 'lead'}, 'Programs that run several coding agents at once. Noti shows the agents of each one you use in the Agents row. Nothing to set up.'),
             el('div', {class: 'card'}, ...data.multiplexers.map(m => field(m.name,
-                !m.installed ? 'Not installed.' : (m.running ? 'Running. Its agents show in the Agents row.' : 'Installed, not running.'),
+                !m.installed ? 'Not installed.' : (m.running ? `Running. Its agents show in the Agents row.${m.noFocus ? ' Clicking one cannot open it: the command that shows an agent is missing.' : ''}` : 'Installed, not running.'),
                 m.installed ? el('span', {class: `result${m.running ? ' ok' : ''}`}, m.running ? 'Running' : 'Installed')
                     : el('button', {class: 'action', textContent: 'About…', onclick: () => act('open-url', m.site)})))),
         ],

@@ -1025,6 +1025,11 @@ export default class NotiPreferences extends ExtensionPreferences {
             // A setting this computer has no key for is left out.
             if (!key)
                 continue;
+            // A restored corner replaces a spot the widget was dragged to, as choosing a corner does.
+            if (name === 'corner') {
+                s.set_int('x', -1);
+                s.set_int('y', -1);
+            }
             if (Array.isArray(value))
                 s.set_strv(key, value);
             else if (name === 'opacity')

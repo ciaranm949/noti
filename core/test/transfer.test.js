@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {describeImport, isEncryptedExport, joinSalted, makeBundle, passwordProblem, readBundle, readExport, splitSalted} from '../transfer.js';
+import {describeImport, isEncryptedExport, joinSalted, makeBundle, passwordProblem, readBundle, readExport, restoredSettings, splitSalted} from '../transfer.js';
 import {mergeConfig} from '../common.js';
 
 test('an export leaves credentials out', () => {
@@ -148,4 +148,14 @@ test('a password needs length and a match', () => {
 test('an import ignores setting and credential names from Object.prototype', () => {
     const text = '{"kind":"noti-settings","version":1,"settings":{"toString":true,"constructor":{}},"config":{}}';
     assert.deepEqual(readBundle(text).settings ?? {}, {});
+});
+
+test('a restore keeps the summary history and clears a dragged position', () => {
+    const current = {digest: {on: false, hour: 9, last: '2026-12-05'}, x: 300, y: 80};
+    const out = restoredSettings({digest: {on: true, hour: 18, last: '2020-01-01'}, corner: 2, theme: 'dark'}, current);
+    assert.deepEqual(out.digest, {on: true, hour: 18, last: '2026-12-05'});
+    assert.equal(out.x, -1);
+    assert.equal(out.y, -1);
+    assert.equal(out.theme, 'dark');
+    assert.deepEqual(restoredSettings({theme: 'dark'}, current), {theme: 'dark'});
 });

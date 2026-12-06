@@ -13,12 +13,15 @@ exports.default = async function afterSign(context) {
     const appId = context.packager.appInfo.id;
     const app = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
     // electron-builder skips signing for a pull request; that build is only
-    // a check, and there is no signature to keep.
-    try {
-        execFileSync('/usr/bin/codesign', ['--display', app], {stdio: 'ignore'});
-    } catch {
-        console.log('  • not signed, so the designated requirement is left as it is');
-        return;
+    // a check, and there is no signature to keep. Anywhere else an unsigned
+    // app fails below, as it should.
+    if (process.env.GITHUB_EVENT_NAME === 'pull_request') {
+        try {
+            execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app], {stdio: 'ignore'});
+        } catch {
+            console.log('  • pull request build, not signed: the designated requirement is left as it is');
+            return;
+        }
     }
     execFileSync('/usr/bin/codesign', [
         '--force', '--sign', '-',

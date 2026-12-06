@@ -8,7 +8,7 @@ const MAX_JOBS = 50;
 // A finished job clears itself after a day if nobody looks at it.
 export const JOB_FINISHED_TTL_SECONDS = 24 * 3600;
 // The Jobs settings, config.jobs.
-export const JOBS_DEFAULTS = {builds: true, python: true, minSeconds: 5, also: '', never: '', notify: 'all', keepHours: 24};
+export const JOBS_DEFAULTS = {builds: true, python: true, watch: true, minSeconds: 5, also: '', never: '', notify: 'all', keepHours: 24};
 export const JOB_NOTIFY = ['all', 'failed', 'off'];
 
 function text(value, max) {
@@ -89,12 +89,13 @@ export function seeJob(jobs, id) {
 }
 
 // Drops terminal commands the Jobs settings do not track, such as ones an
-// older hook reported. Returns whether any went.
+// older hook reported, and builds seen running when Noti last closed, whose
+// end it cannot know. Returns whether any went.
 export function dropUntrackedShellJobs(jobs, settings) {
     const options = {...JOBS_DEFAULTS, ...settings};
     let changed = false;
     for (const [id, job] of jobs) {
-        if (/^shell-\d+-\d+$/.test(id) && !classifyCommand(job.title, options))
+        if ((/^shell-\d+-\d+$/.test(id) && !classifyCommand(job.title, options)) || (id.startsWith('proc-') && job.status === 'working'))
             changed = jobs.delete(id) || changed;
     }
     return changed;
@@ -144,7 +145,13 @@ export function reportJob(jobs, input, settings, now) {
     // Hooks from before 0.5.25, still loaded in terminals opened earlier,
     // send no source, but their ids look like shell-PID-N. They report after
     // 10 seconds, so with no start time a command counts as long enough.
-    if (input.source === 'shell' || /^shell-\d+-\d+$/.test(job.id)) {
+    // A source of "process" is a build another program started, already
+    // judged by the process watcher (core/processes.js).
+    if (input.source === 'process') {
+        job.started = Number.isFinite(input.started) ? input.started * 1000 : before?.started ?? now;
+        if (finished)
+            job.detail = [job.detail, `took ${duration((now - job.started) / 1000)}`].filter(Boolean).join(' · ');
+    } else if (input.source === 'shell' || /^shell-\d+-\d+$/.test(job.id)) {
         const command = typeof input.title === 'string' ? input.title : before?.title ?? '';
         const started = Number.isFinite(input.started) ? input.started * 1000 : before?.started ?? now - 3600 * 1000;
         const ranFor = (now - started) / 1000;

@@ -114,7 +114,8 @@ Each hook is one `curl` that posts the event to Noti and never holds the agent u
 The installer adds `noti` to `~/.local/bin`. Any script can add a row to the Jobs list:
 
 ```sh
-noti run build -- make release            # running while make runs, then done or failed
+noti run -- make release                  # any command: shown while it runs, then done or failed
+noti run build -- make release            # the same, with your own job ID
 noti set deploy --title "Deploy staging" --status working
 noti set deploy --status done --url https://ci.example/deploy/42
 noti list
@@ -122,7 +123,7 @@ noti clear deploy
 noti clear --finished                     # every done and failed job
 ```
 
-A finished job notifies you and stays in the list until you click it, or for a day (Settings, Jobs, changes both). Statuses are `working`, `waiting`, `done`, `failed` and `idle`. Scripts can also post the same JSON to `http://127.0.0.1:47821/jobs` with the header `X-Noti: 1`.
+`noti run` follows any command you give it, whether or not Noti knows it as a build, so `noti run -- npm run dev` works too, and it shows at once, with no waiting. A finished job notifies you and stays in the list until you click it, or for a day (Settings, Jobs, changes both). Statuses are `working`, `waiting`, `done`, `failed` and `idle`. Scripts can also post the same JSON to `http://127.0.0.1:47821/jobs` with the header `X-Noti: 1`.
 
 ## Meetings
 
@@ -170,7 +171,8 @@ Settings, Jobs (on GNOME, the Jobs page in the extension's settings) has:
 
 - **Builds, tests and installs** and **Python scripts**: turn either off.
 - **Show after**: how many seconds a command runs before it shows (5). Quicker ones are left out.
-- **Also track** and **Never track**: your own commands, such as `deploy.sh`, or ones to leave out, such as `make clean`.
+- **Builds other programs start**: VS Code tasks, Qt Creator, an IDE's Gradle and the like. The hook only sees what you type in a terminal, so Noti also looks at the running programs every few seconds, and a known build that has run for the **Show after** time becomes a job, the outermost one only (not each `make` under a `make`). Noti cannot see how such a build ended, so it shows as "ended", not done or failed. Builds in a terminal with the hook are left to the hook, and Python scripts and watch mode (`--watch`) are never picked up this way.
+- **Always track** (allow list) and **Never track** (block list): your own commands, such as `deploy.sh`, or ones to leave out, such as `make clean`. Each is a name or the start of a command line, and Never track wins. Both apply to the terminal and to other programs' builds.
 - **Notify when a job finishes**: always, only when it fails, or never.
 - **Clear finished jobs after**: hours (24).
 

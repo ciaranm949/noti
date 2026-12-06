@@ -334,6 +334,39 @@ test('a terminal build shows, a dev server does not, and the Jobs settings are u
     assert.match(model.jobs.get('shell-1-2').detail, /^took 1m/);
 }));
 
+let lines = '';
+test('a build another program runs shows while it runs and ends as ended; the hook shell keeps its own', async () => {
+    const ctx = makeModel({readers: {readProcesses: async () => lines}});
+    const {model, notes} = ctx;
+    try {
+        const t = Math.floor(Date.now() / 1000);
+        // Fake process lists: Qt Creator runs make; a shell with the hook runs cargo.
+        const list = age => [
+            '1 0 99999 /sbin/launchd', `10 1 900 /Applications/Qt Creator.app/qtcreator`, `11 10 ${age} /usr/bin/make -j8`,
+            '20 1 900 -zsh', `21 20 ${age} cargo build`,
+        ].join('\n');
+        lines = list(30);
+        model.onJobs('POST', {id: 'shell-20-1', title: 'cargo build', source: 'shell', started: t - 30, notify: false});
+        await model.pollProcesses();
+        const ids = [...model.jobs.keys()].filter(id => id.startsWith('proc-'));
+        assert.equal(ids.length, 1);
+        assert.equal(model.jobs.get(ids[0]).status, 'working');
+        assert.equal(model.jobs.get(ids[0]).title, '/usr/bin/make -j8');
+        lines = list(30).split('\n').filter(l => !/^(11|21) /.test(l)).join('\n');
+        await model.pollProcesses();
+        assert.equal(model.jobs.get(ids[0]).status, 'done');
+        assert.match(model.jobs.get(ids[0]).detail, /^ended · took/);
+        assert.deepEqual(notes.map(n => n.title), ['/usr/bin/make -j8 finished']);
+        model.config.jobs.watch = false;
+        lines = list(30);
+        await model.pollProcesses();
+        assert.equal([...model.jobs.keys()].filter(id => id.startsWith('proc-')).length, 1);
+    } finally {
+        dispose(model);
+    }
+}
+);
+
 test('a double click on Jobs clears finished jobs and leaves the list as it was; so does Clear finished', () => withModel({}, ({model}) => {
     model.onJobs('POST', {id: 'a', status: 'done'});
     model.onJobs('POST', {id: 'b', status: 'failed'});

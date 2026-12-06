@@ -987,11 +987,15 @@ export default class NotiPreferences extends ExtensionPreferences {
         track.add(hook);
         this._configSwitch(track, 'jobs', 'builds', 'Builds, tests and installs', 'npm, pnpm, yarn and bun scripts, make, cargo, go, gradle, mvn, dotnet, pytest, pip, docker build and more.');
         this._configSwitch(track, 'jobs', 'python', 'Python scripts', 'python something.py, but not servers such as manage.py runserver.');
+        this._configSwitch(track, 'jobs', 'watch', 'Builds other programs start', 'VS Code tasks, Qt Creator and the like, found by looking at the running programs. They end as "ended", because only the program that ran them knows if they passed.');
         this._spin(track, 'jobs', 'minSeconds', 'Show after', 'Seconds a command runs before it shows. Quicker ones are left out.', 0, 600);
         page.add(track);
-        const lists = new Adw.PreferencesGroup({title: 'Your commands', description: 'Separate commands with spaces.'});
-        this._entry(lists, 'jobs', 'also', 'Also track, such as deploy.sh ./release');
-        this._entry(lists, 'jobs', 'never', 'Never track, such as make clean');
+        const lists = new Adw.PreferencesGroup({
+            title: 'Your commands',
+            description: 'Separate commands with spaces: a name or the start of a command line. Never track wins over Always track.',
+        });
+        this._entry(lists, 'jobs', 'also', 'Always track (allow list), such as deploy.sh ./release');
+        this._entry(lists, 'jobs', 'never', 'Never track (block list), such as make clean');
         page.add(lists);
         const finish = new Adw.PreferencesGroup({title: 'When a job finishes'});
         const notify = ['all', 'failed', 'off'];

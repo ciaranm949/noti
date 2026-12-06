@@ -21,6 +21,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/multiplexers.js
 // @include core/ollama.js
 // @include core/shelljobs.js
+// @include core/processes.js
 // @include core/jobs.js
 // @include core/github.js
 // @include core/jenkins.js
@@ -327,6 +328,9 @@ export default class NotiWidget {
         this._ringPhase = false;
         this._chromeCommand = null;
         this._laters = {};
+        // Builds other programs started, and the shells whose hook reports their own commands.
+        this._processJobs = new Map();
+        this._hookShells = new Set();
         this._agentPanes = [];
         this._subscribedSignature = null;
         // Before _loadConfig, which records a settings file it cannot read here.
@@ -2507,6 +2511,7 @@ export default class NotiWidget {
         this._every(WEATHER_POLL_SECONDS, () => this._pollWeather());
         this._every(300, () => this._pollMsTodo());
         this._every(ICS_POLL_SECONDS, () => this._pollCalendars());
+        this._every(5, () => this._pollProcesses());
         this._every(600, () => {
             const now = Date.now();
             if (forgetOldSessions(this._sessions, now))
@@ -3105,11 +3110,26 @@ export default class NotiWidget {
             this._reply(msg, 400, {error: 'expected JSON'});
             return;
         }
-        const {error, changed, notice, showIn} = reportJob(this._jobs, input, this._config.jobs, Date.now());
+        const error = this._applyJob(input);
         if (error) {
             this._reply(msg, 400, {error});
             return;
         }
+        this._reply(msg, 200, {ok: true});
+    }
+
+    // Applies a job report from the endpoint or the process watcher. Returns
+    // an error text, or null.
+    _applyJob(input) {
+        const shell = /^shell-(\d+)-\d+$/.exec(input?.id ?? '');
+        if (shell) {
+            this._hookShells.add(Number(shell[1]));
+            if (this._hookShells.size > 500)
+                this._hookShells.delete(this._hookShells.values().next().value);
+        }
+        const {error, changed, notice, showIn} = reportJob(this._jobs, input, this._config.jobs, Date.now());
+        if (error)
+            return error;
         if (notice)
             this._notify(...notice);
         // A terminal command shows once it has run long enough.
@@ -3119,11 +3139,30 @@ export default class NotiWidget {
                     this._refresh();
             });
         }
-        this._reply(msg, 200, {ok: true});
         if (changed) {
             this._saveLater('jobs.json', this._jobs);
             this._refresh();
         }
+        return null;
+    }
+
+    // Builds that other programs run, such as Qt Creator or VS Code tasks:
+    // read from the process list, and shown as jobs that end without a result.
+    async _pollProcesses() {
+        const options = {...JOBS_DEFAULTS, ...this._config?.jobs};
+        let list = [];
+        if (options.watch !== false) {
+            try {
+                list = parseProcesses(await run(['ps', '-axww', '-o', 'pid=,ppid=,etime=,command='], this._cancellable, 10));
+            } catch (_e) {
+                return;
+            }
+        }
+        const {started, ended} = watchProcesses(list, this._processJobs, options, this._hookShells, Date.now());
+        for (const job of started)
+            this._applyJob({...job, status: 'working', source: 'process', notify: false});
+        for (const job of ended)
+            this._applyJob({...job, status: 'done', detail: 'ended', source: 'process'});
     }
 
     // Clears done and failed jobs, from a double click on the Jobs row, its

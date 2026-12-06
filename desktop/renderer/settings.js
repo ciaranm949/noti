@@ -616,9 +616,10 @@ const SECTIONS = {
                     field('Track terminal commands', `Adds a small hook to your shell (${data.platform === 'win32' ? 'PowerShell' : 'zsh, bash or fish'}). New terminals use it.`, hook),
                     configToggle('jobs', 'builds', 'Builds, tests and installs', 'npm, pnpm, yarn and bun scripts, make, cargo, go, gradle, mvn, dotnet, xcodebuild, pytest, pip, docker build and more.'),
                     configToggle('jobs', 'python', 'Python scripts', 'python something.py, but not servers such as manage.py runserver.'),
+                    configToggle('jobs', 'watch', 'Builds other programs start', 'VS Code tasks, Qt Creator, an IDE\'s Gradle and the like, found by looking at the running programs every few seconds. They end as "ended", because only the program that ran them knows if they passed.'),
                     number('minSeconds', 'Show after', 'Seconds a command runs before it shows. Quicker ones are left out.', 0, 600),
-                    text('also', 'Also track', 'Other commands, such as your own scripts. Separate them with spaces.', 'deploy.sh ./release'),
-                    text('never', 'Never track', 'Commands to leave out, even when they look like builds.', 'make clean')),
+                    text('also', 'Always track', 'Allow list: commands that are always jobs, such as your own scripts, even when they are not a known build. Separate them with spaces; a name or the start of a command line.', 'deploy.sh ./release'),
+                    text('never', 'Never track', 'Block list: commands that are never jobs, even when they look like builds. It wins over Always track.', 'make clean')),
                 el('div', {class: 'card'},
                     field('Notify when a job finishes', null, select([['all', 'Always'], ['failed', 'Only when it fails'], ['off', 'Never']], config.notify,
                         value => setConfig('jobs', {notify: value}))),
@@ -629,7 +630,7 @@ const SECTIONS = {
                                 const n = await act('clear-jobs');
                                 cleared.textContent = n ? `Cleared ${n}` : 'Nothing to clear';
                             }})))),
-                el('p', {class: 'lead'}, rich('Scripts can report too: `noti run build -- make` follows a command, and `noti set deploy --status working` then `--status done` reports anything.')),
+                el('p', {class: 'lead'}, rich('Scripts can report too: `noti run -- COMMAND` runs any command, such as `noti run -- npm run dev`, and follows it in Jobs while it runs, and `noti set deploy --status working` then `--status done` reports anything.')),
             ];
         },
     },

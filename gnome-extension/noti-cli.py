@@ -2,7 +2,7 @@
 """noti: report jobs to the Noti widget, and connect coding agents.
 
   noti set ID [--title T] [--status S] [--detail D] [--url U] [--ttl SECONDS]
-  noti run ID [--title T] -- COMMAND [ARGS...]
+  noti run [ID] [--title T] -- COMMAND [ARGS...]   (any command, shown in Jobs while it runs)
   noti clear ID
   noti clear --finished   (clears every done and failed job)
   noti list
@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -467,7 +468,7 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     for name in ('set', 'run'):
         p = sub.add_parser(name)
-        p.add_argument('id')
+        p.add_argument('id', nargs='?' if name == 'run' else None)
         p.add_argument('--title')
         p.add_argument('--detail')
         p.add_argument('--url')
@@ -525,7 +526,9 @@ def main():
         argv = trailing or (args.argv[1:] if args.argv[:1] == ['--'] else args.argv)
         if not argv:
             parser.error('run needs a command after --')
-        base = {k: v for k, v in {'id': args.id, 'title': args.title or ' '.join(argv)[:80], 'url': args.url}.items() if v}
+        # Without an ID the command is its own job.
+        job_id = args.id or f'run-{os.getpid()}-{int(time.time() * 1000):x}'
+        base = {k: v for k, v in {'id': job_id, 'title': args.title or ' '.join(argv)[:80], 'url': args.url}.items() if v}
         send_job({**base, 'status': 'working', 'detail': args.detail or ''})
         try:
             code = subprocess.call(argv)

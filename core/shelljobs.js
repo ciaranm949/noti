@@ -85,8 +85,8 @@ export function commandWords(line) {
                 }
             }
         }
-        // ./gradlew, /usr/bin/make and bin/rails count by their name.
-        return [w[0].replace(/^.*\//, ''), ...w.slice(1)];
+        // ./gradlew, /usr/bin/make, bin/rails and C:\\tools\\Make.exe count by their name.
+        return [w[0].replace(/^.*[\\/]/, '').replace(/\.(exe|cmd|bat)$/i, '').toLowerCase(), ...w.slice(1)];
     }
     return [];
 }
@@ -142,7 +142,13 @@ function pythonKind(w) {
 // A list such as "deploy.sh ./release make" as command names or prefixes.
 function matchesList(list, line, w) {
     const text = String(line).trim();
-    return String(list ?? '').split(/[\s,]+/).filter(Boolean).some(item => w[0] === item.replace(/^.*\//, '') || text.startsWith(item));
+    const normal = w.join(' ');
+    return String(list ?? '').split(/[\s,]+/).filter(Boolean).some(item => w[0] === item.replace(/^.*[\\/]/, '').toLowerCase() || text.startsWith(item) || normal.startsWith(item));
+}
+
+// A build that stays running to rebuild on every change is a run command.
+function watches(w) {
+    return w.slice(1).some(a => /^--watch(all|-all)?(=.*)?$/i.test(a)) || (w[0] === 'tsc' && w.includes('-w'));
 }
 
 // 'build', 'python' or null. options: {builds, python, also, never} from the
@@ -155,6 +161,8 @@ export function classifyCommand(line, options = {}) {
         return null;
     if (matchesList(options.also, line, w))
         return 'build';
+    if (watches(w))
+        return null;
     const python = pythonKind(w);
     if (python === 'python')
         return options.python === false ? null : 'python';

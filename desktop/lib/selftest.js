@@ -211,6 +211,34 @@ export async function selfTest(noti, dir) {
         report('jobs', kept && cleared, `build kept, dev server left out=${kept} double click cleared=${cleared}`);
     });
 
+    await attempt('build from another program', async () => {
+        // A build another program starts, found in the real process list: a
+        // short Node program, allowed by name, outside any terminal hook.
+        const name = path.basename(process.execPath, '.exe').toLowerCase();
+        const before = model.config.jobs;
+        model.config.jobs = {...before, also: `${name} -e`, minSeconds: 3};
+        const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 14000)'], {env: {...process.env, ELECTRON_RUN_AS_NODE: '1'}, stdio: 'ignore', windowsHide: true});
+        let job = null;
+        for (let i = 0; i < 20 && !job; i++) {
+            await sleep(1500);
+            await model.pollProcesses();
+            job = [...model.jobs.values()].find(j => j.id.startsWith(`proc-${child.pid}-`));
+        }
+        const shown = job?.status === 'working';
+        child.kill();
+        let ended = false;
+        for (let i = 0; i < 10 && !ended; i++) {
+            await sleep(1000);
+            await model.pollProcesses();
+            ended = model.jobs.get(job?.id)?.status === 'done';
+        }
+        model.config.jobs = before;
+        if (job)
+            model.jobs.delete(job.id);
+        model.refresh();
+        report('build from another program', shown && ended, `found in the process list=${shown} ended=${ended}`);
+    });
+
     await attempt('hide with auto hide', async () => {
         // Hide cannot be turned on while auto hide is, and turning auto hide on shows a hidden widget.
         settings.set('hidden', true);

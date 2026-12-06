@@ -68,7 +68,7 @@ test('no command prints the usage and exits 2; help prints it and exits 0', asyn
         for (const word of ['--help', '-h', 'help']) {
             const help = await run([word]);
             assert.equal(help.code, 0, word);
-            assert.match(help.stdout, /noti run ID/);
+            assert.match(help.stdout, /noti run \[ID\]/);
         }
         assert.match(none.stdout, new RegExp(HOOK_APP_KEYS.join('\\|')), 'every agent is named in the usage');
     });
@@ -188,6 +188,16 @@ test('noti run reports working, runs the command with its output, then done, and
     });
 });
 
+test('noti run with no job ID makes one, and the command is its own title', posixOnly, async () => {
+    await withNoti({}, async ({run, server}) => {
+        const result = await run(['run', '--', '/bin/sh', '-c', 'exit 0']);
+        assert.equal(result.code, 0);
+        assert.match(server.requests[0].body.id, /^run-\d+-[0-9a-z]+$/);
+        assert.equal(server.requests[1].body.id, server.requests[0].body.id);
+        assert.equal(server.requests[0].body.title, '/bin/sh -c exit 0');
+    });
+});
+
 test('noti run of a failing command reports failed with the exit code and exits with it', posixOnly, async () => {
     await withNoti({}, async ({run, server}) => {
         const result = await run(['run', 'tests', '--', '/bin/sh', '-c', 'exit 7']);
@@ -219,10 +229,10 @@ test('noti run still runs the command when Noti is not running', posixOnly, asyn
     }
 });
 
-test('noti run needs an id and a command after --', async () => {
+test('noti run needs a command after --, and the job ID is optional', async () => {
     await withNoti({}, async ({run}) => {
-        assert.match((await run(['run', 'x'])).stderr, /run needs a job ID, then -- and a command/);
-        assert.match((await run(['run', '--', 'ls'])).stderr, /run needs a job ID/);
+        assert.match((await run(['run', 'x'])).stderr, /run needs -- and a command/);
+        assert.match((await run(['run', 'a', 'b', '--', 'ls'])).stderr, /may have a job ID/);
     });
 });
 

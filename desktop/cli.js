@@ -14,7 +14,7 @@ const STATUSES = ['working', 'waiting', 'done', 'failed', 'idle'];
 const APPS = HOOK_APP_KEYS;
 const USAGE = `Usage:
   noti set ID [--title T] [--status S] [--detail D] [--url U] [--ttl SECONDS] [--quiet]
-  noti run ID [--title T] [--detail D] [--url U] -- COMMAND [ARGS...]
+  noti run [ID] [--title T] [--detail D] [--url U] -- COMMAND [ARGS...]   (any command, shown in Jobs while it runs)
   noti clear ID
   noti clear --finished   (clears every done and failed job)
   noti list
@@ -191,9 +191,11 @@ export async function main(argv) {
     }
     if (command === 'run') {
         const {options, rest} = parseOptions(args, ['title', 'detail', 'url']);
-        if (rest.length !== 1 || !options.command?.length)
-            throw new Error('run needs a job ID, then -- and a command');
-        const base = compact({id: rest[0], title: options.title || options.command.join(' ').slice(0, 80), url: options.url});
+        if (rest.length > 1 || !options.command?.length)
+            throw new Error('run needs -- and a command, and may have a job ID before the --');
+        // Without an ID the command is its own job.
+        const id = rest[0] ?? `run-${process.pid}-${Date.now().toString(36)}`;
+        const base = compact({id, title: options.title || options.command.join(' ').slice(0, 80), url: options.url});
         await sendJob({...base, status: 'working', detail: options.detail ?? ''});
         // Ctrl-C reaches the command too; stay alive to report how it ended.
         process.on('SIGINT', () => {});

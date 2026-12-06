@@ -118,3 +118,16 @@ test('stored terminal commands that are not jobs are dropped', async () => {
     assert.equal(dropUntrackedShellJobs(jobs, {}), true);
     assert.deepEqual([...jobs.keys()], ['shell-1-2', 'deploy']);
 });
+
+test('a build in watch mode is a run command', () => {
+    for (const line of ['jest --watch', 'npm test -- --watchAll', 'tsc -w', 'tsc --watch', 'webpack --watch', 'vite build --watch'])
+        assert.equal(classifyCommand(line), null, line);
+    assert.equal(classifyCommand('make -w all'), 'build');
+});
+
+test('Windows paths and .exe names are looked through, and lists match the command as run', () => {
+    assert.equal(classifyCommand('"C:\\Program Files\\Git\\usr\\bin\\Make.exe" -j4'), 'build');
+    assert.equal(classifyCommand('C:\\tools\\MSBuild.exe app.sln'), 'build');
+    assert.equal(classifyCommand('/opt/x/bin/tool --go', {also: 'tool --go'}), 'build');
+    assert.equal(classifyCommand('/usr/bin/make', {never: 'make'}), null);
+});

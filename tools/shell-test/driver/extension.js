@@ -924,13 +924,36 @@ export default class ShotsDriver extends Extension {
         ext._onRowClick('jobs');
         ext._onRowClick('jobs');
         const cleared = !ext._jobs.has('shell-9-1') && !ext._jobs.has('endpoint-test') && ext._openList === list;
-        const ok = hook === 204 && session?.status === 'blocked' && job === 200 && saved?.status === 'failed' &&
+        // A build another program starts, found in the process list: a
+        // sleep, allowed by name, outside any terminal hook.
+        const sleeper = Gio.Subprocess.new(['sleep', '14'], Gio.SubprocessFlags.NONE);
+        const jobsBefore = ext._config.jobs;
+        ext._config.jobs = {...jobsBefore, also: 'sleep', minSeconds: 3};
+        let watched = null;
+        for (let i = 0; i < 12 && !watched; i++) {
+            await sleep(1000);
+            await ext._pollProcesses();
+            watched = [...ext._jobs.values()].find(j => j.id.startsWith(`proc-${sleeper.get_identifier()}-`));
+        }
+        const watchedShown = watched?.status === 'working';
+        sleeper.force_exit();
+        let watchedEnded = false;
+        for (let i = 0; i < 8 && !watchedEnded; i++) {
+            await sleep(1000);
+            await ext._pollProcesses();
+            watchedEnded = ext._jobs.get(watched?.id)?.status === 'done';
+        }
+        ext._config.jobs = jobsBefore;
+        if (watched)
+            ext._jobs.delete(watched.id);
+        const ok = watchedShown && watchedEnded && hook === 204 && session?.status === 'blocked' && job === 200 && saved?.status === 'failed' &&
             bad === 400 && refused === 403 && rebound === 403 && !ext._jobs.has('sneaky') && !ext._jobs.has('rebound') && build && cleared;
         ext._sessions.delete('claude|endpoint-test');
         ext._jobs.delete('endpoint-test');
         ext._refresh();
         return `${ok ? 'PASS' : 'FAIL'} (hook=${hook} ${session?.status}, job=${job} ${saved?.status}, bad id=${bad}, no header=${refused}, rebound host=${rebound}, ` +
-            `terminal build kept and run left out=${build}, double click cleared=${cleared})`;
+            `terminal build kept and run left out=${build}, double click cleared=${cleared}, ` +
+            `other program's build seen=${watchedShown} ended=${watchedEnded})`;
     }
 
     // A Claude hook posted with the X-Hc-Terminal header of a terminal the fake

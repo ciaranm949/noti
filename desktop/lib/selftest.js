@@ -1237,7 +1237,7 @@ export async function selfTest(noti, dir) {
         await runCli(['clear', 'run-bad']);
         await runCli(['clear', 'run-missing']);
         const ok = good.code === 0 && okJob?.status === 'done' && okJob.title === 'Runs fine' && bad.code === 3 && badJob?.status === 'failed' &&
-            /3/.test(badJob.detail) && missing.code === 127 && cleared.code === 0 && !after;
+            /3/.test(badJob.detail) && (process.platform === 'win32' ? missing.code !== 0 : missing.code === 127) && cleared.code === 0 && !after;
         report('cli run', ok, `ok=${good.code}/${okJob?.status} failing=${bad.code}/${badJob?.status} ${badJob?.detail} missing program=${missing.code} cleared=${!after}`);
     });
 

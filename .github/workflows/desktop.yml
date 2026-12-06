@@ -7,6 +7,11 @@ on:
   pull_request:
     paths: ['desktop/**', 'core/**', 'chrome-extension/**', 'gnome-extension/icons/**', 'gnome-extension/shell/**', '.github/workflows/desktop.yml']
   workflow_dispatch:
+    inputs:
+      screenshots:
+        description: Save screenshots of the widget and settings with the self test
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -23,7 +28,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
-      NOTI_SELF_TEST_SCREENSHOTS: '0'
+      NOTI_SELF_TEST_SCREENSHOTS: ${{ inputs.screenshots && '1' || '0' }}
     defaults:
       run:
         working-directory: desktop

@@ -23,6 +23,9 @@ const CLI_PY = gnome('noti-cli.py');
 const python = spawnSync('python3', ['--version']).status === 0;
 const curl = spawnSync('curl', ['--version']).status === 0;
 const skipPython = python ? false : 'python3 is not installed';
+// The Python CLI is for Linux, and these write to a temporary home, which the
+// desktop CLI on Windows does not read from HOME.
+const skipHomes = process.platform === 'win32' ? 'the Python CLI runs on Linux only' : false;
 const skipHooks = !python ? 'python3 is not installed' : (!curl ? 'curl is not installed, so the Python CLI writes another hook' : false);
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'noti-parity-'));
 
@@ -240,7 +243,7 @@ test('the hook command is the same text in the desktop app and the Python CLI, w
     }
 });
 
-test('connecting writes the same hook files from the desktop CLI and the Python CLI', {skip: skipHooks}, () => {
+test('connecting writes the same hook files from the desktop CLI and the Python CLI', {skip: skipHomes || skipHooks}, () => {
     for (const app of HOOK_APP_KEYS) {
         const a = tmp();
         const b = tmp();
@@ -288,7 +291,7 @@ function shellRuns(before, steps) {
     return out;
 }
 
-test('installing and removing the terminal hook leaves the same startup file from both CLIs', {skip: skipPython}, () => {
+test('installing and removing the terminal hook leaves the same startup file from both CLIs', {skip: skipHomes || skipPython}, () => {
     const block = `${BLOCK_START}\nold line\n${BLOCK_END}\n`;
     const cases = {
         'no file': null,

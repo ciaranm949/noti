@@ -44,3 +44,13 @@ test('the Linux helper prints the fullscreen window from xprop and xwininfo', ()
     assert.match(script, /_NET_WM_STATE_FULLSCREEN/);
     assert.match(script, /kill -0 "\$parent"/);
 });
+
+// Hide is off while auto hide is on, in the tray menu, the shortcut and on GNOME.
+test('Hide cannot be used while auto hide is on', () => {
+    const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+    assert.match(main, /if \(key === 'hidden' && this\.settings\.get\('autoHide'\)\)\n\s+return;/);
+    assert.match(main, /label: 'Show widget', type: 'checkbox', visible: !tray, enabled: !s\.get\('autoHide'\)/);
+    const gnome = readFileSync(new URL('../../gnome-extension/widget.js', import.meta.url), 'utf8');
+    assert.match(gnome, /if \(key === 'hidden' && this\._settings\.get_boolean\('auto-hide'\)\)\n\s+return;/);
+    assert.match(gnome, /switches\.show\.setSensitive\(!this\._settings\.get_boolean\('auto-hide'\)\)/);
+});

@@ -4,7 +4,7 @@
 
 | Action | Linux | Windows and macOS |
 |---|---|---|
-| Show or hide the widget | `Super+Shift+H` | `Ctrl+Alt+H` (`Control+Option+H`) |
+| Show or hide the widget (not while auto hide is on) | `Super+Shift+H` | `Ctrl+Alt+H` (`Control+Option+H`) |
 | Toggle click through | `Super+Shift+N` | `Ctrl+Alt+N` |
 | Teams list | `Super+Shift+T` | `Ctrl+Alt+T` |
 | Agent list | `Super+Shift+A` | `Ctrl+Alt+A` |

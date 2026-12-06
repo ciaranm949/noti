@@ -368,6 +368,8 @@ export default class NotiWidget {
         // An old settings file with both on keeps click through.
         if (this._settings.get_boolean('ghost') && this._settings.get_boolean('auto-hide'))
             this._settings.set_boolean('auto-hide', false);
+        if (this._settings.get_boolean('auto-hide') && this._settings.get_boolean('hidden'))
+            this._settings.set_boolean('hidden', false);
         this._settings.connectObject(
             'changed::ghost', () => {
                 this._excludeAutoHide('ghost');
@@ -402,6 +404,9 @@ export default class NotiWidget {
             },
             'changed::auto-hide', () => {
                 this._excludeAutoHide('auto-hide');
+                // Auto hide already puts the widget away, so it is never hidden as well.
+                if (this._settings.get_boolean('auto-hide') && this._settings.get_boolean('hidden'))
+                    this._settings.set_boolean('hidden', false);
                 this._applyMode();
             },
             'changed::dodge-typing', () => this._applyMode(),
@@ -1149,6 +1154,9 @@ export default class NotiWidget {
     }
 
     _toggle(key) {
+        // With auto hide on, Hide does nothing: the widget is already out of the way.
+        if (key === 'hidden' && this._settings.get_boolean('auto-hide'))
+            return;
         this._settings.set_boolean(key, !this._settings.get_boolean(key));
         // Toggling click through while hidden should reveal the widget.
         if (key === 'ghost' && this._settings.get_boolean('hidden'))
@@ -2260,6 +2268,7 @@ export default class NotiWidget {
             for (const key of ['show', 'ghost', 'autohide'])
                 switches[key].visible = !this._isTray();
             switches.show.setToggleState(!this._settings.get_boolean('hidden'));
+            switches.show.setSensitive(!this._settings.get_boolean('auto-hide'));
             switches.ghost.setToggleState(this._settings.get_boolean('ghost'));
             switches.autohide.setToggleState(this._settings.get_boolean('auto-hide'));
             switches.dnd.setToggleState(this._settings.get_boolean('dnd'));

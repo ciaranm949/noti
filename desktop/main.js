@@ -188,11 +188,16 @@ class NotiApp {
         // An old settings file with both keeps click through.
         if (this.settings.get('ghost') && this.settings.get('autoHide'))
             this.settings.set('autoHide', false);
+        // Auto hide already puts the widget away, so it is never hidden as well.
+        if (this.settings.get('autoHide') && this.settings.get('hidden'))
+            this.settings.set('hidden', false);
         this.settings.on('changed', key => {
             if (key === 'ghost' && this.settings.get('ghost'))
                 this.settings.set('autoHide', false);
-            if (key === 'autoHide' && this.settings.get('autoHide'))
+            if (key === 'autoHide' && this.settings.get('autoHide')) {
                 this.settings.set('ghost', false);
+                this.settings.set('hidden', false);
+            }
             if (key === 'shortcuts')
                 this.registerShortcuts();
             if (key === 'multiplexer')
@@ -663,6 +668,9 @@ class NotiApp {
             this.toggleTrayOpen();
             return;
         }
+        // With auto hide on, Hide does nothing: the widget is already out of the way.
+        if (key === 'hidden' && this.settings.get('autoHide'))
+            return;
         this.settings.toggle(key);
         // Toggling click through while hidden should reveal the widget.
         if (key === 'ghost' && this.settings.get('hidden'))
@@ -947,7 +955,7 @@ class NotiApp {
             {type: 'separator'},
             // Linux tray icons give no left click, so the rows open from here.
             {label: 'Show the rows', visible: tray && isLinux, click: () => this.toggleTrayOpen()},
-            {label: 'Show widget', type: 'checkbox', visible: !tray, checked: !s.get('hidden'), click: () => s.toggle('hidden')},
+            {label: 'Show widget', type: 'checkbox', visible: !tray, enabled: !s.get('autoHide'), checked: !s.get('hidden'), click: () => this.toggle('hidden')},
             {label: 'Click through', type: 'checkbox', visible: !tray, checked: s.get('ghost'), click: () => this.toggle('ghost')},
             {label: 'Auto hide at the screen edge', type: 'checkbox', visible: !tray, checked: s.get('autoHide'), click: () => s.toggle('autoHide')},
             {label: 'Do not disturb', type: 'checkbox', checked: s.get('dnd').on, click: () => this.toggleDnd()},

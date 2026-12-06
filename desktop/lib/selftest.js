@@ -178,6 +178,21 @@ export async function selfTest(noti, dir) {
         report('corner setting', moved && back, `top left ${atTopLeft}, back=${back}`);
     });
 
+    await attempt('hide with auto hide', async () => {
+        // Hide cannot be turned on while auto hide is, and turning auto hide on shows a hidden widget.
+        settings.set('hidden', true);
+        settings.set('autoHide', true);
+        const shown = !settings.get('hidden');
+        noti.toggle('hidden');
+        const stays = !settings.get('hidden');
+        settings.set('autoHide', false);
+        noti.toggle('hidden');
+        const hides = settings.get('hidden');
+        settings.set('hidden', false);
+        await waitFor(() => win.isVisible(), 3000);
+        report('hide with auto hide', shown && stays && hides, `shown=${shown} stays=${stays} hides=${hides}`);
+    });
+
     await attempt('fullscreen', async () => {
         // Regression: a fullscreen video played with the widget on top of it.
         // Another process's borderless, maximized window fills the screen.

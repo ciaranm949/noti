@@ -119,9 +119,10 @@ noti set deploy --title "Deploy staging" --status working
 noti set deploy --status done --url https://ci.example/deploy/42
 noti list
 noti clear deploy
+noti clear --finished                     # every done and failed job
 ```
 
-A finished job notifies you and stays in the list until you click it, or for a day. Statuses are `working`, `waiting`, `done`, `failed` and `idle`. Scripts can also post the same JSON to `http://127.0.0.1:47821/jobs` with the header `X-Noti: 1`.
+A finished job notifies you and stays in the list until you click it, or for a day (Settings, Jobs, changes both). Statuses are `working`, `waiting`, `done`, `failed` and `idle`. Scripts can also post the same JSON to `http://127.0.0.1:47821/jobs` with the header `X-Noti: 1`.
 
 ## Meetings
 
@@ -152,16 +153,30 @@ Each of these has its own page in Settings with a setup guide, masked credential
 
 Noti for Chrome also reads the unread count from open Gmail, Slack, Discord, WhatsApp Web and Telegram Web tabs, with nothing to set up. The row appears while the tab is open, and clicking it brings the tab forward. The extension asks for access to those sites when it updates. The desktop apps of the same services show in the Apps row through their badges.
 
-## Terminal commands
+## Jobs from the terminal
 
-Add one line to your shell startup file and any command that runs longer than 10 seconds shows in the Jobs list, then turns done or failed:
+With the shell hook, builds, tests, installs and Python scripts you start in a terminal show in the Jobs list while they run, then turn done or failed, with how long they took. Setup adds the hook, or turn it on in Settings, Jobs. By hand:
 
 ```sh
 eval "$(noti shell-hook zsh)"    # in ~/.zshrc; use bash in ~/.bashrc
 noti shell-hook fish | source    # in ~/.config/fish/config.fish
 ```
 
-Set `NOTI_SHELL_MIN` to change the 10 seconds, and `NOTI_SHELL_IGNORE` to list commands that are never reported (editors, `ssh` and `less` are skipped by default).
+Noti knows the common build, test and install commands of most languages: npm, pnpm, yarn and bun scripts such as `build`, `test` and `lint`, `tsc`, `vite build`, `next build`, `jest`, `vitest run`, `playwright test`; `pytest`, `pip install`, `uv sync`, `poetry install`, `tox`, `mypy`; `cargo build` and `test`, `go build` and `test`, `zig build`; `make`, `cmake --build`, `ninja`, `meson`, `bazel`; `gradle`, `mvn`, `dotnet build`; `swift build`, `xcodebuild`, `pod install`; `bundle install`, `rake`, `rspec`, `composer install`, `mix test`, `flutter build`; `docker build`, `terraform apply` and more. `python script.py` counts as a Python script. Wrappers such as `sudo`, `time`, `npx`, `uv run` and `cd app &&` are looked through.
+
+Commands that run an app are never tracked: `npm run dev`, `npm start`, `cargo run`, `go run`, `docker compose up`, `rails server`, `manage.py runserver`, `uvicorn` and the like, and neither is anything else, such as `sleep` or `ssh`.
+
+Settings, Jobs (on GNOME, the Jobs page in the extension's settings) has:
+
+- **Builds, tests and installs** and **Python scripts**: turn either off.
+- **Show after**: how many seconds a command runs before it shows (5). Quicker ones are left out.
+- **Also track** and **Never track**: your own commands, such as `deploy.sh`, or ones to leave out, such as `make clean`.
+- **Notify when a job finishes**: always, only when it fails, or never.
+- **Clear finished jobs after**: hours (24).
+
+Double click the Jobs row, or click **Clear finished** at the end of its list, to clear every done and failed job. **Clear finished jobs** can have a keyboard shortcut too.
+
+The hook reports a command once it has run 2 seconds, and Noti decides the rest. `NOTI_SHELL_MIN` changes the 2 seconds, and `NOTI_SHELL_IGNORE` lists programs the hook never reports at all (editors, `ssh` and `less` by default).
 
 ## TickTick
 

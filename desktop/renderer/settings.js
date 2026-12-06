@@ -304,7 +304,7 @@ function integrationsPage() {
                 el('p', {class: 'dim'}, 'App badges shows the unread badge of any app on this computer, and the noti command reports any script or terminal command.'),
                 el('div', {class: 'row-actions'},
                     el('button', {class: 'action', textContent: 'App badges', onclick: () => show('apps')}),
-                    el('button', {class: 'action', textContent: 'Terminal commands', onclick: () => show('setup')}))));
+                    el('button', {class: 'action', textContent: 'Jobs', onclick: () => show('jobs')}))));
             return;
         }
         // Grouped by category, unless one category is chosen.
@@ -579,6 +579,57 @@ const SECTIONS = {
                 data.platform === 'darwin' ? el('div', {class: 'card'},
                     configToggle('reminders', 'enabled', 'Apple Reminders', 'Reminders due today or overdue. macOS asks once to let Noti control Reminders; choose Allow.')) :
                     el('p', {class: 'lead'}, 'Apple Reminders is for Mac. On Windows and Linux use TickTick, Todoist or Asana.'),
+            ];
+        },
+    },
+    jobs: {
+        name: 'Jobs',
+        status: () => {
+            const card = data.integrations.find(i => i.key === 'terminal');
+            return card ? [card.text, card.kind === 'on'] : ['', false];
+        },
+        build: () => {
+            const config = data.config.jobs;
+            const shell = data.setup.find(i => i.key === 'shell');
+            const result = el('span', {class: 'result'});
+            const hook = !shell || shell.state === 'unavailable'
+                ? el('span', {class: 'result'}, shell?.reason ?? '')
+                : el('div', {class: 'row-actions', style: 'padding:0'}, result,
+                    el('button', {class: `action${shell.state === 'done' ? '' : ' primary'}`, textContent: shell.state === 'done' ? 'Turn off' : 'Set up', onclick: async () => {
+                        if (takeSetupReply(await act('setup', {key: 'shell', on: shell.state !== 'done'}), result)) {
+                            setTimeout(async () => {
+                                data = await window.noti.invoke('settings:get');
+                                if (current === 'jobs')
+                                    show('jobs');
+                            }, 600);
+                        }
+                    }}));
+            const number = (key, label, hint, min, max) => field(label, hint, el('input', {type: 'number', min, max, value: config[key], style: 'width:70px',
+                onchange: e => setConfig('jobs', {[key]: Math.min(max, Math.max(min, Number(e.target.value) || min))})}));
+            const text = (key, label, hint, placeholder) => field(label, hint, el('input', {type: 'text', value: config[key], placeholder, spellcheck: false, style: 'width:220px',
+                onchange: e => setConfig('jobs', {[key]: e.target.value})}));
+            const cleared = el('span', {class: 'result'});
+            return [
+                el('h1', {}, 'Jobs'),
+                el('p', {class: 'lead'}, 'Builds, tests, installs and Python scripts you start in a terminal show in the Jobs row while they run, then turn done or failed. Commands that run an app, such as npm run dev, cargo run or a server, are never tracked.'),
+                el('div', {class: 'card'},
+                    field('Track terminal commands', `Adds a small hook to your shell (${data.platform === 'win32' ? 'PowerShell' : 'zsh, bash or fish'}). New terminals use it.`, hook),
+                    configToggle('jobs', 'builds', 'Builds, tests and installs', 'npm, pnpm, yarn and bun scripts, make, cargo, go, gradle, mvn, dotnet, xcodebuild, pytest, pip, docker build and more.'),
+                    configToggle('jobs', 'python', 'Python scripts', 'python something.py, but not servers such as manage.py runserver.'),
+                    number('minSeconds', 'Show after', 'Seconds a command runs before it shows. Quicker ones are left out.', 0, 600),
+                    text('also', 'Also track', 'Other commands, such as your own scripts. Separate them with spaces.', 'deploy.sh ./release'),
+                    text('never', 'Never track', 'Commands to leave out, even when they look like builds.', 'make clean')),
+                el('div', {class: 'card'},
+                    field('Notify when a job finishes', null, select([['all', 'Always'], ['failed', 'Only when it fails'], ['off', 'Never']], config.notify,
+                        value => setConfig('jobs', {notify: value}))),
+                    number('keepHours', 'Clear finished jobs after', 'Hours. Clicking a finished job clears it sooner.', 1, 720),
+                    field('Clear finished jobs now', 'Or double click the Jobs row, or give it a shortcut on the General page.',
+                        el('div', {class: 'row-actions', style: 'padding:0'}, cleared,
+                            el('button', {class: 'action', textContent: 'Clear', onclick: async () => {
+                                const n = await act('clear-jobs');
+                                cleared.textContent = n ? `Cleared ${n}` : 'Nothing to clear';
+                            }})))),
+                el('p', {class: 'lead'}, rich('Scripts can report too: `noti run build -- make` follows a command, and `noti set deploy --status working` then `--status done` reports anything.')),
             ];
         },
     },

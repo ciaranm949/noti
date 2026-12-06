@@ -20,6 +20,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/sessions.js
 // @include core/multiplexers.js
 // @include core/ollama.js
+// @include core/shelljobs.js
 // @include core/jobs.js
 // @include core/github.js
 // @include core/jenkins.js
@@ -60,6 +61,8 @@ const HERDR_EVENTS = [
     'workspace.created', 'workspace.renamed', 'workspace.updated',
 ];
 // The shortcuts with a settings key of their own, bound through Main.wm:
+// Two clicks on a row this close together are a double click.
+const DOUBLE_CLICK_MS = 400;
 // [settings key, label]. The rest are in more-shortcuts (see _grabShortcuts).
 const SHORTCUTS = [
     ['toggle-hidden', 'Show or hide widget'],
@@ -902,11 +905,17 @@ export default class NotiWidget {
         }
         case 'jobs': {
             const summary = this._summary(key);
+            const finished = summary?.jobs.filter(j => j.status === 'done' || j.status === 'failed').length;
             return summary && [{
                 title: null,
                 items: summary.jobs.map(j => item(j.id, j.title, j.detail || STATUS_WORDS[j.status], j.status,
                     () => this._seeJob(j))),
-            }];
+            }, ...(finished ? [{
+                title: null,
+                // Job ids have no spaces, so this id is never a job's.
+                items: [item('clear finished', 'Clear finished', finished === 1 ? '1 job' : `${finished} jobs`, 'idle',
+                    () => this._clearFinishedJobs())],
+            }] : [])];
         }
         case 'prs':
         case 'jenkins': {
@@ -1508,6 +1517,19 @@ export default class NotiWidget {
             this._showCall();
             return;
         }
+        // A double click on Jobs clears the finished ones; the first click's
+        // open or close is undone.
+        if (key === 'jobs') {
+            const now = Date.now();
+            if (this._jobsClick && now - this._jobsClick.at < DOUBLE_CLICK_MS) {
+                this._openList = this._jobsClick.openList;
+                this._jobsClick = null;
+                this._clearFinishedJobs();
+                this._refresh();
+                return;
+            }
+            this._jobsClick = {at: now, openList: this._openList};
+        }
         // Rows with a list open it: Teams sections, agents, pull requests...
         if (this._listFor(key)) {
             this._toggleList(key);
@@ -1563,6 +1585,7 @@ export default class NotiWidget {
             'next-layout': () => this._settings.set_string('layout', nextLayout(this._settings.get_string('layout'))),
             'toggle-color-icons': () => this._toggle('color-icons'),
             'open-settings': () => this._openSettings(),
+            'clear-jobs': () => this._clearFinishedJobs(),
         };
         if (actions[name])
             return actions[name];
@@ -3079,22 +3102,35 @@ export default class NotiWidget {
             this._reply(msg, 400, {error: 'expected JSON'});
             return;
         }
-        if (typeof input?.clear === 'string') {
-            this._jobs.delete(input.clear);
-        } else {
-            const {job, error} = parseJob(input, Date.now());
-            if (error) {
-                this._reply(msg, 400, {error});
-                return;
-            }
-            const before = this._jobs.get(job.id);
-            setJob(this._jobs, job, input);
-            const finished = job.status === 'done' || job.status === 'failed';
-            if (finished && before?.status !== job.status && input.notify !== false)
-                this._notify(`${job.title} ${job.status === 'done' ? 'finished' : 'failed'}`, job.detail);
+        const {error, changed, notice, showIn} = reportJob(this._jobs, input, this._config.jobs, Date.now());
+        if (error) {
+            this._reply(msg, 400, {error});
+            return;
         }
-        this._saveLater('jobs.json', this._jobs);
+        if (notice)
+            this._notify(...notice);
+        // A terminal command shows once it has run long enough.
+        if (showIn > 0) {
+            this._later(`show-job-${input.id}`, showIn + 50, () => {
+                if (expireJobs(this._jobs, Date.now()))
+                    this._refresh();
+            });
+        }
         this._reply(msg, 200, {ok: true});
+        if (changed) {
+            this._saveLater('jobs.json', this._jobs);
+            this._refresh();
+        }
+    }
+
+    // Clears done and failed jobs, from a double click on the Jobs row, its
+    // list, a shortcut or the tray menu.
+    _clearFinishedJobs() {
+        if (clearFinishedJobs(this._jobs) === 0)
+            return;
+        if (this._openList === 'jobs' && this._jobs.size === 0)
+            this._openList = null;
+        this._saveLater('jobs.json', this._jobs);
         this._refresh();
     }
 

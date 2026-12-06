@@ -914,12 +914,23 @@ export default class ShotsDriver extends Extension {
         const refused = await post('/jobs', {id: 'sneaky'}, false);
         // A page reaching Noti through a rebound DNS name sends that name as Host.
         const rebound = await post('/jobs', {id: 'rebound'}, true, 'evil.example:47821');
+        // Terminal commands: a build is kept, a dev server is not, and a
+        // double click on the Jobs row clears the finished ones.
+        const started = Math.floor(Date.now() / 1000) - 30;
+        await post('/jobs', {id: 'shell-9-1', title: 'cargo build', status: 'done', source: 'shell', started, notify: false});
+        await post('/jobs', {id: 'shell-9-2', title: 'cargo run', source: 'shell', started, notify: false});
+        const build = ext._jobs.has('shell-9-1') && !ext._jobs.has('shell-9-2');
+        const list = ext._openList;
+        ext._onRowClick('jobs');
+        ext._onRowClick('jobs');
+        const cleared = !ext._jobs.has('shell-9-1') && !ext._jobs.has('endpoint-test') && ext._openList === list;
         const ok = hook === 204 && session?.status === 'blocked' && job === 200 && saved?.status === 'failed' &&
-            bad === 400 && refused === 403 && rebound === 403 && !ext._jobs.has('sneaky') && !ext._jobs.has('rebound');
+            bad === 400 && refused === 403 && rebound === 403 && !ext._jobs.has('sneaky') && !ext._jobs.has('rebound') && build && cleared;
         ext._sessions.delete('claude|endpoint-test');
         ext._jobs.delete('endpoint-test');
         ext._refresh();
-        return `${ok ? 'PASS' : 'FAIL'} (hook=${hook} ${session?.status}, job=${job} ${saved?.status}, bad id=${bad}, no header=${refused}, rebound host=${rebound})`;
+        return `${ok ? 'PASS' : 'FAIL'} (hook=${hook} ${session?.status}, job=${job} ${saved?.status}, bad id=${bad}, no header=${refused}, rebound host=${rebound}, ` +
+            `terminal build kept and run left out=${build}, double click cleared=${cleared})`;
     }
 
     // A Claude hook posted with the X-Hc-Terminal header of a terminal the fake

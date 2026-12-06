@@ -2,6 +2,7 @@
 // Mac app.
 
 import {GITHUB_DEFAULTS} from './github.js';
+import {JOBS_DEFAULTS} from './jobs.js';
 import {REMINDERS_DEFAULTS, SYSTEM_DEFAULTS} from './localrows.js';
 import {MSTODO_DEFAULTS} from './mstodo.js';
 import {PROVIDER_LIST, providerDefaults} from './providers.js';
@@ -73,6 +74,7 @@ export const DEFAULT_CONFIG = {
     reminders: {...REMINDERS_DEFAULTS},
     mstodo: {...MSTODO_DEFAULTS},
     weather: {...WEATHER_DEFAULTS},
+    jobs: {...JOBS_DEFAULTS},
     ...Object.fromEntries(PROVIDER_LIST.map(p => [p.key, providerDefaults(p)])),
 };
 

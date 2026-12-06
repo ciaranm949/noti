@@ -826,6 +826,7 @@ class NotiApp {
             'next-layout': () => this.settings.set('layout', nextLayout(this.settings.get('layout'))),
             'toggle-color-icons': () => this.settings.toggle('colorIcons'),
             'open-settings': () => this.openSettings(),
+            'clear-jobs': () => this.model.clearFinishedJobs(),
         };
         this.shortcutErrors = {};
         for (const [name, accelerator] of Object.entries(this.settings.get('shortcuts'))) {
@@ -1602,6 +1603,11 @@ class NotiApp {
             this.settings.set('rowOrder', moveRow(keys, this.settings.get('rowOrder'), arg.key, arg.delta, shown));
             return this.settingsData();
         }
+        case 'clear-jobs': {
+            const before = this.model.jobs.size;
+            this.model.clearFinishedJobs();
+            return before - this.model.jobs.size;
+        }
         case 'preview-theme':
             this.setThemePreview(typeof arg === 'string' ? arg : null);
             return null;
@@ -1653,9 +1659,9 @@ class NotiApp {
                 !codex.installed ? 'unavailable' : (codex.connected ? 'done' : 'todo'), 'Codex is not installed.'),
             ...others,
             this.profileBlocked
-                ? item('shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs. PowerShell scripts are turned off on this computer, so setting this up allows them for your user (the RemoteSigned policy, as PowerShell 7 has) and adds the hook.',
+                ? item('shell', 'Terminal commands', 'Builds, tests and Python scripts show in Jobs. PowerShell scripts are turned off on this computer, so setting this up allows them for your user (the RemoteSigned policy, as PowerShell 7 has) and adds the hook.',
                     'todo', '', true)
-                : item('shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs, then turn done or failed.',
+                : item('shell', 'Terminal commands', 'Builds, tests and Python scripts show in Jobs, then turn done or failed.',
                     !plan ? 'unavailable' : (shellInstalled(plan) ? 'done' : 'todo'), 'Your shell is not zsh, bash, fish or PowerShell.'),
             item('command', 'The noti command', isMac ? 'Lets terminals and scripts report to Noti. macOS asks for your password to add it to /usr/local/bin.' : 'Lets terminals and scripts report to Noti.',
                 this.cliInstalled() || (isMac && shellInstalled(plan)) ? 'done' : 'todo', '', isMac),

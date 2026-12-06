@@ -33,6 +33,8 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 // @include core/localrows.js
 // @include core/mstodo.js
 // @include core/weather.js
+// @include core/shelljobs.js
+// @include core/jobs.js
 // @include core/common.js
 // @include core/transfer.js
 // @include core/catalog.js
@@ -165,6 +167,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         // Each integration's page opens on top of the Integrations page.
         this._subpages = {
             system: this._subpage(this._systemPage()),
+            jobs: this._subpage(this._jobsPage()),
             weather: this._subpage(this._weatherPage()),
             github: this._subpage(this._githubPage()),
             jenkins: this._subpage(this._jenkinsPage()),
@@ -780,7 +783,7 @@ export default class NotiPreferences extends ExtensionPreferences {
             ['claude', 'Claude Code', 'Sessions report to Noti, so you see which need you.', status.claude, 'Claude Code is not installed.'],
             ['codex', 'Codex', 'Sessions report to Noti, also those of the ChatGPT app. Codex asks you to approve the hook once.', status.codex, 'Codex is not installed.'],
             ...others,
-            ['shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs, then turn done or failed.',
+            ['shell', 'Terminal commands', 'Builds, tests and Python scripts show in Jobs, then turn done or failed.',
                 status.shell?.shell ? {installed: true, connected: status.shell.installed} : null, 'Your shell is not zsh, bash or fish.'],
             ['github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
                 hasToken ? {installed: true, connected: true} : (status.gh?.available ? {installed: true, connected: false} : null),
@@ -949,6 +952,58 @@ export default class NotiPreferences extends ExtensionPreferences {
         this._spin(group, 'system', 'diskPercent', 'Disk warning at', 'Percent free.', 2, 50);
         this._configSwitch(group, 'system', 'vpn', 'VPN dropped', 'When a VPN that was connected disconnects. It fades after 15 minutes.');
         page.add(group);
+        return page;
+    }
+
+    // The terminal hook's state from noti setup status: {shell, installed}, or null.
+    _shellStatus() {
+        try {
+            return JSON.parse(this._cli('setup', 'status') ?? '{}').shell ?? null;
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    // The Jobs page: what the terminal hook tracks, notifications and clearing.
+    _jobsPage() {
+        const page = this._page('jobs', 'Jobs', 'system-run-symbolic');
+        const track = new Adw.PreferencesGroup({
+            title: 'Jobs',
+            description: 'Builds, tests, installs and Python scripts you start in a terminal show in the Jobs row while they run, then turn done or failed. Commands that run an app, such as npm run dev, cargo run or a server, are never tracked.',
+        });
+        const hook = new Adw.ActionRow({title: 'Track terminal commands', subtitle: 'Adds a small hook to your shell (zsh, bash or fish). New terminals use it.'});
+        const hookButton = new Gtk.Button({valign: Gtk.Align.CENTER});
+        const fillHook = () => {
+            const on = Boolean(this._shellStatus()?.installed);
+            hookButton.label = on ? 'Turn off' : 'Set up';
+            hookButton.css_classes = on ? [] : ['suggested-action'];
+        };
+        hookButton.connect('clicked', () => {
+            this._cli('setup', this._shellStatus()?.installed ? 'no-shell' : 'shell');
+            fillHook();
+        });
+        fillHook();
+        hook.add_suffix(hookButton);
+        track.add(hook);
+        this._configSwitch(track, 'jobs', 'builds', 'Builds, tests and installs', 'npm, pnpm, yarn and bun scripts, make, cargo, go, gradle, mvn, dotnet, pytest, pip, docker build and more.');
+        this._configSwitch(track, 'jobs', 'python', 'Python scripts', 'python something.py, but not servers such as manage.py runserver.');
+        this._spin(track, 'jobs', 'minSeconds', 'Show after', 'Seconds a command runs before it shows. Quicker ones are left out.', 0, 600);
+        page.add(track);
+        const lists = new Adw.PreferencesGroup({title: 'Your commands', description: 'Separate commands with spaces.'});
+        this._entry(lists, 'jobs', 'also', 'Also track, such as deploy.sh ./release');
+        this._entry(lists, 'jobs', 'never', 'Never track, such as make clean');
+        page.add(lists);
+        const finish = new Adw.PreferencesGroup({title: 'When a job finishes'});
+        const notify = ['all', 'failed', 'off'];
+        this._combo(finish, 'Notify', null, ['Always', 'Only when it fails', 'Never'], Math.max(0, notify.indexOf(this._config.jobs.notify)),
+            i => saveConfig('jobs', {notify: notify[i]}));
+        this._spin(finish, 'jobs', 'keepHours', 'Clear finished jobs after', 'Hours. Clicking a finished job clears it sooner.', 1, 720);
+        const clear = new Adw.ActionRow({title: 'Clear finished jobs now', subtitle: 'Or double click the Jobs row, or give it a shortcut in the tray menu.'});
+        const clearButton = new Gtk.Button({label: 'Clear', valign: Gtk.Align.CENTER});
+        clearButton.connect('clicked', () => this._cli('clear', '--finished'));
+        clear.add_suffix(clearButton);
+        finish.add(clear);
+        page.add(finish);
         return page;
     }
 

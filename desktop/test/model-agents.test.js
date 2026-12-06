@@ -321,6 +321,38 @@ test('{"clear": id} removes a job, and clearing an unknown one is fine', () => w
     assert.equal(model.jobs.size, 0);
 }));
 
+test('a terminal build shows, a dev server does not, and the Jobs settings are used', () => withModel({}, ({model, notes}) => {
+    const now = Math.floor(Date.now() / 1000);
+    model.onJobs('POST', {id: 'shell-1-1', title: 'npm run dev', source: 'shell', started: now - 60, notify: false});
+    model.onJobs('POST', {id: 'shell-1-2', title: 'cargo build', source: 'shell', started: now - 60, notify: false});
+    model.refresh();
+    assert.deepEqual([...model.jobs.keys()], ['shell-1-2']);
+    assert.equal(model.rows.jobs.visible, true);
+    model.config.jobs = {...model.config.jobs, notify: 'failed'};
+    model.onJobs('POST', {id: 'shell-1-2', title: 'cargo build', status: 'done', source: 'shell', started: now - 60});
+    assert.deepEqual(notes, []);
+    assert.match(model.jobs.get('shell-1-2').detail, /^took 1m/);
+}));
+
+test('a double click on Jobs clears finished jobs and leaves the list as it was; so does Clear finished', () => withModel({}, ({model}) => {
+    model.onJobs('POST', {id: 'a', status: 'done'});
+    model.onJobs('POST', {id: 'b', status: 'failed'});
+    model.onJobs('POST', {id: 'c'});
+    model.refresh();
+    model.clickRow('jobs');
+    assert.equal(model.openList, 'jobs');
+    model.clickRow('jobs');
+    assert.equal(model.openList, null);
+    assert.deepEqual([...model.jobs.keys()], ['c']);
+    model.onJobs('POST', {id: 'd', status: 'done'});
+    model.clickRow('jobs');
+    model.view();
+    assert.equal(model.listFor('jobs').at(-1).items[0].text, 'Clear finished');
+    model.clickItem('clear finished');
+    assert.deepEqual([...model.jobs.keys()], ['c']);
+    assert.equal(model.listFor('jobs').length, 1);
+}));
+
 test('looking at a finished job opens its link and clears it; a waiting job is only marked seen', () => withModel({}, ({model, uris}) => {
     model.onJobs('POST', {id: 'a', status: 'done', url: 'https://ci/1'});
     model.onJobs('POST', {id: 'w', status: 'waiting'});

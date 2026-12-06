@@ -16,10 +16,11 @@ const USAGE = `Usage:
   noti set ID [--title T] [--status S] [--detail D] [--url U] [--ttl SECONDS] [--quiet]
   noti run ID [--title T] [--detail D] [--url U] -- COMMAND [ARGS...]
   noti clear ID
+  noti clear --finished   (clears every done and failed job)
   noti list
   noti connect ${APPS.join('|')}
   noti disconnect ${APPS.join('|')}
-  noti shell-hook bash|zsh|fish|powershell   (prints a script that reports long commands)
+  noti shell-hook bash|zsh|fish|powershell   (prints a script that reports builds and scripts)
   noti setup [status|run|shell|no-shell]   (sets Noti up: hooks, terminal hook)
   noti uninstall-cleanup   (removes the hooks and terminal hook; installers run it)
 
@@ -168,7 +169,7 @@ export async function main(argv) {
         return command ? 0 : 2;
     }
     if (command === 'set') {
-        const {options, rest} = parseOptions(args, ['title', 'title-b64', 'status', 'detail', 'url', 'ttl']);
+        const {options, rest} = parseOptions(args, ['title', 'title-b64', 'status', 'detail', 'url', 'ttl', 'source', 'started']);
         if (rest.length !== 1)
             throw new Error('set needs one job ID');
         // A title that quotes and cmd operators cannot garble: base64 in
@@ -181,7 +182,9 @@ export async function main(argv) {
         if (!STATUSES.includes(status))
             throw new Error(`status must be one of ${STATUSES.join(', ')}`);
         const job = compact({id: rest[0], title: options.title, status, detail: options.detail, url: options.url,
-            ttl: options.ttl === undefined ? undefined : Number(options.ttl)});
+            ttl: options.ttl === undefined ? undefined : Number(options.ttl),
+            // From the shell hooks: Noti decides which commands are jobs.
+            source: options.source, started: options.started === undefined ? undefined : Number(options.started)});
         if (options.quiet)
             job.notify = false;
         return await sendJob(job) ? 0 : 1;
@@ -213,8 +216,8 @@ export async function main(argv) {
     }
     if (command === 'clear') {
         if (args.length !== 1)
-            throw new Error('clear needs one job ID');
-        return await sendJob({clear: args[0]}) ? 0 : 1;
+            throw new Error('clear needs one job ID, or --finished');
+        return await sendJob(args[0] === '--finished' ? {clearFinished: true} : {clear: args[0]}) ? 0 : 1;
     }
     if (command === 'list') {
         let jobs;

@@ -4,10 +4,11 @@
   noti set ID [--title T] [--status S] [--detail D] [--url U] [--ttl SECONDS]
   noti run ID [--title T] -- COMMAND [ARGS...]
   noti clear ID
+  noti clear --finished   (clears every done and failed job)
   noti list
   noti connect claude|codex|gemini|copilot|cursor|opencode|grok
   noti disconnect claude|codex|gemini|copilot|cursor|opencode|grok
-  noti shell-hook bash|zsh|fish|powershell   (prints a script that reports long commands)
+  noti shell-hook bash|zsh|fish|powershell   (prints a script that reports builds and scripts)
   noti setup [status|run|shell|no-shell]   (sets Noti up: hooks, terminal hook, GitHub token)
   noti hook APP [EVENT]           (used by the hooks; reads the event on stdin)
 
@@ -474,9 +475,14 @@ def main():
             p.add_argument('--status', default='working', choices=['working', 'waiting', 'done', 'failed', 'idle'])
             p.add_argument('--ttl', type=int, help='seconds until the job clears itself')
             p.add_argument('--quiet', action='store_true', help='no desktop notification when it finishes')
+            # From the shell hooks: Noti decides which commands are jobs.
+            p.add_argument('--source', help=argparse.SUPPRESS)
+            p.add_argument('--started', type=int, help=argparse.SUPPRESS)
         else:
             p.add_argument('argv', nargs='*')
-    sub.add_parser('clear').add_argument('id')
+    clear = sub.add_parser('clear')
+    clear.add_argument('id', nargs='?')
+    clear.add_argument('--finished', action='store_true', help='clear every done and failed job')
     sub.add_parser('list')
     sub.add_parser('shell-hook').add_argument('shell', choices=['bash', 'zsh', 'fish', 'powershell'])
     sub.add_parser('setup').add_argument('what', nargs='?', default='status', choices=['status', 'run', 'shell', 'no-shell', 'github'])
@@ -495,7 +501,7 @@ def main():
             if raw[i] == '--' and raw[:1] == ['run']:
                 joined += raw[i:]
                 break
-            if raw[i] in ('--title', '--detail', '--url', '--ttl', '--status') and i + 1 < len(raw):
+            if raw[i] in ('--title', '--detail', '--url', '--ttl', '--status', '--source', '--started') and i + 1 < len(raw):
                 joined.append(f'{raw[i]}={raw[i + 1]}')
                 i += 2
             else:
@@ -510,7 +516,8 @@ def main():
 
     if args.command == 'set':
         job = {k: v for k, v in {'id': args.id, 'title': args.title, 'status': args.status, 'detail': args.detail,
-                                 'url': args.url, 'ttl': args.ttl}.items() if v is not None}
+                                 'url': args.url, 'ttl': args.ttl, 'source': getattr(args, 'source', None),
+                                 'started': getattr(args, 'started', None)}.items() if v is not None}
         if args.quiet:
             job['notify'] = False
         return 0 if send_job(job) else 1
@@ -531,7 +538,9 @@ def main():
                   'detail': args.detail or ('' if code == 0 else f'exit code {code}')})
         return code
     if args.command == 'clear':
-        return 0 if send_job({'clear': args.id}) else 1
+        if args.finished == bool(args.id):
+            parser.error('clear needs one job ID, or --finished')
+        return 0 if send_job({'clearFinished': True} if args.finished else {'clear': args.id}) else 1
     if args.command == 'list':
         try:
             jobs = request('GET', '/jobs')

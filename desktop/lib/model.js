@@ -20,7 +20,7 @@ import {eventsBetween} from '../shared/core/ics.js';
 import {jenkinsUrls, parseJenkins} from '../shared/core/jenkins.js';
 import {WEB_APPS, parseWebAppEntry} from '../shared/core/webapps.js';
 import {PROVIDER_LIST, PROVIDERS, parseProvider, providerConfigured, providerError, runProvider} from '../shared/core/providers.js';
-import {expireJobs, parseJob, seeJob, setJob, summarizeJobs} from '../shared/core/jobs.js';
+import {clearFinishedJobs, expireJobs, reportJob, seeJob, summarizeJobs} from '../shared/core/jobs.js';
 import {MEETING_REMIND_MINUTES, MEETING_SOON_MINUTES, meetingWhen, upcomingMeetings} from '../shared/core/meetings.js';
 import {HOOK_ROUTES, SESSION_APPS, applyHookEvent, forgetOldSessions, herdrPanes, hookApp, hookPane, linkSessionsToHerdr, markSessionSeen, muxPanes, resolveCodexApp, seeSessionsInHerdr, summarizeApp} from '../shared/core/sessions.js';
 import {
@@ -60,6 +60,9 @@ export function sha256File(file) {
         fs.createReadStream(file).on('error', reject).on('data', chunk => hash.update(chunk)).on('end', () => resolve(hash.digest('hex')));
     });
 }
+
+// Two clicks on a row this close together are a double click.
+const DOUBLE_CLICK_MS = 400;
 
 export class Model extends EventEmitter {
     // settings: Settings. dir: the app's data folder. desktop: the reader for
@@ -469,25 +472,39 @@ export class Model extends EventEmitter {
         this.desktop.raiseWindow?.(session.title);
     }
 
-    // Jobs: POST /jobs with a job, or {"clear": id}; GET /jobs lists them.
+    // Jobs: POST /jobs with a job, {"clear": id} or {"clearFinished": true};
+    // GET /jobs lists them.
     onJobs(method, input) {
         if (method === 'GET')
             return [200, summarizeJobs(this.jobs).jobs];
-        if (typeof input?.clear === 'string') {
-            this.jobs.delete(input.clear);
-        } else {
-            const {job, error} = parseJob(input, Date.now());
-            if (error)
-                return [400, {error}];
-            const before = this.jobs.get(job.id);
-            setJob(this.jobs, job, input);
-            const finished = job.status === 'done' || job.status === 'failed';
-            if (finished && before?.status !== job.status && input.notify !== false)
-                this.host.notify(`${job.title} ${job.status === 'done' ? 'finished' : 'failed'}`, job.detail);
+        const {error, changed, notice, showIn} = reportJob(this.jobs, input, this.config.jobs, Date.now());
+        if (error)
+            return [400, {error}];
+        if (notice)
+            this.host.notify(...notice);
+        // A terminal command shows once it has run long enough.
+        if (showIn > 0) {
+            this.timers.push(setTimeout(() => {
+                if (expireJobs(this.jobs, Date.now()))
+                    this.changed();
+            }, showIn + 50));
         }
-        this.saveLater('jobs.json', this.jobs);
-        this.changed();
+        if (changed) {
+            this.saveLater('jobs.json', this.jobs);
+            this.changed();
+        }
         return [200, {ok: true}];
+    }
+
+    // Clears done and failed jobs, from a double click on the Jobs row, its
+    // list, a shortcut or Settings.
+    clearFinishedJobs() {
+        if (clearFinishedJobs(this.jobs) === 0)
+            return;
+        if (this.openList === 'jobs' && this.jobs.size === 0)
+            this.openList = null;
+        this.saveLater('jobs.json', this.jobs);
+        this.refresh();
     }
 
     seeJob(job) {
@@ -1071,10 +1088,15 @@ export class Model extends EventEmitter {
         }
         case 'jobs': {
             const summary = this.summary(key);
+            const finished = summary?.jobs.filter(j => j.status === 'done' || j.status === 'failed').length;
             return summary && [{
                 title: null,
                 items: summary.jobs.map(j => item(j.id, j.title, j.detail || STATUS_WORDS[j.status], j.status, () => this.seeJob(j))),
-            }];
+            }, ...(finished ? [{
+                title: null,
+                // Job ids have no spaces, so this id is never a job's.
+                items: [item('clear finished', 'Clear finished', finished === 1 ? '1 job' : `${finished} jobs`, 'idle', () => this.clearFinishedJobs())],
+            }] : [])];
         }
         case 'prs':
         case 'jenkins': {
@@ -1391,6 +1413,19 @@ export class Model extends EventEmitter {
         if (this.ringing && this.ringing.key === key) {
             this.showCall();
             return;
+        }
+        // A double click on Jobs clears the finished ones; the first click's
+        // open or close is undone.
+        if (key === 'jobs') {
+            const now = Date.now();
+            if (this.jobsClick && now - this.jobsClick.at < DOUBLE_CLICK_MS) {
+                this.openList = this.jobsClick.openList;
+                this.jobsClick = null;
+                this.clearFinishedJobs();
+                this.refresh();
+                return;
+            }
+            this.jobsClick = {at: now, openList: this.openList};
         }
         if (this.listFor(key)) {
             this.openList = this.openList === key ? null : key;

@@ -153,6 +153,7 @@ export const SHORTCUT_ACTIONS = [
     ['next-layout', 'Next layout'],
     ['toggle-color-icons', 'Colour icons'],
     ['open-settings', 'Open Settings'],
+    ['clear-jobs', 'Clear finished jobs'],
 ];
 const ROW_SHORTCUT_NAMES = {teams: 'toggle-teams', agents: 'toggle-agents'};
 

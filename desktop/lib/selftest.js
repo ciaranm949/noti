@@ -194,6 +194,23 @@ export async function selfTest(noti, dir) {
         report('row shortcut', registered && opened && released, `registered=${registered} opens GitHub=${opened} released=${released}`);
     });
 
+    await attempt('jobs', async () => {
+        // A terminal build shows, a dev server does not, and a double click
+        // on the row clears the finished ones.
+        const now = Math.floor(Date.now() / 1000);
+        const saved = new Map(model.jobs);
+        model.onJobs('POST', {id: 'shell-0-1', title: 'npm run build', status: 'done', source: 'shell', started: now - 30, notify: false});
+        model.onJobs('POST', {id: 'shell-0-2', title: 'npm run dev', source: 'shell', started: now - 30, notify: false});
+        const kept = model.jobs.has('shell-0-1') && !model.jobs.has('shell-0-2');
+        model.clickRow('jobs');
+        model.clickRow('jobs');
+        const cleared = !model.jobs.has('shell-0-1');
+        for (const [id, job] of saved)
+            model.jobs.set(id, job);
+        model.refresh();
+        report('jobs', kept && cleared, `build kept, dev server left out=${kept} double click cleared=${cleared}`);
+    });
+
     await attempt('hide with auto hide', async () => {
         // Hide cannot be turned on while auto hide is, and turning auto hide on shows a hidden widget.
         settings.set('hidden', true);

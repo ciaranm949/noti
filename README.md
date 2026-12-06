@@ -228,7 +228,7 @@ Generated from `core/catalog.js`. Each one has its own page in Settings with a g
 - agent-deck (macOS, Linux): If you use agent-deck: the coding agents in its sessions.
 - cmux (macOS): If you use cmux: the coding agents its hooks report, and which need you.
 - Rex (macOS, Windows): If you use Rex: the coding agents that report their status in its terminals.
-- Terminal commands: Commands that run longer than ten seconds, then whether they passed.
+- Jobs: Builds, tests and Python scripts from your terminal, then whether they passed, and anything you report with the noti command.
 
 **Tasks and projects**
 

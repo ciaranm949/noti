@@ -1,6 +1,7 @@
 # Noti shell hook for bash: commands that run longer than NOTI_SHELL_MIN
-# seconds (default 10) show in the widget's Jobs list, then turn done or
-# failed. Add to ~/.bashrc:  eval "$(noti shell-hook bash)"
+# seconds (default 2) are reported to Noti, which shows builds, tests,
+# installs and Python scripts in its Jobs list, by its Jobs settings, then
+# turns them done or failed. Run commands such as npm run dev are left out. Add to ~/.bashrc:  eval "$(noti shell-hook bash)"
 # NOTI_SHELL_IGNORE lists commands never reported, for example editors.
 _noti_ignored() {
     case " ${NOTI_SHELL_IGNORE:-vim nvim vi nano less man top htop btop tmux ssh fzf emacs watch claude codex exit logout} " in
@@ -13,14 +14,15 @@ _noti_preexec() {
     _noti_pid=
     _noti_ignored "${1%% *}" && return
     _noti_title="$1"
+    _noti_started=${EPOCHSECONDS:-$(date +%s)}
     _noti_count=$((${_noti_count:-0} + 1))
     _noti_id="shell-$$-$_noti_count"
     _noti_flag="${TMPDIR:-/tmp}/noti-shell-$UID-$$"
     rm -f "$_noti_flag"
     # Once it starts reporting it ignores the prompt's kill, so the finish is
     # never sent before the start.
-    ( sleep "${NOTI_SHELL_MIN:-10}" && trap '' TERM && : > "$_noti_flag" &&
-      noti set "$_noti_id" --title "$_noti_title" --detail "$PWD" --status working --quiet ) > /dev/null 2>&1 &
+    ( sleep "${NOTI_SHELL_MIN:-2}" && trap '' TERM && : > "$_noti_flag" &&
+      noti set "$_noti_id" --title "$_noti_title" --detail "$PWD" --status working --quiet --source shell --started "$_noti_started" ) > /dev/null 2>&1 &
     _noti_pid=$!
     disown "$_noti_pid" 2> /dev/null
 }
@@ -38,9 +40,9 @@ _noti_precmd() {
     [[ -e "$_noti_flag" ]] || return
     rm -f "$_noti_flag"
     if [[ $code -eq 0 ]]; then
-        noti set "$_noti_id" --title "$_noti_title" --status done > /dev/null 2>&1
+        noti set "$_noti_id" --title "$_noti_title" --status done --source shell --started "$_noti_started" > /dev/null 2>&1
     else
-        noti set "$_noti_id" --title "$_noti_title" --status failed --detail "exit code $code" > /dev/null 2>&1
+        noti set "$_noti_id" --title "$_noti_title" --status failed --detail "exit code $code" --source shell --started "$_noti_started" > /dev/null 2>&1
     fi
 }
 

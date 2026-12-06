@@ -549,7 +549,9 @@ test('TickTick: the callback exchanges the code once, saves the token and then t
         assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'ticktick.json'), 'utf8')).access_token, 'AT');
         const again = await model.onTickTick(new URLSearchParams({code: 'c', state}));
         assert.equal(again[0], 400);
-        assert.equal(fs.statSync(path.join(dir, 'ticktick.json')).mode & 0o077, 0, 'the token file is private');
+        // Windows has no Unix file modes.
+        if (process.platform !== 'win32')
+            assert.equal(fs.statSync(path.join(dir, 'ticktick.json')).mode & 0o077, 0, 'the token file is private');
     });
 });
 

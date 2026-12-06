@@ -20,7 +20,8 @@ test('title counts', () => {
 });
 
 test('the extension copy of titleCount matches core', () => {
-    const source = read('chrome-extension/webapps.js');
+    // A Windows checkout has CRLF line ends.
+    const source = read('chrome-extension/webapps.js').replace(/\r\n/g, '\n');
     const start = source.indexOf('function titleCount');
     const end = source.indexOf('\n}\n', start) + 3;
     const copy = new Function(`${source.slice(start, end)}; return titleCount;`)();

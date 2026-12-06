@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 
 import {BRANDS} from '../brands.js';
 import {CATALOG} from '../catalog.js';
@@ -15,7 +16,7 @@ import {
     resolveCodexApp, summarizeApp,
 } from '../sessions.js';
 
-const root = new URL('../../', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../../', import.meta.url));
 
 // Rows
 
@@ -259,7 +260,7 @@ test('the opencode plugin runs and posts the events it sees', async () => {
         return Promise.resolve({});
     };
     try {
-        const {NotiPlugin} = await import(file);
+        const {NotiPlugin} = await import(pathToFileURL(file).href);
         const hooks = await NotiPlugin({directory: '/w/proj'});
         await hooks.event({event: {type: 'session.status', properties: {sessionID: 's9', status: {type: 'busy'}}}});
         await hooks.event({event: {type: 'permission.asked', properties: {sessionID: 's9'}}});
@@ -291,7 +292,7 @@ test('the GNOME widget and noti-cli.py know the same hook files as core', () => 
     assert.deepEqual(Object.keys(paths), HOOK_APP_KEYS);
 });
 
-test('noti-cli.py writes the same hook files as the desktop app', {skip: !commandExists('python3') || !commandExists('curl')}, () => {
+test('noti-cli.py writes the same hook files as the desktop app', {skip: process.platform === 'win32' || !commandExists('python3') || !commandExists('curl')}, () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-parity-'));
     try {
         for (const app of HOOK_APP_KEYS) {

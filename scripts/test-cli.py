@@ -29,7 +29,8 @@ with tempfile.TemporaryDirectory() as home:
     assert settings['model'] == 'x'
     assert settings['hooks']['Stop'][0]['hooks'][0]['command'] == 'mine'
     stop = [h['hooks'][0]['command'] for h in settings['hooks']['Stop']]
-    assert len(stop) == 2 and '127.0.0.1:47821/hook/claude' in stop[1], stop
+    # Without curl (as in a bare container) the hook runs noti-cli.py instead.
+    assert len(stop) == 2 and ('127.0.0.1:47821/hook/claude' in stop[1] or 'noti-cli.py hook claude' in stop[1]), stop
     assert len(settings['hooks']['UserPromptSubmit']) == 1
     codex = json.loads((home / '.codex' / 'hooks.json').read_text())
     assert codex['hooks']['PreToolUse'][0]['hooks'][0]['command'] == 'probity'

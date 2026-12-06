@@ -1,6 +1,7 @@
 // The Multiplexer class against fake hc, orca, agent-deck, cmux and rex programs.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -194,7 +195,7 @@ esac`;
 });
 
 test('a program that prints a line on each change refreshes the list at once, with one poll for a burst', posix, async () => {
-    const dir = fs.mkdtempSync('/tmp/noti-w-');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-w-'));
     const state = path.join(dir, 'state');
     fs.writeFileSync(state, 'working');
     const t = make('herdr-core', `
@@ -329,7 +330,9 @@ test('a reader stopped and started again drops the answer of the earlier poll', 
         t.mux.start();
         t.mux.stop();
         t.mux.start();
-        await new Promise(resolve => setTimeout(resolve, 900));
+        // Wait for the second start's answer rather than a fixed time, which a
+        // busy machine can overrun.
+        await waitFor(() => t.mux.agents.length === 2 && !t.mux.busy, {timeout: 10000});
         // Only the second start's poll counts: one answer, and no leftover busy flag.
         assert.equal(t.mux.running, true);
         assert.equal(t.mux.busy, false);

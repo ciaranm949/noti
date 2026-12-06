@@ -7,7 +7,7 @@ import path from 'node:path';
 // A temporary home with an empty bin folder that is the whole PATH (plus the
 // system folders the fake scripts need). Call restore() when done.
 export function sandbox() {
-    const root = fs.realpathSync(fs.mkdtempSync(path.join('/tmp', 'noti-t-')));
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'noti-t-')));
     const home = path.join(root, 'home');
     const bin = path.join(root, 'bin');
     const data = path.join(root, 'data');
@@ -15,7 +15,7 @@ export function sandbox() {
         fs.mkdirSync(dir, {recursive: true});
     const saved = {HOME: process.env.HOME, PATH: process.env.PATH, USERPROFILE: process.env.USERPROFILE};
     process.env.HOME = home;
-    process.env.PATH = `${bin}:/usr/bin:/bin`;
+    process.env.PATH = [bin, '/usr/bin', '/bin'].join(path.delimiter);
     return {
         root, home, bin, data,
         restore() {

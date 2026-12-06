@@ -183,12 +183,18 @@ const MUX_PREFIXES = Object.values(MUX_TERMINALS).map(m => m.prefix);
 // "hc:" for herdr desktop, and mux holds the ids Orca, agent-deck, cmux and
 // Rex give their terminals, as "orca:", "agent-deck:", "cmux:" and "rex:".
 // These match muxPanes.
-export function hookPane(pane, socket, herdrSocket, terminal = '', mux = {}) {
+export function hookPane(pane, socket, herdrSocket, terminal = '', mux = {}, chosen = '') {
     const id = hookValue(pane);
     const from = hookValue(socket);
+    const ids = {...mux, hc: terminal};
+    // A hook can carry the identities of several programs, for example one
+    // inherited from a terminal started elsewhere: the chosen program's wins.
+    const own = MUX_TERMINALS[chosen]?.prefix;
+    const ownAddress = own ? hookValue(ids[own]) : '';
+    if (ownAddress)
+        return `${own}:${ownAddress}`;
     if (id && (!from || from === herdrSocket))
         return id;
-    const ids = {...mux, hc: terminal};
     for (const prefix of MUX_PREFIXES) {
         const address = hookValue(ids[prefix]);
         if (address)
@@ -261,20 +267,28 @@ export function herdrPanes(agents) {
 // a pane that has closed, another program's pane, or none. When a Codex
 // session's pane is not one where a program sees that app, it is linked to
 // the one agent of the same app in the same folder, in whichever program
-// shows it. Other apps send the pane they run in, so they are not moved.
+// shows it. A pane another session already matches exactly is not taken.
+// Other apps send the pane they run in, so they are not moved.
 // Returns true when a pane changed.
 export function linkSessionsToHerdr(sessions, agents) {
     const local = agents.filter(a => a.machine === null && SESSION_APPS[a.agent]);
     const open = new Set(local.map(a => `${a.agent}|${a.pane}`));
+    // The panes sessions already sit in, by app.
+    const taken = new Set();
+    for (const session of sessions.values()) {
+        if (open.has(`${session.app}|${session.pane}`))
+            taken.add(`${session.app}|${session.pane}`);
+    }
     let changed = false;
     for (const session of sessions.values()) {
         if (session.app !== 'codex' && session.app !== 'chatgpt')
             continue;
         if (open.has(`${session.app}|${session.pane}`) || !session.cwd)
             continue;
-        const matches = local.filter(a => a.agent === session.app && a.cwd === session.cwd);
+        const matches = local.filter(a => a.agent === session.app && a.cwd === session.cwd && !taken.has(`${a.agent}|${a.pane}`));
         if (matches.length === 1) {
             session.pane = matches[0].pane;
+            taken.add(`${session.app}|${session.pane}`);
             changed = true;
         }
     }

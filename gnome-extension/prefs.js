@@ -300,10 +300,21 @@ export default class NotiPreferences extends ExtensionPreferences {
         return MULTIPLEXER_CHOICES.filter(key => key === 'herdr-tui' || MULTIPLEXERS.some(m => m.key === key && m.bins.linux));
     }
 
+    // The saved choice as it applies here: a program this system does not
+    // offer, for example cmux from a macOS backup, means "auto". It is saved
+    // as "auto", so choosing Detect automatically is then a change like any other.
+    _muxSetting() {
+        const saved = this._settings.get_string('multiplexer');
+        const setting = effectiveMultiplexerSetting(saved, this._muxChoices());
+        if (setting !== saved)
+            this._settings.set_string('multiplexer', setting);
+        return setting;
+    }
+
     // The multiplexer in use, as the widget picks it, or null.
     _chosenMux() {
         const installed = Object.fromEntries(MULTIPLEXER_CHOICES.map(key => [key, this._muxInstalled(key)]));
-        const key = chosenMultiplexer(this._settings.get_string('multiplexer'), installed);
+        const key = chosenMultiplexer(this._muxSetting(), installed);
         return this._muxChoices().includes(key) ? key : null;
     }
 
@@ -736,7 +747,7 @@ export default class NotiPreferences extends ExtensionPreferences {
             description: 'The program you run your coding agents in, such as an agent desktop app or a terminal multiplexer. Noti shows its agents in the Agents row, and a session open in it shows there instead of in its own row.',
         });
         const choices = this._muxChoices();
-        const detected = this._settings.get_string('multiplexer') === 'auto' ? this._chosenMux() : null;
+        const detected = this._muxSetting() === 'auto' ? this._chosenMux() : null;
         const keys = ['auto', 'none', ...choices];
         const labels = [`Detect automatically (${detected ? this._muxName(detected) : 'none found'})`, 'None',
             ...choices.map(key => `${this._muxName(key)}${this._muxInstalled(key) ? '' : ' (not installed)'}`)];
@@ -755,7 +766,7 @@ export default class NotiPreferences extends ExtensionPreferences {
             about.set_visible(chosen !== null && !installed);
             install.set_visible(chosen === 'herdr-tui' && !installed);
         };
-        this._combo(group, 'Multiplexer', null, labels, Math.max(0, keys.indexOf(this._settings.get_string('multiplexer'))), i => {
+        this._combo(group, 'Multiplexer', null, labels, Math.max(0, keys.indexOf(this._muxSetting())), i => {
             this._settings.set_string('multiplexer', keys[i]);
             showStatus();
         });

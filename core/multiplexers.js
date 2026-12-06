@@ -159,8 +159,10 @@ async function loadRex(execRex) {
         let listed;
         try {
             listed = JSON.parse(await exec(['block', 'ls', '-s', session.session_id, '--json']));
-        } catch (_e) {
-            // The session closed since the listing.
+        } catch (e) {
+            // Stopped: no more commands. Otherwise the session closed since the listing.
+            if (e.stopped)
+                throw e;
             continue;
         }
         const blocks = Array.isArray(listed) ? listed : (listed.blocks ?? []);
@@ -171,7 +173,9 @@ async function loadRex(execRex) {
             let record = null;
             try {
                 record = rexRecord(await exec(['block', 'call', '-s', session.session_id, '-b', id, 'program_status']));
-            } catch (_e) {
+            } catch (e) {
+                if (e.stopped)
+                    throw e;
                 // Not a terminal.
             }
             if (!record || !HERDR_CORE_STATES[record.state])
@@ -255,6 +259,16 @@ export function chosenMultiplexer(setting, installed) {
     if (MULTIPLEXER_CHOICES.includes(setting))
         return setting;
     return MULTIPLEXER_CHOICES.find(key => installed[key]) ?? null;
+}
+
+// The setting as it applies on this system. offered lists the keys of the
+// programs this system can use (herdr-tui and the ones multiplexersFor
+// returns). A saved program this system does not offer, for example cmux from
+// a macOS backup restored on Linux, means "auto" here.
+export function effectiveMultiplexerSetting(setting, offered) {
+    if (MULTIPLEXER_CHOICES.includes(setting) && !offered.includes(setting))
+        return 'auto';
+    return setting;
 }
 
 export function multiplexersFor(platform) {

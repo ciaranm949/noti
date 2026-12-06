@@ -4,7 +4,7 @@
 import {EventEmitter} from 'node:events';
 
 import {byStatus} from '../shared/core/common.js';
-import {chosenMultiplexer} from '../shared/core/multiplexers.js';
+import {chosenMultiplexer, effectiveMultiplexerSetting} from '../shared/core/multiplexers.js';
 
 // How often "auto" looks again for an installed program.
 const DETECT_SECONDS = 30;
@@ -35,9 +35,20 @@ export class Agents extends EventEmitter {
         return found;
     }
 
+    // The keys of the programs this system offers.
+    offered() {
+        return ['herdr-tui', ...this.muxes.map(m => m.spec.key)];
+    }
+
+    // The setting as it applies here: a saved program this system does not
+    // offer means "auto".
+    effectiveSetting() {
+        return effectiveMultiplexerSetting(this.setting, this.offered());
+    }
+
     // The program the setting means right now, or null.
     choice() {
-        const key = chosenMultiplexer(this.setting, this.installed());
+        const key = chosenMultiplexer(this.effectiveSetting(), this.installed());
         const offered = key === 'herdr-tui' || this.muxes.some(m => m.spec.key === key);
         return offered ? key : null;
     }

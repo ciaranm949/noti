@@ -155,8 +155,9 @@ test('a restore keeps the summary history and clears a dragged position', () => 
     const current = {digest: {on: false, hour: 9, last: '2026-12-05'}, x: 300, y: 80};
     const out = restoredSettings({digest: {on: true, hour: 18, last: '2020-01-01'}, corner: 2, theme: 'dark'}, current);
     assert.deepEqual(out.digest, {on: true, hour: 18, last: '2026-12-05'});
-    assert.equal(out.x, -1);
-    assert.equal(out.y, -1);
+    // Regression: -1 is a real position now, so "not dragged" is null.
+    assert.equal(out.x, null);
+    assert.equal(out.y, null);
     assert.equal(out.theme, 'dark');
     assert.deepEqual(restoredSettings({theme: 'dark'}, current), {theme: 'dark'});
 });
@@ -173,4 +174,11 @@ test('the multiplexer setting takes auto, none and each program, and nothing els
         assert.equal(read.skipped, 1, JSON.stringify(value));
     }
     assert.ok(SETTING_NAMES.includes('multiplexer'));
+});
+
+test('the import summary says 1 setting and 1 integration, not "1 settings"', () => {
+    // Regression: counts were always plural.
+    const text = describeImport({settings: {theme: 'nord'}, config: {github: {drafts: false}}, files: {}, hasCredentials: false}).join('\n');
+    assert.match(text, /^1 setting for how/);
+    assert.match(text, /1 integration with changed settings/);
 });

@@ -41,3 +41,24 @@ test('the GNOME loader takes down a widget whose start failed and does not keep 
     const load = loader.slice(loader.indexOf('async _load()'));
     assert.match(load, /catch \(e\) \{[\s\S]*impl\.disable\(\)[\s\S]*throw e;[\s\S]*\}\s*this\._impl = impl;/);
 });
+
+// The GNOME widget mirrors the desktop app's multiplexer handling. Its code
+// cannot run here, so these check the source for the same behaviour.
+test('the GNOME widget passes the chosen multiplexer to hookPane and treats an unoffered saved one as auto', () => {
+    // Regression: hooks with several identities were filed under the first, not the chosen program's.
+    assert.match(widget, /rex: headers\.get_one\('X-Rex-Block'\),\s*\}, this\._muxKey \?\? ''\);/);
+    assert.match(widget, /effectiveMultiplexerSetting\(this\._settings\.get_string\('multiplexer'\), this\._muxAvailable\(\)\)/);
+    const prefs = fs.readFileSync(new URL('../../gnome-extension/prefs.js', import.meta.url), 'utf8');
+    assert.match(prefs, /effectiveMultiplexerSetting\(saved, this\._muxChoices\(\)\)/);
+    assert.match(prefs, /keys\.indexOf\(this\._muxSetting\(\)\)/);
+});
+
+test('the GNOME widget drops the polls of a program that is no longer in use', () => {
+    // Regression: a pending first command finished after a switch and started more commands.
+    assert.match(widget, /this\._muxGeneration\+\+;/);
+    const remotes = widget.slice(widget.indexOf('async _pollRemotes()'), widget.indexOf('_herdrConnect() {'));
+    assert.match(remotes, /await run\(\[herdr, 'machine', 'list'[^\n]*\n\s*if \(generation === this\._muxGeneration\)/);
+    assert.match(remotes, /no more commands\.\s*if \(generation !== this\._muxGeneration\)\s*return;/);
+    const mux = widget.slice(widget.indexOf('async _pollMux(mux)'), widget.indexOf('_watchMux(mux, bin) {'));
+    assert.match(mux, /if \(generation !== this\._muxGeneration\)\s*throw stop\(\);\s*const out = await run/);
+});

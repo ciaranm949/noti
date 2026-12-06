@@ -34,10 +34,14 @@ export class Herdr extends EventEmitter {
         this.busy = {local: false, remotes: false};
         this.timers = [];
         this.subscribed = null;
+        // Counts starts and stops: a poll that began before a stop is dropped.
+        this.generation = 0;
     }
 
     start() {
         this.stopped = false;
+        this.generation++;
+        this.busy = {local: false, remotes: false};
         this.timers.push(setInterval(() => this.poll(), SAFETY_POLL_SECONDS * 1000));
         this.timers.push(setInterval(() => this.pollRemotes(), REMOTE_POLL_SECONDS * 1000));
         this.poll();
@@ -52,6 +56,8 @@ export class Herdr extends EventEmitter {
         clearTimeout(this.retryTimer);
         clearTimeout(this.eventTimer);
         this.stopped = true;
+        this.generation++;
+        this.busy = {local: false, remotes: false};
         // Stopped for good or until start: its agents are not shown meanwhile.
         this.local = [];
         this.localLoaded = false;
@@ -72,8 +78,9 @@ export class Herdr extends EventEmitter {
     }
 
     async poll() {
-        if (this.busy.local)
+        if (this.busy.local || this.stopped)
             return;
+        const generation = this.generation;
         this.busy.local = true;
         try {
             const herdr = this.herdr();
@@ -85,7 +92,7 @@ export class Herdr extends EventEmitter {
                 run(herdr, ['workspace', 'list']).catch(() => null),
             ]);
             // Stopped while the commands ran.
-            if (this.stopped)
+            if (generation !== this.generation)
                 return;
             this.local = parseAgents(agentOut, workspaceOut, null);
             this.localLoaded = true;
@@ -93,12 +100,15 @@ export class Herdr extends EventEmitter {
             if (panes !== this.subscribed)
                 this.connect(panes);
         } catch (_e) {
-            this.local = [];
-            this.localLoaded = false;
+            if (generation === this.generation) {
+                this.local = [];
+                this.localLoaded = false;
+            }
         } finally {
-            this.busy.local = false;
-            if (!this.stopped)
+            if (generation === this.generation) {
+                this.busy.local = false;
                 this.merge();
+            }
         }
     }
 
@@ -106,16 +116,21 @@ export class Herdr extends EventEmitter {
     // in time shows as offline.
     async pollRemotes() {
         const herdr = this.herdr();
-        if (!herdr || this.busy.remotes)
+        if (!herdr || this.busy.remotes || this.stopped)
             return;
+        const generation = this.generation;
         this.busy.remotes = true;
         try {
             try {
                 const machines = JSON.parse(await run(herdr, ['machine', 'list', '--json'], {timeout: REMOTE_TIMEOUT_SECONDS}));
-                this.machines = machines.filter(m => m.enabled).map(m => m.label);
+                if (generation === this.generation)
+                    this.machines = machines.filter(m => m.enabled).map(m => m.label);
             } catch (_e) {
                 // Keep the last known list.
             }
+            // Stopped while the list was asked for: no more commands.
+            if (generation !== this.generation)
+                return;
             for (const label of [...this.remotes.keys()]) {
                 if (!this.machines.includes(label))
                     this.remotes.delete(label);
@@ -127,15 +142,18 @@ export class Herdr extends EventEmitter {
                         run(herdr, [...remote, 'agent', 'list'], {timeout: REMOTE_TIMEOUT_SECONDS}),
                         run(herdr, [...remote, 'workspace', 'list'], {timeout: REMOTE_TIMEOUT_SECONDS}).catch(() => null),
                     ]);
-                    this.remotes.set(label, {online: true, agents: parseAgents(agentOut, workspaceOut, label)});
+                    if (generation === this.generation)
+                        this.remotes.set(label, {online: true, agents: parseAgents(agentOut, workspaceOut, label)});
                 } catch (_e) {
-                    this.remotes.set(label, {online: false, agents: []});
+                    if (generation === this.generation)
+                        this.remotes.set(label, {online: false, agents: []});
                 }
             }));
         } finally {
-            this.busy.remotes = false;
+            if (generation === this.generation)
+                this.busy.remotes = false;
         }
-        if (!this.stopped)
+        if (generation === this.generation)
             this.merge();
     }
 

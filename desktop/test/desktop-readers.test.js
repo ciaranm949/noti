@@ -7,7 +7,7 @@ import test from 'node:test';
 import {DesktopReader, badgeCount, emptyState, rowFor} from '../lib/desktop/base.js';
 import {desktopReader} from '../lib/desktop/index.js';
 import {MacReader, parseDock} from '../lib/desktop/mac.js';
-import {WindowsReader, parseBadge, parseCallToast} from '../lib/desktop/windows.js';
+import {WindowsReader, parseBadge, parseCallToast, copyFolder} from '../lib/desktop/windows.js';
 import {sandbox} from './support.js';
 
 test('each system gets its reader, and Linux gets one that says it is not supported', () => {
@@ -299,4 +299,58 @@ test('Windows reader: app names come from the Start menu list, or from the id wh
     assert.equal(reader.appFor('imessage'), null);
     assert.equal(reader.nameFor('msteams_8wekyb3d8bbwe!msteams'), 'Microsoft Teams');
     assert.equal(reader.nameFor('Contoso.Notes_8wekyb3d8bbwe!App'), 'Notes');
+});
+
+test('Windows reader: the newest call toast wins whatever order the rows come in', () => {
+    // Regression: the last matching row won, so a newer caller listed first was replaced by an older one.
+    for (const order of [0, 1]) {
+        const box = sandbox();
+        try {
+            const reader = new WindowsReader();
+            reader.db = path.join(box.root, 'wpn.db');
+            const now = Date.now();
+            const rows = [
+                {app: 'MSTeams_8wekyb3d8bbwe!MSTeams', type: 'toast', payload: '<toast scenario="incomingCall"><text>Old Caller</text></toast>', arrival: filetime(now - 30000)},
+                {app: 'MSTeams_8wekyb3d8bbwe!MSTeams', type: 'toast', payload: '<toast scenario="incomingCall"><text>New Caller</text></toast>', arrival: filetime(now - 2000)},
+            ];
+            notificationDb(reader.db, order ? rows.reverse() : rows);
+            reader.running = new Set(['ms-teams.exe']);
+            reader.poll();
+            assert.deepEqual(reader.state.teams.call, {caller: 'New Caller'}, `order ${order}`);
+        } finally {
+            box.restore();
+        }
+    }
+});
+
+test('Windows caller names have their XML entities decoded', () => {
+    // Regression: "Research &amp; Development" showed with a literal &amp;.
+    assert.deepEqual(parseCallToast('<toast scenario="incomingCall"><text>Research &amp; Development</text></toast>'), {caller: 'Research & Development'});
+    assert.deepEqual(parseCallToast('<toast scenario="incomingCall"><text>Zo&#235; &#x26; Jo &lt;3 &quot;x&quot; &apos;y&apos;</text></toast>'), {caller: 'Zo\u00eb & Jo <3 "x" \'y\''});
+    assert.deepEqual(parseCallToast('<toast><text>A &amp; B is calling</text></toast>'), {caller: 'A & B'});
+    assert.deepEqual(parseCallToast('<toast scenario="incomingCall"><text>&amp;lt;</text></toast>'), {caller: '&lt;'}, 'decoded once');
+});
+
+test('Windows reader: a notification copy left by a killed Noti is removed at start and on stop', () => {
+    // Regression: the copy sat in a random temp folder, so a Noti killed after copying left message text on disk for good.
+    const box = sandbox();
+    try {
+        const reader = new WindowsReader();
+        reader.db = path.join(box.root, 'wpn.db');
+        notificationDb(reader.db, []);
+        reader.poll = () => {};
+        reader.loadStartApps = reader.pollProcesses = reader.pollClassicOutlook = async () => {};
+        const leave = () => {
+            fs.mkdirSync(copyFolder(), {recursive: true});
+            fs.writeFileSync(path.join(copyFolder(), 'wpndatabase.db'), 'secret');
+        };
+        leave();
+        reader.start();
+        assert.equal(fs.existsSync(copyFolder()), false, 'removed at start');
+        leave();
+        reader.stop();
+        assert.equal(fs.existsSync(copyFolder()), false, 'removed at stop');
+    } finally {
+        box.restore();
+    }
 });

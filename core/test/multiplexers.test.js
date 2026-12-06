@@ -132,3 +132,27 @@ test('Noti uses one multiplexer: the one picked, or the first installed one', ()
     assert.equal(chosenMultiplexer('tmux', {orca: true}), 'orca');
     assert.deepEqual(MULTIPLEXER_CHOICES, ['herdr-core', 'herdr-tui', 'orca', 'cmux', 'agent-deck', 'rex']);
 });
+
+// Regression: a saved program this system does not offer is shown and used as auto.
+test('a saved program the system does not offer means auto', async () => {
+    const {effectiveMultiplexerSetting} = await import('../multiplexers.js');
+    const offered = ['herdr-core', 'herdr-tui', 'orca'];
+    assert.equal(effectiveMultiplexerSetting('cmux', offered), 'auto');
+    assert.equal(effectiveMultiplexerSetting('orca', offered), 'orca');
+    assert.equal(effectiveMultiplexerSetting('none', offered), 'none');
+    assert.equal(effectiveMultiplexerSetting('bogus', offered), 'bogus');
+});
+
+// Regression: Rex's chained listings went on after the reader was stopped.
+test('Rex stops its chain of listings when the reader says it is stopped', async () => {
+    const rex = MULTIPLEXERS.find(m => m.key === 'rex');
+    const calls = [];
+    const exec = async args => {
+        calls.push(args.join(' '));
+        if (calls.length === 1)
+            return JSON.stringify({sessions: [{session_id: 's1'}, {session_id: 's2'}]});
+        throw Object.assign(new Error('stopped'), {stopped: true});
+    };
+    await assert.rejects(rex.load(exec), /stopped/);
+    assert.equal(calls.length, 2);
+});

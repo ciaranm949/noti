@@ -37,17 +37,39 @@ export function parseBadge(payload) {
     return NEW_GLYPHS.has(value.toLowerCase()) ? 1 : 0;
 }
 
+// Text from toast XML, with its entities (&amp; &lt; &#38; &#x26; ...) turned back into characters.
+const ENTITIES = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'"};
+export function decodeXml(text) {
+    return text.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos));/gi, (whole, dec, hex, name) => {
+        if (name)
+            return ENTITIES[name.toLowerCase()];
+        const code = dec ? Number(dec) : parseInt(hex, 16);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    });
+}
+
 // An incoming call toast: Teams marks it with the incomingCall scenario, or
 // words it as a call. A WhatsApp message can say anything, so its toast needs
 // the scenario or answer buttons.
 export function parseCallToast(payload, key = 'teams') {
-    const texts = [...payload.matchAll(/<text\b[^>]*>([^<]*)<\/text>/gi)].map(m => m[1].trim()).filter(Boolean);
+    const texts = [...payload.matchAll(/<text\b[^>]*>([^<]*)<\/text>/gi)].map(m => decodeXml(m[1]).trim()).filter(Boolean);
     const scenario = /scenario\s*=\s*"incomingCall"/i.test(payload);
     const buttons = /<action\b[^>]*\bcontent\s*=\s*"(Accept|Answer)"/i.test(payload);
     const call = key === 'whatsapp' ? scenario || buttons : scenario || texts.some(t => CALL_TEXT.test(t));
     if (!call)
         return null;
     return {caller: (callerFrom(...texts) || texts.find(t => !CALL_TEXT.test(t)) || '').slice(0, 80)};
+}
+
+// The copy of the notification database holds the text of every notification.
+// It lives in one folder that only Noti uses, so a copy left by a Noti that was
+// killed is found and removed at the next start.
+export function copyFolder() {
+    return path.join(os.tmpdir(), 'noti-wpn-copy');
+}
+
+export function removeNotificationCopy() {
+    fs.rmSync(copyFolder(), {recursive: true, force: true});
 }
 
 // FILETIME, in 100 ns steps since 1601, to milliseconds since 1970.
@@ -68,6 +90,8 @@ export class WindowsReader extends DesktopReader {
     }
 
     start() {
+        removeNotificationCopy();
+        process.once('exit', removeNotificationCopy);
         const every = (ms, fn) => {
             fn();
             this.timers.push(setInterval(fn, ms));
@@ -82,6 +106,8 @@ export class WindowsReader extends DesktopReader {
         for (const timer of this.timers)
             clearInterval(timer);
         this.timers = [];
+        process.removeListener('exit', removeNotificationCopy);
+        removeNotificationCopy();
     }
 
     async loadStartApps() {
@@ -158,9 +184,10 @@ export class WindowsReader extends DesktopReader {
         }).join('|');
         if (stamp === this.lastStamp && this.rows)
             return this.rows;
-        // The copy holds the text of every notification, so it is removed
-        // at once, and a Noti that is killed leaves none behind.
-        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-'));
+        // The copy is removed at once; one left by a killed Noti is removed at start.
+        const tmp = copyFolder();
+        fs.rmSync(tmp, {recursive: true, force: true});
+        fs.mkdirSync(tmp, {recursive: true});
         try {
             for (const file of files) {
                 if (fs.existsSync(file))
@@ -199,6 +226,7 @@ export class WindowsReader extends DesktopReader {
         for (const key of Object.keys(PROCESSES))
             state[key] = {running: this.isRunning(key), count: 0, call: null};
         const now = Date.now();
+        const callAt = {};
         for (const row of rows) {
             const key = rowFor(row.app);
             if (row.type === 'badge') {
@@ -208,7 +236,12 @@ export class WindowsReader extends DesktopReader {
                 else if (count > 0)
                     state.apps.push({id: row.app, name: this.nameFor(row.app), count});
             } else if ((key === 'teams' || key === 'whatsapp') && now - row.arrival < CALL_SECONDS * 1000) {
-                state[key].call = parseCallToast(row.payload, key) ?? state[key].call;
+                // The newest toast wins, whatever order the rows come in.
+                const call = parseCallToast(row.payload, key);
+                if (call && row.arrival >= (callAt[key] ?? 0)) {
+                    state[key].call = call;
+                    callAt[key] = row.arrival;
+                }
             }
         }
         state.outlook.count = Math.max(state.outlook.count, this.classicUnread);

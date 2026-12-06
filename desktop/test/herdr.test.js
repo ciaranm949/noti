@@ -376,3 +376,44 @@ test('a socket that is not there is retried later, not treated as an error', pos
         t.done();
     }
 });
+
+// Regression: a stopped herdr TUI reader started remote polls when its first
+// command (the machine list) finished late, and filled its state again.
+test('a stopped herdr launches no remote commands and drops late answers', posix, async () => {
+    const t = setup();
+    try {
+        fs.writeFileSync(path.join(t.box.bin, 'herdr'), fs.readFileSync(path.join(t.box.bin, 'herdr'), 'utf8')
+            .replace('"machine list --json")', '"machine list --json") sleep 0.4;'));
+        t.write('machines.json', [{label: 'box', enabled: true}]);
+        t.write('agents-box.json', {result: {agents: [agent('p1', 'working')]}});
+        t.write('workspaces-box.json', {result: {workspaces: []}});
+        const running = t.herdr.pollRemotes();
+        t.herdr.start();
+        t.herdr.stop();
+        await running;
+        await new Promise(resolve => setTimeout(resolve, 100));
+        assert.equal(t.calls().some(c => c.startsWith('--machine')), false);
+        assert.deepEqual(t.herdr.machines, []);
+        assert.equal(t.herdr.remotes.size, 0);
+    } finally {
+        t.done();
+    }
+});
+
+test('a herdr stopped and started again drops the answers of the earlier start', posix, async () => {
+    const t = setup();
+    try {
+        fs.writeFileSync(path.join(t.box.bin, 'herdr'), fs.readFileSync(path.join(t.box.bin, 'herdr'), 'utf8')
+            .replace('"agent list")', '"agent list") sleep 0.3;'));
+        t.write('agents.json', {result: {agents: [agent('old', 'working')]}});
+        t.herdr.start();
+        t.herdr.stop();
+        t.write('agents.json', {result: {agents: [agent('new', 'working')]}});
+        t.herdr.start();
+        await waitFor(() => t.herdr.local.length > 0, {timeout: 3000});
+        await new Promise(resolve => setTimeout(resolve, 500));
+        assert.deepEqual(t.herdr.local.map(a => a.pane), ['new']);
+    } finally {
+        t.done();
+    }
+});

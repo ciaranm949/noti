@@ -392,10 +392,10 @@ const SECTIONS = {
             el('div', {class: 'card'},
                 field('Display', 'Which screen the widget is on. You can also drag it onto another screen.',
                     select([['', 'Main display'], ...data.displays.map(d => [d.id, d.label])], data.settings.display ?? '',
-                        v => setSetting('display', v === '' ? null : Number(v)).then(() => setSetting('x', -1)).then(() => setSetting('y', -1)))),
+                        v => setSetting('display', v === '' ? null : Number(v)).then(() => setSetting('x', null)).then(() => setSetting('y', null)))),
                 field('Corner', 'Where on that screen.',
                     select([[0, 'Top left'], [1, 'Top right'], [2, 'Bottom left'], [3, 'Bottom right']], data.settings.corner,
-                        v => setSetting('corner', Number(v)).then(() => setSetting('x', -1)).then(() => setSetting('y', -1))))),
+                        v => setSetting('corner', Number(v)).then(() => setSetting('x', null)).then(() => setSetting('y', null))))),
             el('div', {class: 'card'},
                 field('Start at login', null, toggle(data.openAtLogin, v => act('login', v).then(() => window.noti.invoke('settings:get').then(d => {
                     data = d;
@@ -909,11 +909,8 @@ function multiplexerSection() {
             field('Program', status, select(options, mux.setting, async v => {
                 await setSetting('multiplexer', v);
                 show(current);
-                // The program takes a moment to answer.
-                setTimeout(async () => {
-                    data = await window.noti.invoke('settings:get');
-                    show(current);
-                }, 600);
+                // The program takes a moment to answer: the app sends its state
+                // again when it does (the 'multiplexer' message below).
             })),
             about ? el('div', {class: 'row-actions'}, about) : null),
     ];
@@ -1132,6 +1129,16 @@ function show(key) {
     page.replaceChildren(...[back, ...SECTIONS[current].build()].filter(Boolean));
     page.scrollTop = keep;
 }
+
+// The app sends the multiplexer's state again whenever the program in use
+// starts, stops or lists its agents, so the status line never stays stale.
+window.noti.on('multiplexer', value => {
+    if (!data || JSON.stringify(data.multiplexer) === JSON.stringify(value))
+        return;
+    data.multiplexer = value;
+    if (current === 'agents')
+        show(current);
+});
 
 window.noti.on('section', key => {
     openPage(key);

@@ -17,12 +17,12 @@ import {desktopReader} from './lib/desktop/index.js';
 import {Agents} from './lib/agents.js';
 import {Herdr} from './lib/herdr.js';
 import {Multiplexer} from './lib/multiplexers.js';
-import {MULTIPLEXER_CHOICES, chosenMultiplexer, multiplexersFor} from './shared/core/multiplexers.js';
+import {MULTIPLEXER_CHOICES, chosenMultiplexer, effectiveMultiplexerSetting, multiplexersFor} from './shared/core/multiplexers.js';
 import {currentShell, ghToken, profileBlocked, setShell, shellInstalled} from './lib/setup.js';
 import {Model, PORT} from './lib/model.js';
 import {Server} from './lib/server.js';
 import {DEFAULT_SETTINGS, SHORTCUTS, Settings} from './lib/settings.js';
-import {fetchText, run, which, writePrivate} from './lib/util.js';
+import {fetchText, run, which, widgetBounds, writePrivate} from './lib/util.js';
 import {windowColors} from './lib/windowcolors.js';
 import {brandColor, iconFor} from './shared/core/brands.js';
 import {DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
@@ -120,6 +120,8 @@ class NotiApp {
         this.settings = new Settings(this.dir);
         this.herdr = new Herdr(this.dir);
         this.agents = new Agents(this.herdr, multiplexersFor(process.platform).map(spec => new Multiplexer(spec, this.dir)), this.settings.get('multiplexer'));
+        this.useMultiplexer();
+        this.agents.on('changed', () => this.sendMultiplexer());
         this.desktop = desktopReader();
         this.model = new Model({
             settings: this.settings, dir: this.dir, version: app.getVersion(), desktop: this.desktop, herdr: this.herdr, agents: this.agents,
@@ -188,7 +190,7 @@ class NotiApp {
             if (key === 'shortcuts')
                 this.registerShortcuts();
             if (key === 'multiplexer')
-                this.agents.use(this.settings.get('multiplexer'));
+                this.useMultiplexer();
             if (key === 'layout') {
                 this.model.trayOpen = false;
                 this.model.refresh();
@@ -312,33 +314,17 @@ class NotiApp {
     shownBounds() {
         if (this.isTray())
             return this.trayBounds();
-        const area = this.workArea();
-        const {width, height} = this.size;
-        const x = this.settings.get('x');
-        const y = this.settings.get('y');
-        if (x >= 0 && y >= 0)
-            return this.clampBounds(x, y);
-        const margin = this.settings.get('margin');
-        const corner = this.settings.get('corner');
-        const right = corner === 1 || corner === 3;
-        const bottom = corner === 2 || corner === 3;
-        return {
-            x: Math.round(right ? area.x + area.width - width - margin : area.x + margin),
-            y: Math.round(bottom ? area.y + area.height - height - margin : area.y + margin),
-            width, height,
-        };
+        return widgetBounds({
+            x: this.settings.get('x'), y: this.settings.get('y'), size: this.size, area: this.workArea(),
+            margin: this.settings.get('margin'), corner: this.settings.get('corner'),
+            areaAt: point => screen.getDisplayNearestPoint(point).workArea,
+        });
     }
 
     // Moves within the display nearest the window's centre, so a drag can
     // cross from one display to another.
     clampBounds(x, y) {
-        const {width, height} = this.size;
-        const area = screen.getDisplayNearestPoint({x: Math.round(x + width / 2), y: Math.round(y + height / 2)}).workArea;
-        return {
-            x: Math.round(Math.min(Math.max(x, area.x), area.x + area.width - width)),
-            y: Math.round(Math.min(Math.max(y, area.y), area.y + area.height - height)),
-            width, height,
-        };
+        return widgetBounds({x, y, size: this.size, area: this.workArea(), areaAt: point => screen.getDisplayNearestPoint(point).workArea});
     }
 
     // The bounds with the auto hide slide applied: slide 0 is shown and 1 is
@@ -668,8 +654,8 @@ class NotiApp {
     }
 
     snapTo(corner) {
-        this.settings.set('x', -1);
-        this.settings.set('y', -1);
+        this.settings.set('x', null);
+        this.settings.set('y', null);
         this.settings.set('corner', corner);
         this.reposition();
     }
@@ -729,6 +715,26 @@ class NotiApp {
         } else if (this.settings.get('hidden')) {
             this.settings.set('hidden', false);
         }
+    }
+
+    // Applies the saved multiplexer. A program this system does not offer, for
+    // example cmux from a macOS backup restored on Linux, is saved as "auto",
+    // which is what the Agents page shows and what Noti does.
+    useMultiplexer() {
+        const saved = this.settings.get('multiplexer');
+        const setting = effectiveMultiplexerSetting(saved, this.agents.offered());
+        if (setting !== saved) {
+            this.settings.set('multiplexer', setting);
+        }
+        this.agents.use(setting);
+    }
+
+    // The Agents page of the settings window shows whether the program in use
+    // is running: send it again when that changes.
+    sendMultiplexer() {
+        const win = this.settingsWindow;
+        if (win && !win.isDestroyed())
+            win.webContents.send('multiplexer', this.multiplexerData());
     }
 
     registerShortcuts() {
@@ -1258,7 +1264,7 @@ class NotiApp {
         const active = programs.find(p => p.key === this.agents.active) ?? null;
         const program = this.agents.program(this.agents.active);
         return {
-            setting: this.settings.get('multiplexer'),
+            setting: this.agents.effectiveSetting(),
             programs,
             detected: programs.find(p => p.key === detected)?.name ?? null,
             active: active && {

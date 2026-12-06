@@ -149,8 +149,9 @@ test('a program picked by hand is used even when it is not installed', () => {
     assert.equal(agents.active, 'orca');
     assert.equal(orca.started, 1);
     assert.equal(agents.available, false);
-    // A program this system has no support for is not used.
-    assert.equal(startedAgents(new FakeHerdr(), [orca], 'rex').active, null);
+    // A program this system has no support for means auto, here herdr's TUI.
+    assert.equal(startedAgents(new FakeHerdr(), [orca], 'rex').active, 'herdr-tui');
+    assert.equal(startedAgents(new FakeHerdr([], {missing: true}), [orca], 'rex').active, null);
 });
 
 test('a setting changed before start waits for start', () => {
@@ -333,4 +334,16 @@ test('a stopped Multiplexer shows nothing, and a poll that ends after stop is dr
     assert.deepEqual(mux.agents, []);
     assert.equal(mux.running, false);
     fs.rmSync(dir, {recursive: true});
+});
+
+// Regression: cmux saved on macOS and restored where cmux is not offered left
+// the Agents row off while Settings showed Detect automatically.
+test('a saved program this system does not offer behaves as auto', () => {
+    const herdr = new FakeHerdr([], {missing: true});
+    const orca = new FakeMux('orca', 'Orca', [agent({pane: 'o1'})]);
+    const agents = startedAgents(herdr, [orca], 'cmux');
+    assert.equal(agents.effectiveSetting(), 'auto');
+    assert.equal(agents.active, 'orca');
+    // A program offered here is kept, installed or not.
+    assert.equal(startedAgents(herdr, [orca], 'orca').effectiveSetting(), 'orca');
 });

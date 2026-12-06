@@ -15,7 +15,7 @@ function searchDirs() {
             dirs.push(path.join(base, 'GitHub CLI'), path.join(base, 'Git', 'cmd'));
         dirs.push(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32'));
     } else {
-        dirs.push(path.join(home, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin');
+        dirs.push(path.join(home, '.local', 'bin'), path.join(home, '.cargo', 'bin'), path.join(home, 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin');
     }
     return [...new Set(dirs)];
 }
@@ -137,4 +137,27 @@ export function endOfToday(now = new Date()) {
     const end = new Date(now);
     end.setHours(24, 0, 0, 0);
     return end.getTime();
+}
+
+// Where the widget sits: at the saved spot, kept inside the display nearest
+// its centre, or in its corner of the chosen work area. Saved coordinates
+// can be negative (a display left of or above the main one); only null or a
+// missing value means "not saved".
+export function widgetBounds({x, y, size, area, margin = 8, corner = 3, areaAt}) {
+    const {width, height} = size;
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+        const near = areaAt({x: Math.round(x + width / 2), y: Math.round(y + height / 2)});
+        return {
+            x: Math.round(Math.min(Math.max(x, near.x), near.x + near.width - width)),
+            y: Math.round(Math.min(Math.max(y, near.y), near.y + near.height - height)),
+            width, height,
+        };
+    }
+    const right = corner === 1 || corner === 3;
+    const bottom = corner === 2 || corner === 3;
+    return {
+        x: Math.round(right ? area.x + area.width - width - margin : area.x + margin),
+        y: Math.round(bottom ? area.y + area.height - height - margin : area.y + margin),
+        width, height,
+    };
 }

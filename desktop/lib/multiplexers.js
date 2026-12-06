@@ -42,6 +42,9 @@ export class Multiplexer extends EventEmitter {
         this.running = false;
         this.busy = false;
         this.again = false;
+        // Counts starts and stops, so a poll that began before a stop is dropped.
+        this.generation = 0;
+        this.stopped = false;
         this.watcher = null;
         this.timer = null;
     }
@@ -57,12 +60,18 @@ export class Multiplexer extends EventEmitter {
 
     start() {
         this.stopped = false;
+        this.generation++;
+        this.busy = false;
+        this.again = false;
         this.timer = setInterval(() => this.poll(), MUX_POLL_SECONDS * 1000);
         this.poll();
     }
 
     stop() {
         this.stopped = true;
+        this.generation++;
+        this.busy = false;
+        this.again = false;
         clearInterval(this.timer);
         clearTimeout(this.watchTimer);
         this.watchTimer = null;
@@ -73,8 +82,19 @@ export class Multiplexer extends EventEmitter {
         this.running = false;
     }
 
-    async list(bin) {
-        const exec = (args, input = null) => run(bin, args, {timeout: MUX_TIMEOUT_SECONDS, input});
+    // Runs the program's commands for one poll. Once the program is stopped
+    // (or stopped and started again), no further command starts and a late
+    // answer is dropped.
+    async list(bin, generation = this.generation) {
+        const stop = () => Object.assign(new Error('stopped'), {stopped: true});
+        const exec = async (args, input = null) => {
+            if (generation !== this.generation)
+                throw stop();
+            const out = await run(bin, args, {timeout: MUX_TIMEOUT_SECONDS, input});
+            if (generation !== this.generation)
+                throw stop();
+            return out;
+        };
         if (this.spec.load)
             return this.spec.load(exec);
         return this.spec.parse(await exec(this.spec.list.args, this.spec.list.input ?? null));
@@ -83,6 +103,7 @@ export class Multiplexer extends EventEmitter {
     async poll() {
         if (this.busy || this.stopped)
             return;
+        const generation = this.generation;
         this.busy = true;
         const before = JSON.stringify([this.agents, this.missing, this.running]);
         let listed = false;
@@ -91,21 +112,27 @@ export class Multiplexer extends EventEmitter {
             this.missing = !bin;
             if (!bin)
                 throw new Error('not installed');
-            const listing = (await this.list(bin)).filter(a => !a.pid || alive(a.pid));
-            // Stopped while the command ran.
-            if (this.stopped)
+            const listing = (await this.list(bin, generation)).filter(a => !a.pid || alive(a.pid));
+            // Stopped while the commands ran.
+            if (generation !== this.generation)
                 return;
             this.agents = listing;
             this.running = true;
             listed = true;
             this.watch(bin);
         } catch (_e) {
-            // Not installed, or not running: nothing to show.
-            this.agents = [];
-            this.running = false;
+            // Not installed, or not running: nothing to show. A poll from
+            // before a stop shows nothing of its own.
+            if (generation === this.generation) {
+                this.agents = [];
+                this.running = false;
+            }
         } finally {
-            this.busy = false;
+            if (generation === this.generation)
+                this.busy = false;
         }
+        if (generation !== this.generation)
+            return;
         // After a failed poll the list is empty, which says nothing about
         // which agents are gone.
         if (listed && applySeen(this.agents, this.seen))

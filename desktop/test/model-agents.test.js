@@ -385,3 +385,26 @@ test('a hook whose session id is not text or a number creates no session', () =>
     model.onHook('claude', {session_id: 42, cwd: '/w', hook_event_name: 'Stop'});
     assert.ok(model.sessions.has('claude|42'));
 }));
+
+// Regression: a hook carrying an inherited herdr desktop terminal and its real
+// Orca terminal was filed under the herdr desktop one while Orca was chosen.
+test('a hook with several identities is filed under the chosen multiplexer', () => withModel({}, ({model, agents}) => {
+    agents.active = 'orca';
+    model.onHook('claude', event('a', 'Stop'), {terminal: 't7', mux: {orca: 'term_1'}});
+    assert.equal(model.sessions.get('claude|a').pane, 'orca:term_1');
+    agents.active = 'herdr-core';
+    model.onHook('claude', event('b', 'Stop'), {terminal: 't7', mux: {orca: 'term_1'}});
+    assert.equal(model.sessions.get('claude|b').pane, 'hc:t7');
+}));
+
+// Regression: the folder fallback took the pane another session already matched.
+test('a standalone blocked Codex session is not moved into a pane another session already has', () => withModel({}, ({model, agents}) => {
+    model.hooks.codex = true;
+    agents.active = 'herdr-core';
+    agents.agents = [{source: 'herdr-core', machine: null, agent: 'codex', pane: 't1', cwd: '/w', status: 'working'}];
+    model.onHook('codex', {session_id: 'work', cwd: '/w', hook_event_name: 'UserPromptSubmit'}, {terminal: 't1'});
+    model.onHook('codex', {session_id: 'solo', cwd: '/w', hook_event_name: 'PermissionRequest'}, {});
+    assert.equal(model.sessions.get('codex|solo').pane, '');
+    model.refresh();
+    assert.deepEqual(model.summary('codex').sessions.map(s => [s.id, s.shown]), [['solo', 'blocked']]);
+}));

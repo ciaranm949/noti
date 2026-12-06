@@ -161,8 +161,8 @@ export function restoredSettings(settings, current = {}) {
     if (out.digest)
         out.digest = {...current.digest, on: out.digest.on, hour: out.digest.hour};
     if ('corner' in out) {
-        out.x = -1;
-        out.y = -1;
+        out.x = null;
+        out.y = null;
     }
     return out;
 }
@@ -251,7 +251,8 @@ export function readBundle(text) {
 // Lines telling the user what an import will restore.
 export function describeImport({settings, config, files, hasCredentials}) {
     const sections = Object.entries(config).filter(([section, values]) => Object.entries(values).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(DEFAULT_CONFIG[section][key]))).length;
-    const lines = [`${Object.keys(settings).length} settings for how the widget looks and behaves`, `${sections} integrations with changed settings`];
+    const count = Object.keys(settings).length;
+    const lines = [`${count} ${count === 1 ? 'setting' : 'settings'} for how the widget looks and behaves`, `${sections} ${sections === 1 ? 'integration' : 'integrations'} with changed settings`];
     if (!hasCredentials) {
         lines.push('No passwords or tokens: yours on this computer stay as they are');
         return lines;

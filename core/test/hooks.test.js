@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 
 import {HOOK_EVENTS, hasHooks, hookCommand, hooksOutdated, opencodePlugin, codexHooksOn, withCodexHooksFeature, withHooks} from '../hooks.js';
@@ -129,4 +133,39 @@ test('the Codex hooks feature in the dotted and inline forms', () => {
     assert.equal(codexHooksOn('features = { hooks = true }\n'), true);
     assert.equal(codexHooksOn('[features]\nhooks = true\n'), true);
     assert.equal(codexHooksOn(withCodexHooksFeature('')), true);
+});
+
+test('Codex hooks go into a quoted or indented features table, never a second one', () => {
+    // Regression: ["features"] and an indented [features] were missed, so a second [features] table made config.toml invalid.
+    assert.equal(withCodexHooksFeature('["features"]\nmemories = true\n'), '["features"]\nmemories = true\nhooks = true\n');
+    assert.equal(withCodexHooksFeature("['features']\nmemories = true\n"), "['features']\nmemories = true\nhooks = true\n");
+    assert.equal(withCodexHooksFeature('  [features]\n  memories = true\n'), '  [features]\n  memories = true\nhooks = true\n');
+    assert.equal(withCodexHooksFeature('["features"]\nhooks = false\n  [other]\na = 1\n'), '["features"]\nhooks = true\n  [other]\na = 1\n');
+    for (const text of ['["features"]\nmemories = true\n', '  [features]\nmemories = true\n']) {
+        const once = withCodexHooksFeature(text);
+        assert.equal(once.match(/features/g).length, 1, once);
+        assert.equal(codexHooksOn(once), true);
+        assert.equal(withCodexHooksFeature(once), once, 'connecting twice changes nothing');
+    }
+    assert.equal(codexHooksOn('["features"]\nhooks = true\n'), true);
+    assert.equal(codexHooksOn('  [features]\nhooks = false\n'), false);
+});
+
+test('the Windows Cursor hook keeps stdin for curl under a POSIX shell such as Git Bash', {skip: process.platform === 'win32'}, () => {
+    // Regression: "curl & echo {}" put curl in the background, where a non-interactive shell gives it empty stdin.
+    const command = hookCommand('cursor', 'win32');
+    assert.doesNotMatch(command, /[^&]&[^&]/, 'no single & that would background curl');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-hook-'));
+    try {
+        fs.writeFileSync(path.join(dir, 'curl.exe'), `#!/bin/sh\ncat > "${dir}/body"\n`, {mode: 0o755});
+        const out = execFileSync('sh', ['-c', command], {input: '{"event":"stop"}', env: {...process.env, PATH: `${dir}:${process.env.PATH}`}}).toString();
+        assert.equal(out.trim(), '{}');
+        assert.equal(fs.readFileSync(path.join(dir, 'body'), 'utf8'), '{"event":"stop"}');
+        // A failing curl still answers once and does not fail the hook.
+        fs.writeFileSync(path.join(dir, 'curl.exe'), '#!/bin/sh\nexit 7\n', {mode: 0o755});
+        const failed = execFileSync('sh', ['-c', command], {input: '{}', env: {...process.env, PATH: `${dir}:${process.env.PATH}`}}).toString();
+        assert.equal(failed.trim(), '{}');
+    } finally {
+        fs.rmSync(dir, {recursive: true, force: true});
+    }
 });

@@ -58,7 +58,8 @@ public static class NotiCaret {
                 var acc = (Accessibility.IAccessible)o;
                 int x, y, w, h;
                 acc.accLocation(out x, out y, out w, out h, 0);
-                if (h > 0 && (x != 0 || y != 0)) return Line(x, y, w, h);
+                // A positive height is the proof of a caret; (0, 0) is a valid place for it.
+                if (h > 0) return Line(x, y, w, h);
             }
         } catch { }
         return "none";

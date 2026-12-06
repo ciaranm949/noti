@@ -89,6 +89,9 @@ function scheduleDetails() {
     }, wait + 20);
 }
 
+// The largest window the app makes, as in main.js.
+const MAX_WINDOW = 1200;
+
 function render(view) {
     // The rotation stops here and starts again only for rows that are drawn with details.
     clearTimeout(detailTimer);
@@ -102,6 +105,8 @@ function render(view) {
     // In click through mode the widget fades away under the pointer, and
     // looks as usual elsewhere. It also fades while you type behind it.
     widget.style.opacity = view.hover || view.typing ? 0 : 1;
+    // A scrolled list stays where it was when the view updates.
+    const scrolled = widget.querySelector('.dropdown')?.scrollTop ?? 0;
     widget.replaceChildren();
 
     if (layout === 'dot') {
@@ -201,6 +206,11 @@ function render(view) {
             list.append(more);
         }
         widget.append(list);
+        // A long list scrolls inside the work area, so the last entry can be reached.
+        const room = Math.min(window.screen.availHeight, MAX_WINDOW) - 24;
+        const rest = widget.getBoundingClientRect().height - list.getBoundingClientRect().height;
+        list.style.maxHeight = `${Math.max(60, Math.floor(room - rest))}px`;
+        list.scrollTop = scrolled;
     }
 
     const box = widget.getBoundingClientRect();

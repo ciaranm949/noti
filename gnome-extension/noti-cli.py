@@ -241,12 +241,14 @@ def set_hooks(app, connect):
         enable_codex_hooks()
 
 
-FEATURES_TABLE = r'^\[[ \t]*features[ \t]*\][ \t]*(?:#[^\n]*)?\r?$(.*?)(?=^\[|\Z)'
+# Also written ["features"], 'features' or indented; the table ends at the next header, indented or not.
+FEATURES_HEADER = r'^[ \t]*\[[ \t]*(?:features|"features"|\'features\')[ \t]*\]'
+FEATURES_TABLE = FEATURES_HEADER + r'[ \t]*(?:#[^\n]*)?\r?$(.*?)(?=^[ \t]*\[\[?[^\]\n=]*\]\]?[ \t]*(?:#[^\n]*)?\r?$|\Z)'
 
 
 def codex_features_inline(text):
     """True when features is written dotted (features.hooks = ...) or inline (features = {...})."""
-    return bool(re.search(r'^\s*features\s*[.=]', text, re.M)) and not re.search(r'^\[[ \t]*features[ \t]*\]', text, re.M)
+    return bool(re.search(r'^\s*features\s*[.=]', text, re.M)) and not re.search(FEATURES_HEADER, text, re.M)
 
 
 def codex_hooks_on(text):
@@ -271,7 +273,8 @@ def with_codex_hooks_feature(text):
         return text[:section.start(1)] + body + text[section.end(1):]
     if section:
         end = section.end(0)
-        return text[:end].rstrip('\n') + '\nhooks = true\n\n' + text[end:].lstrip('\n')
+        rest = text[end:].lstrip('\n')
+        return text[:end].rstrip('\n') + '\nhooks = true\n' + ('\n' if rest else '') + rest
     return text.rstrip('\n') + ('\n\n' if text else '') + '[features]\nhooks = true\n'
 
 

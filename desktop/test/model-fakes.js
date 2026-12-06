@@ -20,6 +20,8 @@ export class FakeAgents extends EventEmitter {
         this.attention = [];
         this.working = 0;
         this.available = false;
+        // The key of the multiplexer in use, as Agents.active.
+        this.active = null;
         this.focused = [];
     }
 

@@ -18,3 +18,10 @@ test('the text cursor helper for each system', () => {
     assert.equal(caretCommand('/n', bin, 'linux', {}), null, 'no display');
     assert.equal(caretCommand('/n', bin, 'freebsd'), null);
 });
+
+test('the Windows caret helper accepts an accessibility caret at the screen origin', () => {
+    // Regression: x=0,y=0 with a positive height was dropped as "no caret". PowerShell cannot run here; this guards the source, and a Windows run covers the behaviour.
+    const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'native', 'caret.ps1'), 'utf8');
+    assert.match(source, /if \(h > 0\) return Line\(x, y, w, h\);/);
+    assert.doesNotMatch(source, /x != 0 \|\| y != 0/);
+});

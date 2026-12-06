@@ -241,3 +241,38 @@ test('a Codex session whose app server started outside every multiplexer joins t
     assert.equal(linkSessionsToHerdr(alone, [{machine: null, agent: 'codex', pane: 'hc:t2', cwd: '/other'}]), false);
     assert.equal(alone.get('codex|y').pane, '');
 });
+
+// Regression: the folder fallback took a pane another session already matches
+// exactly, so a blocked standalone Codex session vanished into a working one's pane.
+test('the folder fallback does not take a pane another session already matches', () => {
+    const sessions = new Map();
+    applyHookEvent(sessions, 'codex', {session_id: 'work', hook_event_name: 'UserPromptSubmit', cwd: '/w'}, 1, 'hc:t1');
+    applyHookEvent(sessions, 'codex', {session_id: 'solo', hook_event_name: 'PermissionRequest', cwd: '/w'}, 2, '');
+    const agents = [{machine: null, agent: 'codex', pane: 'hc:t1', cwd: '/w'}];
+    assert.equal(linkSessionsToHerdr(sessions, agents), false);
+    assert.equal(sessions.get('codex|solo').pane, '');
+    const open = herdrPanes(agents);
+    const row = summarizeApp(sessions, 'codex', open);
+    assert.deepEqual(row.sessions.map(s => [s.id, s.shown]), [['solo', 'blocked']]);
+    assert.equal(row.attention, 1);
+});
+
+test('two unmatched sessions do not both link to the one pane in their folder', () => {
+    const sessions = new Map();
+    applyHookEvent(sessions, 'codex', {session_id: 'a', hook_event_name: 'Stop', cwd: '/w'}, 1, '');
+    applyHookEvent(sessions, 'codex', {session_id: 'b', hook_event_name: 'Stop', cwd: '/w'}, 2, '');
+    linkSessionsToHerdr(sessions, [{machine: null, agent: 'codex', pane: 'hc:t1', cwd: '/w'}]);
+    assert.equal([...sessions.values()].filter(s => s.pane === 'hc:t1').length, 1);
+});
+
+// Regression: a hook with several identities must use the chosen multiplexer's.
+test('a hook with several identities prefers the chosen multiplexer', () => {
+    const ids = {orca: 'term_1', rex: 'blk9'};
+    assert.equal(hookPane('', '', '/s', 't7', ids), 'hc:t7');
+    assert.equal(hookPane('', '', '/s', 't7', ids, 'orca'), 'orca:term_1');
+    assert.equal(hookPane('', '', '/s', 't7', ids, 'herdr-core'), 'hc:t7');
+    assert.equal(hookPane('', '', '/s', 't7', ids, 'rex'), 'rex:blk9');
+    // The chosen program's identity missing: the usual order.
+    assert.equal(hookPane('', '', '/s', 't7', ids, 'cmux'), 'hc:t7');
+    assert.equal(hookPane('w1:p1', '', '/s', 't7', ids, 'herdr-tui'), 'w1:p1');
+});

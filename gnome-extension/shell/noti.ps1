@@ -25,9 +25,14 @@ if (-not $global:__notiHooked) {
                     $notiStatus = if ($notiOk) { 'done' } else { 'failed' }
                     # The command line goes in an environment variable: noti.cmd would
                     # read quotes, & | < > and ^ in an argument as cmd syntax.
-                    $env:NOTI_TITLE = $notiHistory.CommandLine
-                    & noti set "shell-$PID-$($notiHistory.Id)" --title NOTI_TITLE_ENV --detail "$PWD" --status $notiStatus 2>&1 | Out-Null
-                    $env:NOTI_TITLE = $null
+                    # The user's own NOTI_TITLE is put back, even if noti fails.
+                    $notiSavedTitle = $env:NOTI_TITLE
+                    try {
+                        $env:NOTI_TITLE = $notiHistory.CommandLine
+                        & noti set "shell-$PID-$($notiHistory.Id)" --title NOTI_TITLE_ENV --detail "$PWD" --status $notiStatus 2>&1 | Out-Null
+                    } finally {
+                        $env:NOTI_TITLE = $notiSavedTitle
+                    }
                 }
             }
         } catch {

@@ -243,6 +243,20 @@ class CodexConfig(Home):
         for text in no:
             self.assertFalse(cli.codex_hooks_on(text), text)
 
+    def test_a_quoted_or_indented_features_header_is_the_same_table(self):
+        # Regression: ["features"] and an indented [features] were missed, so a second [features] table made config.toml invalid.
+        cases = [
+            ('["features"]\nmemories = true\n', '["features"]\nmemories = true\nhooks = true\n'),
+            ("['features']\nmemories = true\n", "['features']\nmemories = true\nhooks = true\n"),
+            ('  [features]\n  memories = true\n', '  [features]\n  memories = true\nhooks = true\n'),
+            ('["features"]\nhooks = false\n  [other]\na = 1\n', '["features"]\nhooks = true\n  [other]\na = 1\n'),
+        ]
+        for text, want in cases:
+            after = cli.with_codex_hooks_feature(text)
+            self.assertEqual(after, want)
+            self.assertTrue(cli.codex_hooks_on(after))
+            self.assertEqual(cli.with_codex_hooks_feature(after), after)
+
     def test_a_comment_after_the_features_header_does_not_hide_the_section(self):
         # Regression: the comment pattern ate the rest of the file, so hooks = true was added to the end of the last table.
         text = '[features]  # my flags\nhooks = false\n\n[other]\na = 1\n'

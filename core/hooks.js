@@ -77,7 +77,8 @@ export function hookCommand(app, platform, event = '') {
     const cursor = app === 'cursor';
     if (platform === 'win32') {
         const post = `curl.exe -s -m 2 -o NUL -H "X-Noti: 1" -H "Content-Type: application/json" ${identityHeaders(platform)} --data-binary @- http://${HOOK_MARK}${path}`;
-        return cursor ? `${post} & echo {}` : `${post} || exit 0`;
+        // && keeps curl in the foreground with the hook's stdin, which a single & would not in Git Bash.
+        return cursor ? `${post} && echo {} || echo {}` : `${post} || exit 0`;
     }
     const post = `curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' ${HERDR_HEADERS} --data-binary @- http://${HOOK_MARK}${path} >/dev/null 2>&1 || true`;
     return cursor ? `${post}; echo '{}'` : post;
@@ -207,17 +208,22 @@ export function hooksOutdated(text, app) {
 // Codex runs hooks only with the hooks feature on in config.toml. Returns
 // the text unchanged when it already is. When the file cannot be changed
 // safely, codexHooksOn still says false for the result.
+// The [features] table header, also written ["features"], 'features' or
+// indented; it ends at the next table header, indented or not.
+const FEATURES_HEADER = /^[ \t]*\[[ \t]*(?:features|"features"|'features')[ \t]*\]/m;
+const FEATURES_TABLE = /^[ \t]*\[[ \t]*(?:features|"features"|'features')[ \t]*\][ \t]*(?:#.*)?\r?$([\s\S]*?)(?=^[ \t]*\[\[?[^\]\n=]*\]\]?[ \t]*(?:#.*)?\r?$|(?![\s\S]))/m;
+
 // A features table written in the dotted form (features.hooks = true) or as
 // an inline table (features = {...}) cannot get a [features] section as well.
 export function codexFeaturesInline(text) {
-    return /^\s*features\s*[.=]/m.test(text) && !/^\[[ \t]*features[ \t]*\]/m.test(text);
+    return /^\s*features\s*[.=]/m.test(text) && !FEATURES_HEADER.test(text);
 }
 
 // Whether config.toml turns the hooks feature on, in any of the three forms.
 export function codexHooksOn(text) {
     if (codexFeaturesInline(text))
         return /^\s*features\.hooks\s*=\s*true\b/m.test(text) || /^\s*features\s*=\s*\{[^}\n]*\bhooks\s*=\s*true\b/m.test(text);
-    const section = /^\[[ \t]*features[ \t]*\][ \t]*(?:#.*)?\r?$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text);
+    const section = FEATURES_TABLE.exec(text);
     return Boolean(section) && /^\s*hooks\s*=\s*true\b/m.test(section[1]);
 }
 
@@ -227,7 +233,7 @@ export function withCodexHooksFeature(text) {
         // user, as a second features table would make the file invalid.
         return text.replace(/^(\s*features\.hooks\s*=\s*)false\b/m, '$1true');
     }
-    const section = /^\[[ \t]*features[ \t]*\][ \t]*(?:#.*)?\r?$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text);
+    const section = FEATURES_TABLE.exec(text);
     if (section && /^\s*hooks\s*=\s*true\b/m.test(section[1]))
         return text;
     if (section && /^\s*hooks\s*=/m.test(section[1])) {
@@ -237,7 +243,8 @@ export function withCodexHooksFeature(text) {
     }
     if (section) {
         const end = section.index + section[0].length;
-        return `${text.slice(0, end).replace(/\n+$/, '')}\nhooks = true\n\n${text.slice(end).replace(/^\n+/, '')}`;
+        const rest = text.slice(end).replace(/^\n+/, '');
+        return `${text.slice(0, end).replace(/\n+$/, '')}\nhooks = true\n${rest ? '\n' : ''}${rest}`;
     }
     return `${text.replace(/\n+$/, '')}${text ? '\n\n' : ''}[features]\nhooks = true\n`;
 }

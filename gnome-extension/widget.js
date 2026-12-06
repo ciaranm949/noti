@@ -204,13 +204,18 @@ function herdrSocketPath() {
     return GLib.build_filenamev([GLib.get_home_dir(), '.config', 'herdr', 'herdr.sock']);
 }
 
-// A program by full path, or by name in ~/.local/bin, which the shell's PATH
-// often lacks, or on PATH.
+// A program by full path, or by name in ~/.local/bin, ~/.cargo/bin or ~/bin,
+// which the shell's PATH often lacks (the same folders as the desktop app),
+// or on PATH.
 function findProgram(name) {
-    const path = GLib.path_is_absolute(name) ? name : GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', name]);
-    if (GLib.file_test(path, GLib.FileTest.IS_EXECUTABLE))
-        return path;
-    return GLib.path_is_absolute(name) ? null : GLib.find_program_in_path(name);
+    if (GLib.path_is_absolute(name))
+        return GLib.file_test(name, GLib.FileTest.IS_EXECUTABLE) ? name : null;
+    for (const folder of [['.local', 'bin'], ['.cargo', 'bin'], ['bin']]) {
+        const path = GLib.build_filenamev([GLib.get_home_dir(), ...folder, name]);
+        if (GLib.file_test(path, GLib.FileTest.IS_EXECUTABLE))
+            return path;
+    }
+    return GLib.find_program_in_path(name);
 }
 
 // The shell's PATH often lacks ~/.local/bin, where the herdr installer puts it.
@@ -288,6 +293,9 @@ export default class NotiWidget {
         // The one program in use: a key of MULTIPLEXER_CHOICES, or null. It is
         // undefined until _applyMux has chosen, so the first call starts it.
         this._muxKey = undefined;
+        // Counts the changes of the program in use: a poll that began before a
+        // change is dropped, whatever the program is now.
+        this._muxGeneration = 0;
         this._machines = [];
         this._remotes = new Map();
         this._seen = this._loadSeen();
@@ -2523,7 +2531,7 @@ export default class NotiWidget {
         const pane = hookPane(headers.get_one('X-Herdr-Pane'), headers.get_one('X-Herdr-Socket'), herdrSocketPath(), headers.get_one('X-Hc-Terminal'), {
             orca: headers.get_one('X-Orca-Terminal'), 'agent-deck': headers.get_one('X-Agentdeck-Instance'),
             cmux: headers.get_one('X-Cmux-Surface'), rex: headers.get_one('X-Rex-Block'),
-        });
+        }, this._muxKey ?? '');
         try {
             const payload = this._readBody(msg);
             if (!HOOK_ROUTES.includes(route) || !payload || typeof payload !== 'object') {
@@ -3752,6 +3760,7 @@ export default class NotiWidget {
     async _pollHerdr() {
         if (this._muxKey !== 'herdr-tui' || this._busy.herdr)
             return;
+        const generation = this._muxGeneration;
         this._busy.herdr = true;
         try {
             const herdr = herdrPath();
@@ -3763,7 +3772,7 @@ export default class NotiWidget {
                 run([herdr, 'workspace', 'list'], this._cancellable).catch(() => null),
             ]);
             // The program in use changed while herdr answered.
-            if (this._muxKey !== 'herdr-tui')
+            if (generation !== this._muxGeneration)
                 return;
             this._localAgents = parseAgents(agentOut, workspaceOut, null);
             this._localLoaded = true;
@@ -3773,7 +3782,7 @@ export default class NotiWidget {
             if (JSON.stringify(this._agentPanes) !== this._subscribedSignature)
                 this._herdrConnect();
         } catch (e) {
-            if (!this._cancellable.is_cancelled() && this._muxKey === 'herdr-tui') {
+            if (!this._cancellable.is_cancelled() && generation === this._muxGeneration) {
                 if (e.message !== this._lastHerdrError)
                     console.error(`noti: herdr poll failed: ${e.message}`);
                 this._lastHerdrError = e.message;
@@ -3784,7 +3793,8 @@ export default class NotiWidget {
                     this._herdrRetry();
             }
         } finally {
-            this._busy.herdr = false;
+            if (generation === this._muxGeneration)
+                this._busy.herdr = false;
             this._refresh();
         }
     }
@@ -3927,18 +3937,27 @@ export default class NotiWidget {
             const mux = this._muxes.find(m => m.spec.key === key);
             installed[key] = key === 'herdr-tui' ? Boolean(herdrPath()) : Boolean(mux && this._muxBin(mux.spec.bins.linux));
         }
-        const key = chosenMultiplexer(this._settings.get_string('multiplexer'), installed);
-        // A program from a backup made on another system does not exist here.
+        // A program from a backup made on another system does not exist here: it means "auto".
+        const setting = effectiveMultiplexerSetting(this._settings.get_string('multiplexer'), this._muxAvailable());
+        const key = chosenMultiplexer(setting, installed);
         return this._muxAvailable().includes(key) ? key : null;
     }
 
     // Uses the chosen program and no other: stops the others, drops their
     // agents, and lists the chosen one's agents now.
     _applyMux() {
+        // A saved program this system does not offer is saved as "auto", which is what the settings show.
+        const saved = this._settings.get_string('multiplexer');
+        const setting = effectiveMultiplexerSetting(saved, this._muxAvailable());
+        if (setting !== saved)
+            this._settings.set_string('multiplexer', setting);
         const key = this._chooseMux();
         if (key === this._muxKey)
             return;
         this._muxKey = key;
+        this._muxGeneration++;
+        this._busy.herdr = false;
+        this._busy.remotes = false;
         if (key !== 'herdr-tui') {
             this._herdrDisconnect();
             this._subscribedSignature = null;
@@ -3955,6 +3974,8 @@ export default class NotiWidget {
             mux.watcher = null;
             mux.agents = [];
             mux.running = false;
+            mux.busy = false;
+            mux.again = false;
         }
         this._mergeAgents();
         this._refresh();
@@ -4011,6 +4032,7 @@ export default class NotiWidget {
             mux.again = true;
             return;
         }
+        const generation = this._muxGeneration;
         mux.busy = true;
         mux.again = false;
         const before = JSON.stringify([mux.agents, mux.running]);
@@ -4020,23 +4042,35 @@ export default class NotiWidget {
             mux.missing = !bin;
             if (!bin)
                 throw new Error('not installed');
-            const exec = (args, input = null) => run([bin, ...args], this._cancellable, MUX_TIMEOUT_SECONDS, input);
+            // Once the program in use changes, no further command starts and a late answer is dropped.
+            const stop = () => Object.assign(new Error('stopped'), {stopped: true});
+            const exec = async (args, input = null) => {
+                if (generation !== this._muxGeneration)
+                    throw stop();
+                const out = await run([bin, ...args], this._cancellable, MUX_TIMEOUT_SECONDS, input);
+                if (generation !== this._muxGeneration)
+                    throw stop();
+                return out;
+            };
             const agents = mux.spec.load ? await mux.spec.load(exec)
                 : mux.spec.parse(await exec(mux.spec.list.args, mux.spec.list.input ?? null));
             // The program in use changed while it answered.
-            if (mux.spec.key !== this._muxKey)
+            if (generation !== this._muxGeneration || mux.spec.key !== this._muxKey)
                 throw new Error('not in use');
             mux.agents = agents.filter(a => !a.pid || GLib.file_test(`/proc/${a.pid}`, GLib.FileTest.EXISTS));
             mux.running = true;
             listed = true;
             this._watchMux(mux, bin);
         } catch (_e) {
-            mux.agents = [];
-            mux.running = false;
+            if (generation === this._muxGeneration) {
+                mux.agents = [];
+                mux.running = false;
+            }
         } finally {
-            mux.busy = false;
+            if (generation === this._muxGeneration)
+                mux.busy = false;
         }
-        if (this._cancellable.is_cancelled())
+        if (this._cancellable.is_cancelled() || generation !== this._muxGeneration)
             return;
         // A failed listing says nothing about which agents are gone, so the
         // seen turns are kept.
@@ -4133,14 +4167,19 @@ export default class NotiWidget {
         const herdr = herdrPath();
         if (this._muxKey !== 'herdr-tui' || !herdr || this._busy.remotes)
             return;
+        const generation = this._muxGeneration;
         this._busy.remotes = true;
         try {
             try {
                 const machines = JSON.parse(await run([herdr, 'machine', 'list', '--json'], this._cancellable, REMOTE_TIMEOUT_SECONDS));
-                this._machines = machines.filter(m => m.enabled).map(m => m.label);
+                if (generation === this._muxGeneration)
+                    this._machines = machines.filter(m => m.enabled).map(m => m.label);
             } catch (_e) {
                 // Keep the last known list, for example while herdr updates.
             }
+            // The program in use changed while the list was asked for: no more commands.
+            if (generation !== this._muxGeneration)
+                return;
             for (const label of [...this._remotes.keys()]) {
                 if (!this._machines.includes(label))
                     this._remotes.delete(label);
@@ -4152,16 +4191,18 @@ export default class NotiWidget {
                         run([herdr, ...remote, 'agent', 'list'], this._cancellable, REMOTE_TIMEOUT_SECONDS),
                         run([herdr, ...remote, 'workspace', 'list'], this._cancellable, REMOTE_TIMEOUT_SECONDS).catch(() => null),
                     ]);
-                    this._remotes.set(label, {online: true, agents: parseAgents(agentOut, workspaceOut, label)});
+                    if (generation === this._muxGeneration)
+                        this._remotes.set(label, {online: true, agents: parseAgents(agentOut, workspaceOut, label)});
                 } catch (_e) {
-                    if (!this._cancellable.is_cancelled())
+                    if (!this._cancellable.is_cancelled() && generation === this._muxGeneration)
                         this._remotes.set(label, {online: false, agents: []});
                 }
             }));
         } finally {
-            this._busy.remotes = false;
+            if (generation === this._muxGeneration)
+                this._busy.remotes = false;
         }
-        if (this._cancellable.is_cancelled() || this._muxKey !== 'herdr-tui')
+        if (this._cancellable.is_cancelled() || generation !== this._muxGeneration)
             return;
         this._mergeAgents();
         this._refresh();

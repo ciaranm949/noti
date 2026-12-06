@@ -300,3 +300,41 @@ test('seen marks survive a restart and are saved privately', posix, async () => 
         t.done();
     }
 });
+
+// Regression: a stopped reader launched the next Rex command (block ls) when
+// the session listing finished late.
+test('Rex: a stopped reader starts no further listing', posix, async () => {
+    if (process.platform !== 'darwin' && process.platform !== 'win32')
+        return;
+    const t = make('rex', `
+case "$*" in
+  *"ls --json") sleep 0.3; echo '{"sessions":[{"session_id":"s1"}]}' ;;
+  *"block ls -s s1 --json") echo '{"blocks":[{"block_id":"b1"}]}' ;;
+  *) echo '{"state":"working","app":"claude"}' ;;
+esac`);
+    try {
+        const running = t.mux.poll();
+        t.mux.stop();
+        await running;
+        assert.deepEqual(t.calls().filter(c => c.includes('block')), []);
+        assert.deepEqual(t.mux.agents, []);
+    } finally {
+        t.done();
+    }
+});
+
+test('a reader stopped and started again drops the answer of the earlier poll', posix, async () => {
+    const t = make('herdr-core', `cat >/dev/null; sleep 0.3; echo '${HC_OUT}'`);
+    try {
+        t.mux.start();
+        t.mux.stop();
+        t.mux.start();
+        await new Promise(resolve => setTimeout(resolve, 900));
+        // Only the second start's poll counts: one answer, and no leftover busy flag.
+        assert.equal(t.mux.running, true);
+        assert.equal(t.mux.busy, false);
+        assert.equal(t.mux.agents.length, 2);
+    } finally {
+        t.done();
+    }
+});

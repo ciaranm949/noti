@@ -154,7 +154,9 @@ export async function selfTest(noti, dir) {
         model.refresh();
         const after = model.counts.claude;
         model.clickRow('claude');
-        const ok = keys.length === 11 && before === 2 && after === 1 && model.rows.meeting.name === 'Design review';
+        // This machine may show rows of its own, such as Reminders, so only the sample's rows are counted.
+        const sample = ['teams', 'meeting', 'claude', 'codex', 'jobs', 'prs', 'jenkins', 'tasks'];
+        const ok = sample.every(k => keys.includes(k)) && before === 2 && after === 1 && model.rows.meeting.name === 'Design review';
         report('rows', ok, `rows=${keys.join(' ')} claude ${before} -> ${after}`);
     });
     loadSample(model);
@@ -312,6 +314,12 @@ export async function selfTest(noti, dir) {
             const text = await pick('orca');
             only = settings.get('multiplexer') === 'orca' && agents.active === 'orca' && started().length === 1 && started()[0] === chosen;
             shown = text.includes('Your multiplexer') && text.includes('Orca');
+            // The program starts answering later: the open page follows without being reopened.
+            chosen.running = true;
+            agents.update();
+            await sleep(300);
+            const later = await noti.settingsWindow.webContents.executeJavaScript('document.getElementById("page").innerText');
+            shown = shown && later.includes('Orca is running');
             const cards = noti.integrationCards();
             cardStates = cards.filter(c => c.key === 'orca').every(c => c.text !== 'not used')
                 && cards.filter(c => ['herdr-tui', 'herdr-core', 'cmux', 'agent-deck', 'rex'].includes(c.key)).every(c => c.text === 'not used');
@@ -511,11 +519,10 @@ export async function selfTest(noti, dir) {
     async function runWelcome(realRows) {
         // Asking for the tour while the welcome window is open switches it to the tour.
         noti.openWelcome();
-        await sleep(400);
         const first = noti.welcomeWindow;
         noti.openWelcome('tour');
-        await sleep(400);
-        const switched = noti.welcomeWindow !== first && first.isDestroyed() && /start=tour/.test(noti.welcomeWindow.webContents.getURL());
+        // The new window's address is only set once its page starts loading.
+        const switched = await waitFor(() => noti.welcomeWindow !== first && first.isDestroyed() && /start=tour/.test(noti.welcomeWindow.webContents.getURL()), 5000);
         noti.welcomeWindow.close();
         await sleep(300);
         noti.openWelcome();
@@ -968,6 +975,38 @@ export async function selfTest(noti, dir) {
             `dnd held back=${heldBack} rule=${ruled} snooze=${snoozed}/${back} order=${order} quick=${quick}`);
     });
 
+    // A long list of agents that need you scrolls inside the work area, so the last one can be reached.
+    await attempt('long list', async () => {
+        const before = {agents: model.agents.agents, missing: model.herdr.missing};
+        model.herdr.missing = false;
+        model.agents.agents = Array.from({length: 60}, (_, i) => ({
+            machine: null, status: 'done', completion: null, focused: false, workspace: 'noti', cwd: `/tmp/selftest-${i}`,
+            source: 'herdr-core', pane: `p${i}`, agent: 'claude-code',
+        }));
+        // The real groups come from herdr; these are shown as one group.
+        model.agents.groups = () => [{source: 'herdr-tui', machine: null, online: true, title: 'This computer', agents: model.agents.agents}];
+        model.refresh();
+        model.openList = 'agents';
+        model.emit('view');
+        const area = screen.getPrimaryDisplay().workArea;
+        const measure = `(() => { const d = document.querySelector('.dropdown'); return d ? {scroll: d.scrollHeight, shown: d.clientHeight} : null; })()`;
+        const ready = await waitFor(() => win.getBounds().height > 100, 3000);
+        await sleep(300);
+        const sizes = await win.webContents.executeJavaScript(measure);
+        const fits = win.getBounds().height <= area.height;
+        const last = await win.webContents.executeJavaScript(`(() => {
+            const d = document.querySelector('.dropdown'); d.scrollTop = d.scrollHeight;
+            const item = [...d.querySelectorAll('.item')].pop(); const a = item.getBoundingClientRect(); const b = d.getBoundingClientRect();
+            return a.bottom <= b.bottom + 1 && a.top >= b.top; })()`);
+        const listed = model.view().list;
+        model.openList = null;
+        delete model.agents.groups;
+        model.agents.agents = before.agents;
+        model.herdr.missing = before.missing;
+        model.refresh();
+        report('long list', ready && Boolean(sizes) && sizes.scroll > sizes.shown && fits && last, `list=${listed?.title}/${listed?.groups.reduce((n, g) => n + g.items.length, 0)} scrolls=${sizes?.scroll}>${sizes?.shown} window ${win.getBounds().height} of ${area.height} last reachable=${last}`);
+    });
+
     await attempt('autohide', async () => {
         if (process.platform === 'linux' && !process.env.NOTI_TEST_AUTOHIDE) {
             report('autohide', true, 'skipped on Linux, where window moves are not exact');
@@ -977,10 +1016,10 @@ export async function selfTest(noti, dir) {
         // An open list must not keep the widget on screen.
         model.clickRow('claude');
         settings.set('autoHide', true);
-        await sleep(2500);
-        const away = noti.isAway() && Boolean(model.openList);
+        const away = await waitFor(() => noti.isAway() && Boolean(model.openList), 6000);
+        const atAway = `bounds=${JSON.stringify(win.getBounds())} slide=${noti.slide} saved=${settings.get('x')},${settings.get('y')} corner=${settings.get('corner')}`;
         model.openList = null;
-        const edge = win.getBounds().x >= area.x + area.width - 12;
+        const edge = await waitFor(() => win.getBounds().x >= area.x + area.width - 12, 3000);
         model.glow = 0;
         noti.seenGlow = 0;
         model.pulse('prs');
@@ -989,7 +1028,7 @@ export async function selfTest(noti, dir) {
         settings.set('autoHide', false);
         await sleep(600);
         const back = win.getBounds().x + win.getBounds().width <= area.x + area.width;
-        report('autohide', away && edge && glow && back, `away=${away} edge=${edge} glow=${glow} back=${back}`);
+        report('autohide', away && edge && glow && back, `away=${away} edge=${edge} (at away ${atAway} area right=${area.x + area.width}) glow=${glow} back=${back}`);
     });
 
     await attempt('system', async () => {

@@ -178,6 +178,16 @@ export class Model extends EventEmitter {
             clearInterval(timer);
         this.timers = [];
         clearInterval(this.ringTimer);
+        // Nothing may fire or save after this: pending writes, the merged
+        // refresh, the alert flash and the To Do sign in wait.
+        for (const timer of Object.values(this.saveTimers ?? {}))
+            clearTimeout(timer);
+        this.saveTimers = {};
+        clearTimeout(this.changeTimer);
+        this.changeTimer = null;
+        clearTimeout(this.alertTimer);
+        clearTimeout(this.mstodoTimer);
+        this.mstodoGeneration = (this.mstodoGeneration ?? 0) + 1;
         fs.unwatchFile(this.configPath);
         this.writeData('sessions.json', Object.fromEntries(this.sessions));
         this.writeData('jobs.json', Object.fromEntries(this.jobs));
@@ -423,7 +433,7 @@ export class Model extends EventEmitter {
         const app = route === 'codex'
             ? resolveCodexApp(this.codexApps, this.sessions, payload, p => readCodexMeta(p, this.host.home))
             : route;
-        const pane = hookPane(herdr.pane, herdr.socket, this.herdr.socketPath(), herdr.terminal, herdr.mux);
+        const pane = hookPane(herdr.pane, herdr.socket, this.herdr.socketPath(), herdr.terminal, herdr.mux, this.agents.active ?? '');
         if (applyHookEvent(this.sessions, app, payload, Date.now(), pane, event)) {
             this.seeHerdrSessions();
             this.saveLater('sessions.json', this.sessions);
@@ -1574,13 +1584,13 @@ export class Model extends EventEmitter {
                 return ['add a token', () => this.host.openSettings('github')];
             if (error.github)
                 return [error.github === 'GitHub rejected the token' ? 'token rejected' : 'cannot connect', () => this.host.openSettings('github')];
-            return [this.prs ? `${this.prs.items.length} pull requests` : 'checking…', null];
+            return [this.prs ? `${this.prs.items.length} pull request${this.prs.items.length === 1 ? '' : 's'}` : 'checking…', null];
         case 'jenkins':
             if (!jenkinsUrls(this.config.jenkins).length)
                 return ['set up', () => this.host.openSettings('jenkins')];
             if (error.jenkins)
                 return ['cannot connect', () => this.host.openSettings('jenkins')];
-            return [this.jenkins ? `${this.jenkins.items.length} jobs` : 'checking…', null];
+            return [this.jenkins ? `${this.jenkins.items.length} job${this.jenkins.items.length === 1 ? '' : 's'}` : 'checking…', null];
         case 'calendar': {
             const links = (this.config.calendar.ics ?? []).length;
             const parts = [];

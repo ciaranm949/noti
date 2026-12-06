@@ -416,7 +416,7 @@ test('GitHub: a token fetches pull requests and a failed check is urgent', async
         model.refresh();
         assert.equal(model.rows.prs.count, 1);
         assert.equal(model.rows.prs.kind, 'urgent');
-        assert.equal(model.integrationStatus('github')[0], '1 pull requests');
+        assert.equal(model.integrationStatus('github')[0], '1 pull request');
     });
 });
 

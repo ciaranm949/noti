@@ -227,7 +227,7 @@ test('Cursor hooks are flat entries in a versioned file', () => {
     assert.match(after.hooks.stop[1].command, /\/hook\/cursor/);
     assert.match(after.hooks.stop[1].command, /echo '\{\}'$/);
     assert.deepEqual(withHooks(after, 'cursor', false, 'linux'), {version: 1, hooks: {stop: [own]}});
-    assert.match(hookCommand('cursor', 'win32'), /& echo \{\}$/);
+    assert.match(hookCommand('cursor', 'win32'), / && echo \{\} \|\| echo \{\}$/);
 });
 
 test('Copilot CLI hooks name the event in the URL', () => {

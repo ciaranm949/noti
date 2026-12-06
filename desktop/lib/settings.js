@@ -21,8 +21,10 @@ export const DEFAULT_SETTINGS = {
     showForCalls: true,
     corner: 3,
     margin: 8,
-    x: -1,
-    y: -1,
+    // Where the widget was dropped, or null for its corner. Negative values
+    // are real: a display can sit left of or above the main one.
+    x: null,
+    y: null,
     layout: 'standard',
     // Do not disturb: on by hand or by schedule. Quiet hours keep the widget
     // updating but silence notifications.
@@ -89,6 +91,9 @@ export class Settings extends EventEmitter {
         // A saved row order from before Weather existed gets it at the top.
         if (Array.isArray(saved.rowOrder))
             saved.rowOrder = putRowFirst(saved.rowOrder, 'weather');
+        // Older versions saved -1 and -1 for "in its corner".
+        if ((saved.x === -1 && saved.y === -1) || !Number.isFinite(saved.x) || !Number.isFinite(saved.y))
+            saved.x = saved.y = null;
         // A copy of the defaults, so changing a list or object in place never
         // changes the defaults other instances start from.
         this.values = {

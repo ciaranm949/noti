@@ -926,17 +926,21 @@ export default class ShotsDriver extends Extension {
         const cleared = !ext._jobs.has('shell-9-1') && !ext._jobs.has('endpoint-test') && ext._openList === list;
         // A build another program starts, found in the process list: a
         // sleep, allowed by name, outside any terminal hook.
-        const sleeper = Gio.Subprocess.new(['sleep', '14'], Gio.SubprocessFlags.NONE);
+        // Started from a shell that exits at once, so nothing above it is a
+        // build: this run itself sits under make.
+        const starter = Gio.Subprocess.new(['sh', '-c', 'sleep 14 > /dev/null 2>&1 & echo $!'], Gio.SubprocessFlags.STDOUT_PIPE);
+        const [printed] = await new Promise(resolve => starter.communicate_utf8_async(null, null, (proc, res) => resolve(proc.communicate_utf8_finish(res))));
+        const sleeperPid = Number(printed.trim());
         const jobsBefore = ext._config.jobs;
         ext._config.jobs = {...jobsBefore, also: 'sleep', minSeconds: 3};
         let watched = null;
         for (let i = 0; i < 12 && !watched; i++) {
             await sleep(1000);
             await ext._pollProcesses();
-            watched = [...ext._jobs.values()].find(j => j.id.startsWith(`proc-${sleeper.get_identifier()}-`));
+            watched = [...ext._jobs.values()].find(j => j.id.startsWith(`proc-${sleeperPid}-`));
         }
         const watchedShown = watched?.status === 'working';
-        sleeper.force_exit();
+        Gio.Subprocess.new(['kill', String(sleeperPid)], Gio.SubprocessFlags.NONE);
         let watchedEnded = false;
         for (let i = 0; i < 8 && !watchedEnded; i++) {
             await sleep(1000);

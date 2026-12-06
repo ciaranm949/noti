@@ -217,15 +217,27 @@ export async function selfTest(noti, dir) {
         const name = path.basename(process.execPath, '.exe').toLowerCase();
         const before = model.config.jobs;
         model.config.jobs = {...before, also: `${name} -e`, minSeconds: 3};
-        const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 14000)'], {env: {...process.env, ELECTRON_RUN_AS_NODE: '1'}, stdio: 'ignore', windowsHide: true});
+        // Started from a program that exits at once, so nothing above it is a
+        // build: this run itself sits under npx or make.
+        const starter = spawn(process.execPath, ['-e',
+            "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 14000)'], {detached: true, stdio: 'ignore', windowsHide: true}); console.log(c.pid); c.unref();"],
+        {env: {...process.env, ELECTRON_RUN_AS_NODE: '1'}, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true});
+        let printed = '';
+        starter.stdout.on('data', chunk => (printed += chunk));
+        await sleep(1500);
+        const childPid = Number(printed.trim());
         let job = null;
-        for (let i = 0; i < 20 && !job; i++) {
+        for (let i = 0; i < 20 && !job && childPid; i++) {
             await sleep(1500);
             await model.pollProcesses();
-            job = [...model.jobs.values()].find(j => j.id.startsWith(`proc-${child.pid}-`));
+            job = [...model.jobs.values()].find(j => j.id.startsWith(`proc-${childPid}-`));
         }
         const shown = job?.status === 'working';
-        child.kill();
+        try {
+            process.kill(childPid);
+        } catch (_e) {
+            // Already gone.
+        }
         let ended = false;
         for (let i = 0; i < 10 && !ended; i++) {
             await sleep(1000);

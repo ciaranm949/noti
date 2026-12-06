@@ -1,117 +1,85 @@
 // Out of the way of typing: the widget fades while the text cursor of the
 // app you are typing in is behind it, and comes back when the cursor moves
-// away or you move the pointer. On macOS the cursor's place on screen comes
-// from a small helper (native/caret.swift) that reads it through
-// Accessibility.
-import {spawn} from 'node:child_process';
+// away or you move the pointer. The cursor's place on screen comes from a
+// small helper for each system, in native/: on macOS through Accessibility
+// (caret.swift, built into noti-caret), on Windows from the system caret and
+// the caret object apps offer to screen magnifiers (caret.ps1), and on Linux
+// under X11 from the accessibility bus (caret.py).
+import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 
-// How far around the widget the cursor counts as behind it, in points.
-export const CARET_MARGIN = 16;
-// How far the pointer must move to bring the widget back, in points.
-export const POINTER_MOVE = 4;
-// How long the widget stays faded after the cursor leaves, so a cursor that
-// moves along a line under the widget's edge does not make it flicker.
-export const SHOW_DELAY_MS = 500;
+import {parseCaret} from '../shared/core/typing.js';
 
-// Parses a line of the helper's output: "x y width height" or "none".
-export function parseCaret(line) {
-    const parts = String(line).trim().split(/\s+/).map(Number);
-    if (parts.length !== 4 || parts.some(n => !Number.isFinite(n)))
-        return null;
-    const [x, y, width, height] = parts;
-    return {x, y, width, height};
+export {TypingDodge, parseCaret} from '../shared/core/typing.js';
+
+// How to run the helper on this system, or null where there is none.
+// native is the folder with the helpers, bin the folder with noti-caret.
+export function caretCommand(native, bin, platform = process.platform, env = process.env) {
+    if (platform === 'darwin') {
+        const helper = path.join(bin, 'noti-caret');
+        return fs.existsSync(helper) ? {file: helper, args: []} : null;
+    }
+    if (platform === 'win32') {
+        const shell = path.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+        return {file: shell, args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(native, 'caret.ps1'), '-Parent', String(process.pid)]};
+    }
+    if (platform === 'linux') {
+        // Under Wayland an app cannot know where its window is on screen.
+        if (env.XDG_SESSION_TYPE === 'wayland' || !env.DISPLAY)
+            return null;
+        if (!linuxReady())
+            return null;
+        return {file: 'python3', args: [path.join(native, 'caret.py')]};
+    }
+    return null;
 }
 
-function overlaps(a, b, margin) {
-    return a.x < b.x + b.width + margin && a.x + a.width > b.x - margin &&
-        a.y < b.y + b.height + margin && a.y + a.height > b.y - margin;
-}
-
-// Decides when the widget fades for typing. update() takes the cursor's
-// rectangle (or null), the widget's bounds, the pointer and the time, and
-// returns whether the widget should be faded.
-export class TypingDodge {
-    constructor() {
-        this.reset();
-    }
-
-    reset() {
-        this.faded = false;
-        // Where the pointer was when the widget faded.
-        this.pointer = null;
-        // The cursor position the pointer brought the widget back at: the
-        // widget stays until the cursor moves on, that is until the next key.
-        this.keptAt = null;
-        this.awaySince = null;
-    }
-
-    update(caret, bounds, pointer, now) {
-        const key = caret ? `${caret.x},${caret.y}` : null;
-        const behind = Boolean(caret) && overlaps(caret, bounds, CARET_MARGIN);
-        if (this.faded) {
-            if (Math.hypot(pointer.x - this.pointer.x, pointer.y - this.pointer.y) > POINTER_MOVE) {
-                this.faded = false;
-                this.keptAt = key;
-                this.awaySince = null;
-            } else if (!behind) {
-                this.awaySince ??= now;
-                if (now - this.awaySince >= SHOW_DELAY_MS) {
-                    this.faded = false;
-                    this.awaySince = null;
-                }
-            } else {
-                this.awaySince = null;
-            }
-            return this.faded;
-        }
-        if (key !== this.keptAt)
-            this.keptAt = null;
-        if (behind && this.keptAt === null) {
-            this.faded = true;
-            this.pointer = {...pointer};
-            this.awaySince = null;
-        }
-        return this.faded;
-    }
+// python3 with the accessibility bus bindings, as most Linux desktops have.
+let linuxChecked = null;
+function linuxReady() {
+    linuxChecked ??= spawnSync('python3', ['-c', "import gi; gi.require_version('Atspi', '2.0'); from gi.repository import Atspi"], {timeout: 5000}).status === 0;
+    return linuxChecked;
 }
 
 // Runs the helper and keeps the latest cursor rectangle. The helper exits
-// when its input closes, so it never outlives Noti.
+// when its input closes or Noti ends, so it never outlives Noti. A helper
+// that stops is started again a few times, then left off.
 export class CaretWatcher {
-    constructor(helper) {
-        this.helper = helper;
+    constructor(command) {
+        this.command = command;
         this.caret = null;
         this.child = null;
-    }
-
-    static available(helper) {
-        return process.platform === 'darwin' && fs.existsSync(helper);
+        this.restarts = 0;
     }
 
     start() {
-        if (this.child)
+        if (this.child || !this.command)
             return;
         this.caret = null;
-        const child = spawn(this.helper, [], {stdio: ['pipe', 'pipe', 'ignore']});
+        const child = spawn(this.command.file, this.command.args, {stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true});
         this.child = child;
         let rest = '';
         child.stdout.on('data', chunk => {
-            const lines = (rest + chunk).split('\n');
+            const lines = (rest + chunk).split(/\r?\n/);
             rest = lines.pop();
             if (lines.length)
                 this.caret = parseCaret(lines[lines.length - 1]);
         });
         child.on('exit', () => {
-            if (this.child === child) {
-                this.child = null;
-                this.caret = null;
-            }
+            if (this.child !== child)
+                return;
+            this.child = null;
+            this.caret = null;
+            if (this.restarts++ < 3)
+                setTimeout(() => this.wanted && this.start(), 2000);
         });
         child.on('error', () => {});
+        this.wanted = true;
     }
 
     stop() {
+        this.wanted = false;
         if (!this.child)
             return;
         const child = this.child;

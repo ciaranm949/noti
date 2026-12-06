@@ -7,14 +7,22 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-import {app, desktopCapturer, screen} from 'electron';
+import {BrowserWindow, app, desktopCapturer, screen, systemPreferences} from 'electron';
 import WebSocket from 'ws';
 
 import {setHooks} from '../cli.js';
+import {CaretWatcher} from './caret.js';
 import {SOURCES} from '../shared/core/common.js';
 import {Settings} from './settings.js';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function waitFor(condition, timeout) {
+    const deadline = Date.now() + timeout;
+    while (!condition() && Date.now() < deadline)
+        await sleep(50);
+    return condition();
+}
 
 // The same sample as the GNOME shell test, so screenshots match.
 export function loadSample(model) {
@@ -100,16 +108,27 @@ export async function selfTest(noti, dir) {
     // A real text cursor must not fade the widget during the other checks.
     settings.set('dodgeTyping', false);
     const base = `http://127.0.0.1:${port}`;
-    const shot = async name => {
-        await sleep(500);
+    const screenshots = process.env.NOTI_SELF_TEST_SCREENSHOTS !== '0';
+    const capture = async (contents, name) => {
+        if (!screenshots)
+            return;
+        let timer;
         try {
             console.log(`shot ${name}`);
-            const image = await Promise.race([win.webContents.capturePage(), sleep(10000).then(() => {
-                throw new Error('capture timed out');
+            const image = await Promise.race([contents.capturePage(), new Promise((_resolve, reject) => {
+                timer = setTimeout(() => reject(new Error('capture timed out')), 2000);
             })]);
             fs.writeFileSync(path.join(dir, `${name}.png`), image.toPNG());
         } catch (e) {
             report(`shot ${name}`, false, e.message);
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+    const shot = async name => {
+        if (screenshots) {
+            await sleep(500);
+            await capture(win.webContents, name);
         }
     };
 
@@ -137,15 +156,15 @@ export async function selfTest(noti, dir) {
         report('rows', ok, `rows=${keys.join(' ')} claude ${before} -> ${after}`);
     });
     loadSample(model);
-    await shot('widget-all');
-
     await attempt('window', async () => {
+        await waitFor(() => win.isVisible(), 10000);
         const bounds = win.getBounds();
         const area = screen.getPrimaryDisplay().workArea;
         const corner = bounds.x + bounds.width === area.x + area.width - 8 && bounds.y + bounds.height === area.y + area.height - 8;
         report('window', win.isVisible() && win.isAlwaysOnTop() && corner, `visible=${win.isVisible()} bounds=${JSON.stringify(bounds)} area=${JSON.stringify(area)}`);
     });
 
+    await shot('widget-all');
     model.clickRow('prs');
     await shot('widget-prs');
     model.clickRow('prs');
@@ -238,16 +257,8 @@ export async function selfTest(noti, dir) {
         for (const section of ['appearance', 'setup', 'integrations', 'rows', 'alerts', 'system', 'github', 'ticktick', 'agents']) {
             noti.openSettings(section);
             await sleep(900);
-            if (section !== 'agents') {
-                try {
-                    const image = await Promise.race([noti.settingsWindow.webContents.capturePage(), sleep(10000).then(() => {
-                        throw new Error('capture timed out');
-                    })]);
-                    fs.writeFileSync(path.join(dir, `settings-${section}.png`), image.toPNG());
-                } catch (e) {
-                    report(`shot settings-${section}`, false, e.message);
-                }
-            }
+            if (section !== 'agents')
+                await capture(noti.settingsWindow.webContents, `settings-${section}`);
         }
         const text = await noti.settingsWindow.webContents.executeJavaScript('document.getElementById("page").innerText');
         const drawn = /Agents|Connect/.test(text);
@@ -293,6 +304,42 @@ export async function selfTest(noti, dir) {
         screen.getCursorScreenPoint = cursor;
         noti.caretWatcher = null;
         report('typing', away && faded && back && again && off, `away=${away} faded=${faded} pointer brings back=${back} next key=${again} off=${off}`);
+    });
+
+    // The real helper finds the text cursor in a text box: a window of
+    // Noti's own with a focused text area, where text is then typed.
+    await attempt('text cursor', async () => {
+        const command = noti.caretCommand;
+        if (!command || (process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false))) {
+            report('text cursor', true, command ? 'no Accessibility permission here, skipped' : 'no text cursor helper on this system, skipped');
+            return;
+        }
+        const box = new BrowserWindow({x: 200, y: 200, width: 640, height: 360, show: false, title: 'Noti text cursor test',
+            webPreferences: {contextIsolation: true, sandbox: true}});
+        await box.loadURL(`data:text/html,${encodeURIComponent('<body style="margin:0"><textarea id="t" style="position:absolute;left:40px;top:40px;width:540px;height:200px;font-size:20px">hello</textarea></body>')}`);
+        box.show();
+        app.focus({steal: true});
+        box.focus();
+        await box.webContents.executeJavaScript('(() => { const t = document.getElementById("t"); t.focus(); t.setSelectionRange(5, 5); })()');
+        const watcher = new CaretWatcher(command);
+        watcher.start();
+        const wait = async (test, ms) => {
+            for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
+                if (test())
+                    return true;
+            }
+            return false;
+        };
+        const found = await wait(() => watcher.caret, 15000);
+        const first = noti.caretInPoints(watcher.caret);
+        const area = box.getContentBounds();
+        const inside = Boolean(first) && first.x >= area.x && first.x <= area.x + area.width && first.y >= area.y && first.y <= area.y + area.height;
+        await box.webContents.insertText(' world, typed');
+        const moved = await wait(() => watcher.caret && noti.caretInPoints(watcher.caret).x > first.x + 20, 5000);
+        const second = noti.caretInPoints(watcher.caret);
+        watcher.stop();
+        box.destroy();
+        report('text cursor', found && inside && moved, `found=${found} at=${JSON.stringify(first)} window=${JSON.stringify(area)} moves when typing=${moved} to=${JSON.stringify(second)}`);
     });
 
     await attempt('rows page', async () => {
@@ -348,14 +395,7 @@ export async function selfTest(noti, dir) {
         await run('[...document.querySelectorAll(".chip")].find(c => c.textContent.startsWith("Developer tools")).click()');
         await sleep(200);
         const developer = await count();
-        try {
-            const image = await Promise.race([page.capturePage(), sleep(3000).then(() => {
-                throw new Error('capture timed out');
-            })]);
-            fs.writeFileSync(path.join(dir, 'settings-integrations-developer.png'), image.toPNG());
-        } catch (e) {
-            report('shot settings-integrations-developer', false, e.message);
-        }
+        await capture(page, 'settings-integrations-developer');
         // Each chat app's card opens a page of its own, never a shared one.
         const chatPages = {};
         await run('[...document.querySelectorAll(".chip")].find(c => c.textContent.startsWith("All")).click()');
@@ -366,14 +406,8 @@ export async function selfTest(noti, dir) {
             await run(`[...document.querySelectorAll(".integration")].find(c => c.querySelector(".title > span").textContent === ${JSON.stringify(name)}).click()`);
             await sleep(250);
             chatPages[name] = await run('document.querySelector("h1").textContent');
-            if (name === 'WhatsApp' || name === 'Messages') {
-                try {
-                    const image = await page.capturePage();
-                    fs.writeFileSync(path.join(dir, `settings-${name.toLowerCase()}.png`), image.toPNG());
-                } catch (e) {
-                    report(`shot settings-${name}`, false, e.message);
-                }
-            }
+            if (name === 'WhatsApp' || name === 'Messages')
+                await capture(page, `settings-${name.toLowerCase()}`);
         }
         const ownPages = Object.entries(chatPages).every(([name, h1]) => name === h1);
         await run('document.querySelector("button.back")?.click()');
@@ -393,21 +427,9 @@ export async function selfTest(noti, dir) {
     // The welcome window, then the tour with its sample rows in place of
     // the real ones, which come back when it ends.
     await attempt('welcome', async () => {
-        // A new window may never paint on a headless Linux runner, so the
-        // shots wait less than the check's own time limit allows.
-        const capture = async (contents, name) => {
-            try {
-                const image = await Promise.race([contents.capturePage(), sleep(3000).then(() => {
-                    throw new Error('capture timed out');
-                })]);
-                fs.writeFileSync(path.join(dir, `${name}.png`), image.toPNG());
-            } catch (e) {
-                report(`shot ${name}`, false, e.message);
-            }
-        };
         const realRows = model.view().rows.map(r => r.key).join(' ');
         try {
-            await runWelcome(capture, realRows);
+            await runWelcome(realRows);
         } finally {
             // The sample rows must not outlast this check.
             if (noti.welcomeWindow && !noti.welcomeWindow.isDestroyed())
@@ -415,7 +437,7 @@ export async function selfTest(noti, dir) {
             model.setTour(false);
         }
     });
-    async function runWelcome(capture, realRows) {
+    async function runWelcome(realRows) {
         // Asking for the tour while the welcome window is open switches it to the tour.
         noti.openWelcome();
         await sleep(400);
@@ -789,8 +811,10 @@ export async function selfTest(noti, dir) {
         noti.moveTo(before.x, before.y);
         model.prs = prs;
         settings.set('layout', 'standard');
-        const migrated = new Settings(fs.mkdtempSync(path.join(os.tmpdir(), 'noti-mig-')));
+        const migratedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-mig-'));
+        const migrated = new Settings(migratedDir);
         const ok = seen.dot === 'dot' && dot.dot.total > 0 && open.layout === 'standard' && open.expanded && migrated.get('layout') === 'standard' && opened && closed && listClosed;
+        fs.rmSync(migratedDir, {recursive: true, force: true});
         report('layouts', ok, `layouts=${JSON.stringify(seen)} dot total=${dot.dot.total} kind=${dot.dot.kind} expands=${open.expanded} closes=${opened && closed} compact list closes=${listClosed}`);
     });
 
@@ -851,8 +875,7 @@ export async function selfTest(noti, dir) {
         noti.seenGlow = 0;
         model.pulse('prs');
         model.emit('view');
-        await sleep(1200);
-        const glow = Boolean(noti.glowWin && !noti.glowWin.isDestroyed() && noti.glowWin.isVisible());
+        const glow = await waitFor(() => noti.glowWin?.isVisible(), 3500);
         settings.set('autoHide', false);
         await sleep(600);
         const back = win.getBounds().x + win.getBounds().width <= area.x + area.width;
@@ -935,8 +958,8 @@ export async function selfTest(noti, dir) {
 
     // The whole screen, to see the widget in place. Linux asks the user first.
     await attempt('screen', async () => {
-        if (process.platform === 'linux') {
-            report('screen', true, 'skipped on Linux');
+        if (process.platform === 'linux' || !screenshots) {
+            report('screen', true, 'capture skipped');
             return;
         }
         const display = screen.getPrimaryDisplay();

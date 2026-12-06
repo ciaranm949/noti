@@ -3,9 +3,9 @@ name: Desktop app
 on:
   push:
     branches: [main]
-    paths: ['desktop/**', 'core/**', 'chrome-extension/**', 'gnome-extension/icons/**', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'core/**', 'chrome-extension/**', 'gnome-extension/icons/**', 'gnome-extension/shell/**', '.github/workflows/desktop.yml']
   pull_request:
-    paths: ['desktop/**', 'core/**', 'chrome-extension/**', 'gnome-extension/icons/**', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'core/**', 'chrome-extension/**', 'gnome-extension/icons/**', 'gnome-extension/shell/**', '.github/workflows/desktop.yml']
   workflow_dispatch:
 
 jobs:
@@ -22,6 +22,8 @@ jobs:
             target: --linux AppImage deb --x64 --arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      NOTI_SELF_TEST_SCREENSHOTS: '0'
     defaults:
       run:
         working-directory: desktop
@@ -45,11 +47,7 @@ jobs:
         timeout-minutes: 6
         env:
           NOTI_ELECTRON_ARGS: --no-sandbox
-        # Screenshot captures sometimes time out in the headless shell; any other failure counts.
-        run: |
-          sh scripts/linux-self-test.sh "$PWD/self-test" || true
-          cat self-test/results.txt
-          ! grep FAIL self-test/results.txt | grep -v '^shot '
+        run: sh scripts/linux-self-test.sh "$PWD/self-test"
       - name: Build
         shell: bash
         env:

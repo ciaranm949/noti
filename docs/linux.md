@@ -17,6 +17,7 @@ If you are not sure which desktop you have, run `echo $XDG_CURRENT_DESKTOP`.
 |---|---|---|
 | Stays above windows | Yes | Yes, through X11 or XWayland |
 | Auto hide and edge glow | Yes | Yes |
+| Out of the way of typing | Yes | X11 only |
 | Tray icon and menu | Top bar | System tray, which the desktop must provide |
 | Global shortcuts | `Super+Shift` keys | `Ctrl+Alt` keys, which can fail on pure Wayland |
 | Teams calls without Chrome | From desktop notifications | Chrome extension only |

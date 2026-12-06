@@ -361,7 +361,7 @@ const SECTIONS = {
                         await setSetting('autoHide', v);
                         show(current);
                     })),
-                data.typingAvailable ? settingToggle('Out of the way of typing', 'The widget fades while the text cursor you are typing with is behind it, and comes back when the cursor moves on or you move the pointer. Clicks go to the app underneath while it is faded.', 'dodgeTyping') : null,
+                data.typingAvailable ? settingToggle('Out of the way of typing', 'The widget fades while the text cursor you are typing with is behind it, and comes back when the cursor moves on or you move the pointer. Clicks go to the app underneath while it is faded. It works in apps that say where their text cursor is; code editors such as VS Code only with their accessibility support on.', 'dodgeTyping') : null,
                 field('Background opacity', 'How see through the widget is.',
                     (() => {
                         const value = data.settings.opacity;

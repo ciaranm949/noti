@@ -11,7 +11,7 @@ import {
 } from 'electron';
 
 import {hookFile, setHooks} from './cli.js';
-import {CaretWatcher, TypingDodge} from './lib/caret.js';
+import {CaretWatcher, TypingDodge, caretCommand} from './lib/caret.js';
 import {removeIntegrations} from './lib/cleanup.js';
 import {desktopReader} from './lib/desktop/index.js';
 import {Agents} from './lib/agents.js';
@@ -42,9 +42,21 @@ const isMac = process.platform === 'darwin';
 const isWindows = process.platform === 'win32';
 const isLinux = process.platform === 'linux';
 const HOVER_POLL_MS = 80;
-// The helper that reports where the text cursor is (native/caret.swift).
-const CARET_HELPER = app.isPackaged ? path.join(process.resourcesPath, 'bin', 'noti-caret') : path.join(here, 'shared', 'bin', 'noti-caret');
+// The helper that reports where the text cursor is, for this system (lib/caret.js).
+const CARET_COMMAND = caretCommand(
+    app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked', 'native') : path.join(here, 'native'),
+    app.isPackaged ? path.join(process.resourcesPath, 'bin') : path.join(here, 'shared', 'bin'));
 const TYPING_POLL_MS = 100;
+
+// The Windows and Linux helpers report pixels; Electron places windows in points.
+function caretInPoints(caret) {
+    if (!caret || isMac)
+        return caret;
+    if (process.platform === 'win32')
+        return screen.screenToDipRect(null, caret);
+    const scale = screen.getPrimaryDisplay().scaleFactor || 1;
+    return {x: caret.x / scale, y: caret.y / scale, width: caret.width / scale, height: caret.height / scale};
+}
 const DRAG_THRESHOLD = 6;
 const SNAP_DISTANCE = 70;
 const INTEGRATIONS = [
@@ -513,7 +525,7 @@ class NotiApp {
             this.startHoverWatch();
         else
             this.stopHoverWatch();
-        if (visible && this.settings.get('dodgeTyping') && CaretWatcher.available(CARET_HELPER))
+        if (visible && this.settings.get('dodgeTyping') && Boolean(CARET_COMMAND))
             this.startTypingWatch();
         else
             this.stopTypingWatch();
@@ -525,7 +537,7 @@ class NotiApp {
     startTypingWatch() {
         if (this.typingTimer)
             return;
-        this.caretWatcher ??= new CaretWatcher(CARET_HELPER);
+        this.caretWatcher ??= new CaretWatcher(CARET_COMMAND);
         this.dodge ??= new TypingDodge();
         this.dodge.reset();
         this.caretWatcher.start();
@@ -535,7 +547,7 @@ class NotiApp {
             const keep = Boolean(this.model.ringing || this.model.openList || this.press?.dragging || this.model.tour);
             if (keep)
                 this.dodge.reset();
-            this.setTyping(!keep && this.dodge.update(this.caretWatcher.caret, this.win.getBounds(), screen.getCursorScreenPoint(), Date.now()));
+            this.setTyping(!keep && this.dodge.update(caretInPoints(this.caretWatcher.caret), this.win.getBounds(), screen.getCursorScreenPoint(), Date.now()));
         }, TYPING_POLL_MS);
     }
 
@@ -547,6 +559,15 @@ class NotiApp {
         this.caretWatcher?.stop();
         this.dodge?.reset();
         this.setTyping(false);
+    }
+
+    // For the self test.
+    get caretCommand() {
+        return CARET_COMMAND;
+    }
+
+    caretInPoints(caret) {
+        return caretInPoints(caret);
     }
 
     setTyping(on) {
@@ -1232,7 +1253,7 @@ class NotiApp {
             config: this.model.config,
             themes: Object.entries(THEMES).map(([id, t]) => [id, t.name, t.bg, t.text, t.accent]),
             rows: orderRows(Object.keys(SOURCES), this.settings.get('rowOrder')).map(key => [key, SOURCES[key].name]),
-            typingAvailable: CaretWatcher.available(CARET_HELPER),
+            typingAvailable: Boolean(CARET_COMMAND),
             layouts: Object.entries(LAYOUTS),
             alertRules: Object.entries(ALERT_RULES),
             displays: displays.map((d, i) => ({id: d.id, label: `Display ${i + 1} (${d.bounds.width}×${d.bounds.height})${d.id === primary ? ', main' : ''}`})),

@@ -13,26 +13,77 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
 }
 
-// Chrome, and apps built on Electron such as Teams, Slack and VS Code, only
-// describe their text fields to Accessibility when asked to. Asked once per app.
+func rect(_ value: CFTypeRef?) -> CGRect? {
+    guard let value, CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+    var r = CGRect.zero
+    guard AXValueGetValue(value as! AXValue, .cgRect, &r) else { return nil }
+    // A text cursor is one line high; anything else is a block of text or nothing.
+    return r.height > 0 && r.height < 200 && (r.origin.x != 0 || r.origin.y != 0) ? r : nil
+}
+
+func parameterized(_ element: AXUIElement, _ name: String, _ argument: CFTypeRef) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyParameterizedAttributeValue(element, name as CFString, argument, &value) == .success ? value : nil
+}
+
+// Only a field you can type in counts, not a selection in a web page.
+let textRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+func editable(_ element: AXUIElement) -> Bool {
+    if let role = attribute(element, kAXRoleAttribute) as? String, textRoles.contains(role) {
+        return true
+    }
+    // Chrome and Safari mark an element inside a rich text editor, such as
+    // Gmail's or Outlook's message, with the editor it belongs to.
+    if attribute(element, "AXEditableAncestor") != nil {
+        return true
+    }
+    var settable: DarwinBoolean = false
+    return AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success && settable.boolValue
+}
+
+// Code editors built on Electron switch to their screen reader mode when an
+// app asks for their accessibility tree, so they are never asked. If their
+// tree is already on, for example for a screen reader, it is still read.
+let neverAsk: [String] = ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium", "com.todesktop.", "com.exafunction.windsurf"]
+
+// Chrome, and apps built on Electron such as Teams and Slack, only describe
+// their text fields to Accessibility when asked to. Asked once per app.
 var asked = Set<pid_t>()
 
 func caret() -> CGRect? {
-    guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid() else { return nil }
+    guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
+    let pid = front.processIdentifier
+    guard pid != getpid() else { return nil }
     let app = AXUIElementCreateApplication(pid)
     if !asked.contains(pid) {
         asked.insert(pid)
-        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        let id = front.bundleIdentifier ?? ""
+        if !neverAsk.contains(where: { id.hasPrefix($0) }) {
+            AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        }
     }
     guard let focused = attribute(app, kAXFocusedUIElementAttribute) else { return nil }
     let element = focused as! AXUIElement
-    guard let range = attribute(element, kAXSelectedTextRangeAttribute) else { return nil }
-    var bounds: CFTypeRef?
-    guard AXUIElementCopyParameterizedAttributeValue(element, kAXBoundsForRangeParameterizedAttribute as CFString, range, &bounds) == .success,
-          let value = bounds else { return nil }
-    var rect = CGRect.zero
-    guard AXValueGetValue(value as! AXValue, .cgRect, &rect), rect.height > 0, rect.height < 400 else { return nil }
-    return rect
+    guard editable(element) else { return nil }
+    // The plain way: the bounds of the selection, collapsed to where typing goes.
+    if let value = attribute(element, kAXSelectedTextRangeAttribute) {
+        var range = CFRange()
+        if AXValueGetValue(value as! AXValue, .cfRange, &range) {
+            var end = CFRange(location: range.location + range.length, length: 0)
+            if let at = AXValueCreate(.cfRange, &end), let r = rect(parameterized(element, kAXBoundsForRangeParameterizedAttribute, at)) {
+                return r
+            }
+        }
+    }
+    // Chrome and Safari answer for web text through text markers.
+    if let markers = attribute(element, "AXSelectedTextMarkerRange"), let r = rect(parameterized(element, "AXBoundsForTextMarkerRange", markers)) {
+        return r
+    }
+    // Last, a one line field: its own frame is close enough.
+    if let r = rect(attribute(element, "AXFrame")), r.height < 60 {
+        return r
+    }
+    return nil
 }
 
 FileHandle.standardInput.readabilityHandler = { handle in

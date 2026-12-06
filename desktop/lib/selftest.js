@@ -167,6 +167,16 @@ export async function selfTest(noti, dir) {
         const corner = bounds.x + bounds.width === area.x + area.width - 8 && bounds.y + bounds.height === area.y + area.height - 8;
         report('window', win.isVisible() && win.isAlwaysOnTop() && corner, `visible=${win.isVisible()} bounds=${JSON.stringify(bounds)} area=${JSON.stringify(area)}`);
     });
+    await attempt('corner setting', async () => {
+        // Regression: choosing a corner in Settings saved it but left the widget where it was.
+        const area = screen.getPrimaryDisplay().workArea;
+        noti.settings.set('corner', 0);
+        const moved = await waitFor(() => win.getBounds().x === area.x + 8 && win.getBounds().y === area.y + 8, 3000);
+        const atTopLeft = JSON.stringify(win.getBounds());
+        noti.settings.set('corner', 3);
+        const back = await waitFor(() => win.getBounds().x + win.getBounds().width === area.x + area.width - 8, 3000);
+        report('corner setting', moved && back, `top left ${atTopLeft}, back=${back}`);
+    });
 
     await shot('widget-all');
     model.clickRow('prs');

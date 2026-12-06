@@ -22,7 +22,7 @@ import {currentShell, ghToken, profileBlocked, setShell, shellInstalled} from '.
 import {Model, PORT} from './lib/model.js';
 import {Server} from './lib/server.js';
 import {DEFAULT_SETTINGS, SHORTCUTS, Settings} from './lib/settings.js';
-import {fetchText, run, which, widgetBounds, writePrivate} from './lib/util.js';
+import {PLACEMENT_SETTINGS, fetchText, run, which, widgetBounds, writePrivate} from './lib/util.js';
 import {windowColors} from './lib/windowcolors.js';
 import {brandColor, iconFor} from './shared/core/brands.js';
 import {DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
@@ -193,6 +193,9 @@ class NotiApp {
                 this.registerShortcuts();
             if (key === 'multiplexer')
                 this.useMultiplexer();
+            // Regression: choosing a corner in Settings saved it but left the widget where it was.
+            if (PLACEMENT_SETTINGS.includes(key))
+                this.repositionSoon();
             if (key === 'layout') {
                 this.model.trayOpen = false;
                 this.model.refresh();
@@ -345,6 +348,19 @@ class NotiApp {
             return;
         this.win.setBounds(this.slidBounds(this.shownBounds()));
         this.placed = true;
+    }
+
+    // Once, after a run of changes such as a drop's display, x and y, so the
+    // widget never visits a half saved spot on the way.
+    repositionSoon() {
+        if (this.repositionPending)
+            return;
+        this.repositionPending = true;
+        setImmediate(() => {
+            this.repositionPending = false;
+            if (this.placed)
+                this.reposition();
+        });
     }
 
     moveTo(x, y) {

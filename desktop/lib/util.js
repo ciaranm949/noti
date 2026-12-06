@@ -139,6 +139,10 @@ export function endOfToday(now = new Date()) {
     return end.getTime();
 }
 
+// The settings that say where the widget sits. A change to any of them,
+// from Settings, a drop or an import, moves the widget.
+export const PLACEMENT_SETTINGS = ['corner', 'margin', 'x', 'y', 'display'];
+
 // Where the widget sits: at the saved spot, kept inside the display nearest
 // its centre, or in its corner of the chosen work area. Saved coordinates
 // can be negative (a display left of or above the main one); only null or a

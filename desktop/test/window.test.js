@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import {Settings} from '../lib/settings.js';
-import {which, widgetBounds} from '../lib/util.js';
+import {PLACEMENT_SETTINGS, which, widgetBounds} from '../lib/util.js';
 import {fakeBin, sandbox} from './support.js';
 import {makeModel} from './model-fakes.js';
 
@@ -100,4 +100,12 @@ test('which finds programs in ~/.cargo/bin and ~/bin, which a Dock launch lacks'
     } finally {
         restore();
     }
+});
+
+test('a change to the corner, margin, spot or display moves the widget', () => {
+    // Regression: choosing a corner in Settings saved it but left the widget where it was.
+    assert.deepEqual([...PLACEMENT_SETTINGS].sort(), ['corner', 'display', 'margin', 'x', 'y']);
+    const main = fs.readFileSync(path.join(import.meta.dirname, '..', 'main.js'), 'utf8');
+    const handler = main.slice(main.indexOf("this.settings.on('changed'"), main.indexOf('this.model.start();'));
+    assert.match(handler, /PLACEMENT_SETTINGS\.includes\(key\)\)\s*this\.repositionSoon\(\)/);
 });

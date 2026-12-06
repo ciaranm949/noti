@@ -6,6 +6,29 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp:?}"' EXIT
 
+# The slow test suites run side by side; finish waits for each and shows the
+# output of any that failed.
+pids=()
+names=()
+background() {
+    local name=$1
+    shift
+    "$@" > "$tmp/$name.txt" 2>&1 &
+    pids+=($!)
+    names+=("$name")
+}
+finish() {
+    local failed=0 i
+    for i in "${!pids[@]}"; do
+        if ! wait "${pids[$i]}"; then
+            echo "${names[$i]} failed:"
+            cat "$tmp/${names[$i]}.txt"
+            failed=1
+        fi
+    done
+    [ "$failed" = 0 ] || exit 1
+}
+
 echo "JavaScript syntax"
 for file in extension widget prefs; do
     cp "$root/gnome-extension/$file.js" "$tmp/$file.mjs"
@@ -37,7 +60,7 @@ node "$root/desktop/scripts/prepare.js" > /dev/null
 for file in "$root"/desktop/*.js "$root"/desktop/lib/*.js "$root"/desktop/lib/desktop/*.js "$root"/desktop/renderer/*.js "$root"/desktop/scripts/*.js; do
     node --check "$file"
 done
-node --test "$root"/desktop/test/*.test.js > "$tmp/desktop-tests.txt" || { cat "$tmp/desktop-tests.txt"; exit 1; }
+background "Desktop tests" node --test "$root"/desktop/test/*.test.js
 
 echo "Website matches the app"
 node --check "$root/site/app.js"
@@ -48,9 +71,9 @@ for file in "$root/gnome-extension/chrome-pack.py" "$root/gnome-extension/noti-c
     "$root/scripts/inline-core.py" "$root/scripts/test-cli.py" "$root/scripts/test-cli-more.py" "$root/scripts/render-icons.py"; do
     python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$file"
 done
-python3 -I "$root/scripts/test-cli.py"
-python3 -I "$root/scripts/test-cli-more.py"
-sh "$root/scripts/test-shell-hook.sh"
+background "Python CLI tests" python3 -I "$root/scripts/test-cli.py"
+background "More Python CLI tests" python3 -I "$root/scripts/test-cli-more.py"
+background "Shell hook test" sh "$root/scripts/test-shell-hook.sh"
 
 echo "JSON"
 for file in "$root/gnome-extension/metadata.json" "$root/chrome-extension/manifest.json" "$root/desktop/package.json"; do
@@ -79,4 +102,6 @@ else
     echo "shellcheck not installed, skipping shell script checks"
 fi
 
+echo "Waiting for the tests"
+finish
 echo "All checks passed"

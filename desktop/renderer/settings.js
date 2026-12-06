@@ -396,11 +396,18 @@ const SECTIONS = {
                 field('Corner', 'Where on that screen.',
                     select([[0, 'Top left'], [1, 'Top right'], [2, 'Bottom left'], [3, 'Bottom right']], data.settings.corner,
                         v => setSetting('corner', Number(v)).then(() => setSetting('x', null)).then(() => setSetting('y', null))))),
+        ],
+    },
+    general: {
+        name: 'General',
+        build: () => [
+            el('h1', {}, 'General'),
+            el('p', {class: 'lead'}, 'When Noti starts, and the keys that work from any app.'),
             el('div', {class: 'card'},
                 field('Start at login', null, toggle(data.openAtLogin, v => act('login', v).then(() => window.noti.invoke('settings:get').then(d => {
                     data = d;
                 })))),
-                field('Keyboard shortcuts', 'Show or hide, click through, and the Teams and agent lists.',
+                field('Keyboard shortcuts', 'Show or hide the widget, click through, auto hide, Do not disturb, the quick list, and the Teams and agent lists.',
                     el('button', {class: 'action', textContent: 'Change…', onclick: () => act('shortcuts')}))),
         ],
     },
@@ -534,7 +541,7 @@ const SECTIONS = {
                 el('h1', {}, 'Alerts'),
                 el('p', {class: 'lead'}, 'When Noti may flash, notify and make a sound. Rows still count while alerts are held back.'),
                 el('div', {class: 'card'},
-                    field('Do not disturb', 'No flashes, glow or notifications. Rows still update. Also in the tray menu, and as a keyboard shortcut (see Keyboard shortcuts on the Appearance page).',
+                    field('Do not disturb', 'No flashes, glow or notifications. Rows still update. Also in the tray menu, and as a keyboard shortcut (see Keyboard shortcuts on the General page).',
                         toggle(data.settings.dnd.on, v => part('dnd', {on: v}))),
                     field('Do not disturb on a schedule', 'For example during lunch or a focus block.', toggle(data.settings.dnd.schedule, v => part('dnd', {schedule: v}).then(() => show(current)))),
                     field('From', null, time('dnd', 'from', data.settings.dnd.schedule)),
@@ -924,7 +931,7 @@ function statusTag(key) {
 }
 
 const GROUPS = [
-    ['Widget', ['setup', 'appearance', 'rows', 'alerts', 'backup']],
+    ['Widget', ['setup', 'general', 'appearance', 'rows', 'alerts', 'backup']],
     ['Integrations', ['integrations']],
 ];
 

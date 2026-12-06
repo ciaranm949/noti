@@ -300,7 +300,7 @@ export async function selfTest(noti, dir) {
         const saved = file.github.token === 'ghp_selftest' && file.github.drafts === false && file.github.mine === undefined && !('unknown' in file.github);
         const mode = process.platform === 'win32' ? 0o600 : fs.statSync(noti.configPath()).mode & 0o777;
         const live = model.config.github.token === 'ghp_selftest' && model.config.jenkins.jobs.length === 2;
-        for (const section of ['appearance', 'setup', 'integrations', 'rows', 'alerts', 'system', 'github', 'ticktick', 'agents']) {
+        for (const section of ['general', 'appearance', 'setup', 'integrations', 'rows', 'alerts', 'system', 'github', 'ticktick', 'agents']) {
             noti.openSettings(section);
             await sleep(900);
             if (section !== 'agents')

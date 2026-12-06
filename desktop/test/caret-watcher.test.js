@@ -61,28 +61,28 @@ test('a helper that cannot start does not throw, and gives no cursor', async () 
 });
 
 test('a helper that stops is started again, a few times, then left off', async () => {
-    const w = new CaretWatcher(node('process.exit(1)'));
+    const w = new CaretWatcher(node('process.exit(1)'), 100);
     const starts = [];
     w.start();
     starts.push(w.child);
-    // Each restart waits two seconds.
+    // Each restart waits 100 ms here.
     for (let round = 0; round < 3; round++) {
         await waitFor(() => w.child !== null && !starts.includes(w.child), {timeout: 6000});
         starts.push(w.child);
     }
     await waitFor(() => w.child === null, {timeout: 3000});
-    await new Promise(resolve => setTimeout(resolve, 2300));
+    await new Promise(resolve => setTimeout(resolve, 400));
     assert.equal(w.child, null, 'the fourth stop is not restarted');
     assert.equal(starts.length, 4);
     w.stop();
 });
 
 test('stop before the restart timer fires keeps the helper off', async () => {
-    const w = new CaretWatcher(node('process.exit(1)'));
+    const w = new CaretWatcher(node('process.exit(1)'), 300);
     w.start();
     await waitFor(() => w.child === null, {timeout: 5000});
     w.stop();
-    await new Promise(resolve => setTimeout(resolve, 2300));
+    await new Promise(resolve => setTimeout(resolve, 600));
     assert.equal(w.child, null);
 });
 

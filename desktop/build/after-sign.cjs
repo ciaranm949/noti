@@ -12,6 +12,14 @@ exports.default = async function afterSign(context) {
         return;
     const appId = context.packager.appInfo.id;
     const app = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+    // electron-builder skips signing for a pull request; that build is only
+    // a check, and there is no signature to keep.
+    try {
+        execFileSync('/usr/bin/codesign', ['--display', app], {stdio: 'ignore'});
+    } catch {
+        console.log('  • not signed, so the designated requirement is left as it is');
+        return;
+    }
     execFileSync('/usr/bin/codesign', [
         '--force', '--sign', '-',
         '--preserve-metadata=entitlements,flags,runtime',

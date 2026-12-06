@@ -46,7 +46,9 @@ function linuxReady() {
 // when its input closes or Noti ends, so it never outlives Noti. A helper
 // that stops is started again a few times, then left off.
 export class CaretWatcher {
-    constructor(command) {
+    // restartMs: the wait before a stopped helper starts again (shorter in tests).
+    constructor(command, restartMs = 2000) {
+        this.restartMs = restartMs;
         this.command = command;
         this.caret = null;
         this.child = null;
@@ -76,7 +78,7 @@ export class CaretWatcher {
             this.child = null;
             this.caret = null;
             if (this.restarts++ < 3)
-                setTimeout(() => this.wanted && this.start(), 2000);
+                setTimeout(() => this.wanted && this.start(), this.restartMs);
         };
         child.on('exit', ended);
         child.on('error', ended);

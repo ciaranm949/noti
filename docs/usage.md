@@ -12,7 +12,7 @@
 | Do not disturb | `Super+Shift+D` | `Ctrl+Alt+D` |
 | Auto hide at the screen edge | `Super+Shift+S` | `Ctrl+Alt+S` |
 
-In the quick list, Enter jumps to the first item and Escape closes it. To change a shortcut, open **Keyboard shortcuts** in Settings (in the tray menu on GNOME), click it and press the new keys. Escape cancels and Backspace turns it off.
+In the quick list, Enter jumps to the first item and Escape closes it. To change a shortcut, open **Keyboard shortcuts** on the General page of Settings (in the tray menu on GNOME), click it and press the new keys. Escape cancels and Backspace turns it off.
 
 You can also click a row to open its list, click an item to open it, and drag the widget anywhere. Dropping near a corner snaps it there.
 

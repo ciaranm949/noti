@@ -13,18 +13,29 @@ on:
         type: boolean
         default: false
 
+# A newer push to the same branch or pull request replaces a run still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
+          # target: the installers, built when the workflow is run by hand
+          # before a release. quick: only the unpacked app, for pushes and pull
+          # requests; the Release workflow builds the installers again anyway.
           - os: windows-latest
             target: --win nsis --x64
+            quick: --win dir --x64
           - os: macos-latest
             target: --mac dmg zip --arm64 --x64
+            quick: --mac dir --arm64
           - os: ubuntu-24.04
             target: --linux AppImage deb --x64 --arm64
+            quick: --linux dir --x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -37,6 +48,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
       - run: npm ci
       - run: npm test
       - name: Install GNOME Shell for the Linux self-test
@@ -57,7 +70,7 @@ jobs:
         shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: node scripts/prepare.js && npx electron-builder ${{ matrix.target }} --publish never
+        run: node scripts/prepare.js && npx electron-builder ${{ github.event_name == 'workflow_dispatch' && matrix.target || matrix.quick }} --publish never
       - name: Packaged noti command (Linux)
         if: runner.os == 'Linux'
         # The command must run from the built package, with every file it reads.

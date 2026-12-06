@@ -417,7 +417,7 @@ const SECTIONS = {
                 const shown = data.rows.filter(([, name]) => matches(name.toLowerCase(), rowsQuery));
                 const keys = shown.map(([key]) => key);
                 const move = async (key, delta) => {
-                    const reply = await act('move-row', {key, delta, shown: rowsQuery ? keys : null});
+                    const reply = await act('move-row', {key, delta, shown: keys});
                     if (!reply)
                         return;
                     data = reply;

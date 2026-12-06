@@ -54,10 +54,11 @@ export function windowColors(themeId) {
         line: mix(bg, t.text, 0.14),
         text: t.text,
         dim: dimOn(bg, t.text),
-        accent: t.accent,
-        accentText: contrastOn(t.accent),
-        // The accent where it is text on the background.
-        ink: readable(t.accent, bg, t.text),
+        // Controls, selection and headings take the theme's own colour.
+        accent: t.ui,
+        accentText: contrastOn(t.ui),
+        // That colour where it is text on the background.
+        ink: readable(t.ui, bg, t.text),
         ok: readable(t.ok, bg, t.text),
         bad: readable(t.urgent, bg, t.text),
     };

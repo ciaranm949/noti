@@ -1,5 +1,5 @@
 /* The colours are the dark theme's until theme.js sets the chosen theme's. */
-:root { color-scheme: dark; --bg: #16161c; --panel: #202026; --text: #ffffff; --dim: #a1a1a4; --line: #35353b; --accent: #ff9f43; --accent-text: #111111; --ink: #ff9f43; --ok: #5ac88a; --bad: #ff5d5d; }
+:root { color-scheme: dark; --bg: #16161c; --panel: #202026; --text: #ffffff; --dim: #a1a1a4; --line: #35353b; --accent: #ffffff; --accent-text: #111111; --ink: #ffffff; --ok: #5ac88a; --bad: #ff5d5d; }
 * { box-sizing: border-box; }
 body { margin: 0; display: flex; height: 100vh; font: 13.5px "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); background: var(--bg); }
 nav { width: 236px; flex: none; padding: 14px 8px; border-right: 1px solid var(--line); overflow-y: auto; }

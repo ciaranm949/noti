@@ -22,6 +22,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#5ac8fa",
   "ghostText": "#111111",
+  "ui": "#ffffff",
   "swatches": [
    "#16161c",
    "#ffffff",
@@ -52,6 +53,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#0a84ff",
   "ghostText": "#111111",
+  "ui": "#1c1c22",
   "swatches": [
    "#f6f6f8",
    "#1c1c22",
@@ -82,6 +84,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#5ac8fa",
   "ghostText": "#111111",
+  "ui": "#ffffff",
   "swatches": [
    "#101018",
    "#ffffff",
@@ -112,6 +115,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#6ea8ff",
   "ghostText": "#111111",
+  "ui": "#6ea8ff",
   "swatches": [
    "#0b1020",
    "#dbe4ff",
@@ -142,6 +146,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#88c0d0",
   "ghostText": "#111111",
+  "ui": "#88c0d0",
   "swatches": [
    "#2e3440",
    "#eceff4",
@@ -172,6 +177,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#8be9fd",
   "ghostText": "#111111",
+  "ui": "#bd93f9",
   "swatches": [
    "#282a36",
    "#f8f8f2",
@@ -202,6 +208,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#268bd2",
   "ghostText": "#111111",
+  "ui": "#268bd2",
   "swatches": [
    "#002b36",
    "#93a1a1",
@@ -232,6 +239,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#268bd2",
   "ghostText": "#111111",
+  "ui": "#268bd2",
   "swatches": [
    "#fdf6e3",
    "#586e75",
@@ -262,6 +270,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#83a598",
   "ghostText": "#111111",
+  "ui": "#83a598",
   "swatches": [
    "#282828",
    "#ebdbb2",
@@ -292,6 +301,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#458588",
   "ghostText": "#111111",
+  "ui": "#076678",
   "swatches": [
    "#fbf1c7",
    "#3c3836",
@@ -322,6 +332,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#89b4fa",
   "ghostText": "#111111",
+  "ui": "#cba6f7",
   "swatches": [
    "#1e1e2e",
    "#cdd6f4",
@@ -352,6 +363,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#1e66f5",
   "ghostText": "#ffffff",
+  "ui": "#8839ef",
   "swatches": [
    "#eff1f5",
    "#4c4f69",
@@ -382,6 +394,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#7aa2f7",
   "ghostText": "#111111",
+  "ui": "#7aa2f7",
   "swatches": [
    "#1a1b26",
    "#c0caf5",
@@ -412,6 +425,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#c4a7e7",
   "ghostText": "#111111",
+  "ui": "#c4a7e7",
   "swatches": [
    "#191724",
    "#e0def4",
@@ -442,6 +456,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#66d9ef",
   "ghostText": "#111111",
+  "ui": "#66d9ef",
   "swatches": [
    "#272822",
    "#f8f8f2",
@@ -472,6 +487,7 @@ window.NOTI_THEMES = {
   "okText": "#111111",
   "ghost": "#00ffff",
   "ghostText": "#111111",
+  "ui": "#ffff00",
   "swatches": [
    "#000000",
    "#ffffff",
@@ -485,11 +501,11 @@ window.NOTI_THEMES = {
 window.notiApplyTheme = function (id) {
   var t = window.NOTI_THEMES[id], d = document.documentElement;
   if (!t) return false;
-  var vars = {"bg":"bg","panel":"panel","raised":"raised","line":"line","text":"text","dim":"dim","accent":"accent","accentText":"accent-text","ink":"ink","ok":"ok","bad":"bad","widget":"widget","widgetBorder":"widget-border","urgent":"urgent","urgentText":"urgent-text","okFill":"ok-fill","okText":"ok-text","ghost":"ghost","ghostText":"ghost-text"};
+  var vars = {"bg":"bg","panel":"panel","raised":"raised","line":"line","text":"text","dim":"dim","accent":"accent","accentText":"accent-text","ink":"ink","ok":"ok","bad":"bad","widget":"widget","widgetBorder":"widget-border","urgent":"urgent","urgentText":"urgent-text","okFill":"ok-fill","okText":"ok-text","ghost":"ghost","ghostText":"ghost-text","ui":"ui"};
   for (var k in vars) d.style.setProperty('--' + vars[k], t[k]);
   d.style.colorScheme = t.scheme;
   d.setAttribute('data-theme', id);
   return true;
 };
-window.NOTI_VARS = {"bg":"bg","panel":"panel","raised":"raised","line":"line","text":"text","dim":"dim","accent":"accent","accentText":"accent-text","ink":"ink","ok":"ok","bad":"bad","widget":"widget","widgetBorder":"widget-border","urgent":"urgent","urgentText":"urgent-text","okFill":"ok-fill","okText":"ok-text","ghost":"ghost","ghostText":"ghost-text"};
+window.NOTI_VARS = {"bg":"bg","panel":"panel","raised":"raised","line":"line","text":"text","dim":"dim","accent":"accent","accentText":"accent-text","ink":"ink","ok":"ok","bad":"bad","widget":"widget","widgetBorder":"widget-border","urgent":"urgent","urgentText":"urgent-text","okFill":"ok-fill","okText":"ok-text","ghost":"ghost","ghostText":"ghost-text","ui":"ui"};
 try { var saved = localStorage.getItem('noti-theme'); if (saved) window.notiApplyTheme(saved); } catch (e) { /* no storage */ }

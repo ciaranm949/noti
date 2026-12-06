@@ -94,6 +94,8 @@ function colours(t) {
         okText: contrastOn(t.ok),
         ghost: t.ghost,
         ghostText: contrastOn(t.ghost),
+        // The theme's own colour, for the widget's open list heading.
+        ui: t.ui,
         swatches: [t.bg, t.text, t.accent, t.urgent, t.ok],
     };
 }
@@ -101,7 +103,7 @@ function colours(t) {
 // The CSS variables of site/style.css, by palette key.
 const VARS = {bg: 'bg', panel: 'panel', raised: 'raised', line: 'line', text: 'text', dim: 'dim', accent: 'accent',
     accentText: 'accent-text', ink: 'ink', ok: 'ok', bad: 'bad', widget: 'widget', widgetBorder: 'widget-border',
-    urgent: 'urgent', urgentText: 'urgent-text', okFill: 'ok-fill', okText: 'ok-text', ghost: 'ghost', ghostText: 'ghost-text'};
+    urgent: 'urgent', urgentText: 'urgent-text', okFill: 'ok-fill', okText: 'ok-text', ghost: 'ghost', ghostText: 'ghost-text', ui: 'ui'};
 const themes = Object.fromEntries(Object.entries(THEMES).map(([id, t]) => [id, colours(t)]));
 write(path.join(site, 'themes.js'),
     '// Written by scripts/site-data.mjs from core/themes.js. Do not edit.\n' +

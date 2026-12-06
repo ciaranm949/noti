@@ -38,3 +38,19 @@ test('light themes get the light colour scheme and dark ones the dark', () => {
     assert.equal(windowColors('glass').scheme, 'dark');
     assert.equal(windowColors('nope').scheme, 'dark');
 });
+
+// Regression: the settings window's toggles, buttons and selection were the
+// orange status colour on every neutral theme, Glass included.
+test('the windows take their control colour from the theme, not the status accent', () => {
+    for (const [id, t] of Object.entries(THEMES))
+        assert.equal(windowColors(id).accent, t.ui, id);
+    assert.equal(windowColors('glass').accent, '#ffffff');
+    assert.equal(windowColors('nord').accent, '#88c0d0');
+});
+
+test('the widget heading and underline of an open list use the theme colour', async () => {
+    const {readFile} = await import('node:fs/promises');
+    const source = await readFile(new URL('../renderer/widget.js', import.meta.url), 'utf8');
+    assert.match(source, /'heading', \{color: t\.ui, textDecorationColor: t\.ui\}/);
+    assert.doesNotMatch(source, /t\.accent/);
+});

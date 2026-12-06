@@ -100,7 +100,7 @@ function render(view) {
     const layout = view.layout;
     widget.className = layout === 'standard' ? '' : layout;
     widget.style.backgroundColor = t.bg;
-    widget.style.setProperty('--accent', t.accent);
+    widget.style.setProperty('--ui', t.ui);
     widget.style.borderColor = view.border;
     // In click through mode the widget fades away under the pointer, and
     // looks as usual elsewhere. It also fades while you type behind it.
@@ -157,7 +157,7 @@ function render(view) {
             line.append(icon(row.icon, row.iconColor ?? row.look.icon));
             // The open list's row is underlined, so it is clear what the list belongs to.
             const name = el('span', 'name', {color: row.look.name, textDecoration: row.look.strike ? 'line-through' : (row.open ? 'underline' : ''),
-                textDecorationColor: view.theme.accent, textUnderlineOffset: '3px'});
+                textDecorationColor: view.theme.ui, textUnderlineOffset: '3px'});
             name.textContent = row.name;
             line.append(name);
             if (row.running > 0)
@@ -173,7 +173,7 @@ function render(view) {
 
     if (view.list) {
         const list = el('div', 'dropdown');
-        const head = el('div', 'heading', {color: t.accent, textDecorationColor: t.accent});
+        const head = el('div', 'heading', {color: t.ui, textDecorationColor: t.ui});
         head.textContent = view.list.title;
         list.append(head);
         for (const group of view.list.groups) {

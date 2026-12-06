@@ -5,7 +5,7 @@ import {OPACITY_MIN, THEMES, contrastOn, contrastRatio, paletteFor, parseHex, rg
 test('every theme has a name, a hex colour for each role and an opacity between the minimum and 1', () => {
     for (const [id, t] of Object.entries(THEMES)) {
         assert.ok(t.name, id);
-        for (const role of ['bg', 'text', 'accent', 'urgent', 'ok', 'ghost'])
+        for (const role of ['bg', 'text', 'accent', 'urgent', 'ok', 'ghost', 'ui'])
             assert.ok(validHex(t[role]), `${id}.${role} is ${t[role]}`);
         assert.ok(t.alpha >= OPACITY_MIN && t.alpha <= 1, id);
     }
@@ -19,9 +19,21 @@ test('body text is readable on every theme background', () => {
 test('text on an accent, urgent, ok or ghost colour is readable on every theme', () => {
     for (const [id, t] of Object.entries(THEMES)) {
         const p = paletteFor(id);
-        for (const [fill, on] of [[t.accent, p.accentText], [t.urgent, p.urgentText], [t.ok, p.okText], [t.ghost, p.ghostText]])
+        for (const [fill, on] of [[t.accent, p.accentText], [t.urgent, p.urgentText], [t.ok, p.okText], [t.ghost, p.ghostText], [t.ui, p.uiText]])
             assert.ok(contrastRatio(fill, on) >= 3, `${id}: ${on} on ${fill} is ${contrastRatio(fill, on).toFixed(2)}`);
     }
+});
+
+// Regression: the settings window and the open list's heading were the
+// orange accent on every neutral theme. Controls and headings now take ui,
+// which belongs to the theme and shows on its background.
+test('every theme has its own control colour, readable on its background, and the neutral themes do not use the orange accent for it', () => {
+    for (const [id, t] of Object.entries(THEMES)) {
+        assert.ok(contrastRatio(t.ui, t.bg) >= 3, `${id} ui contrast ${contrastRatio(t.ui, t.bg).toFixed(2)}`);
+        assert.equal(paletteFor(id).ui, t.ui);
+    }
+    for (const id of ['dark', 'light', 'glass'])
+        assert.notEqual(THEMES[id].ui, THEMES[id].accent, id);
 });
 
 test('parseHex and rgba read #rrggbb colours', () => {

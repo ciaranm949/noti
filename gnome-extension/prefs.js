@@ -638,11 +638,12 @@ export default class NotiPreferences extends ExtensionPreferences {
         return page;
     }
 
-    // The rows that match the search, in the saved order.
+    // The rows that match the search, in the saved order. Mac only rows,
+    // such as Messages and FaceTime, are left out.
     _shownRows() {
         const query = this._rowsQuery ?? '';
         return orderRows(Object.keys(SOURCES), this._settings.get_strv('row-order'))
-            .filter(key => searchMatches(SOURCES[key].name.toLowerCase(), query));
+            .filter(key => rowAvailable(key, 'gnome') && searchMatches(SOURCES[key].name.toLowerCase(), query));
     }
 
     // Built again when the search changes. A move only puts the same rows in
@@ -719,14 +720,12 @@ export default class NotiPreferences extends ExtensionPreferences {
     // moves, to the other side of the row: the clicked row never leaves the
     // list, so it keeps the focus and the page keeps its place.
     _moveRow(key, delta, button) {
-        const query = this._rowsQuery ?? '';
         const before = this._shownRows();
         const at = before.indexOf(key);
         const neighbour = this._rowWidgets.get(before[at + delta])?.expander;
         if (!neighbour)
             return;
-        this._settings.set_strv('row-order', moveRow(Object.keys(SOURCES), this._settings.get_strv('row-order'), key, delta,
-            query ? before : null));
+        this._settings.set_strv('row-order', moveRow(Object.keys(SOURCES), this._settings.get_strv('row-order'), key, delta, before));
         this._rowsList.remove(neighbour);
         this._rowsList.insert(neighbour, at);
         this._setArrows();

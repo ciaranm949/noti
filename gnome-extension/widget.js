@@ -982,7 +982,7 @@ export default class NotiWidget {
         // The list's heading names the app it belongs to, underlined to match its row.
         this._dropdown.add_child(new St.Label({
             style_class: 'noti-heading', text: this._openList === 'quick' ? 'Waiting' : SOURCES[this._openList].name,
-            style: `color: ${t.accent}; text-decoration: underline;`,
+            style: `color: ${t.ui}; text-decoration: underline;`,
         }));
         // Entries that need the user come first when the list is cut off.
         const urgent = e => e.status === 'blocked' || e.status === 'done';
@@ -1826,7 +1826,7 @@ export default class NotiWidget {
             }
             this._minis[key].icon.style = `color: ${iconColor};`;
             this._minis[key].count.style = this._layout === 'strip' ? stripBadge : badge;
-            this._minis[key].box.style = this._state[key].open ? `border-bottom: 2px solid ${t.accent};` : '';
+            this._minis[key].box.style = this._state[key].open ? `border-bottom: 2px solid ${t.ui};` : '';
             for (const c of [chip, this._minis[key].chip]) {
                 if (!c)
                     continue;
@@ -2822,7 +2822,7 @@ export default class NotiWidget {
             widget.clutter_text.ellipsize = 0;
             return widget;
         };
-        const primaryStyle = `background-color: ${t.accent}; color: ${t.accentText}; border: 1px solid ${t.accent};`;
+        const primaryStyle = `background-color: ${t.ui}; color: ${t.uiText}; border: 1px solid ${t.ui};`;
         const plainStyle = `color: ${t.text}; border: 1px solid ${t.border};`;
         const button = (text, onClick, primary = false) => {
             const widget = new St.Button({

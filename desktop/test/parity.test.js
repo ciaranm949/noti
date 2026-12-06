@@ -27,7 +27,14 @@ const skipPython = python ? false : 'python3 is not installed';
 // desktop CLI on Windows does not read from HOME.
 const skipHomes = process.platform === 'win32' ? 'the Python CLI runs on Linux only' : false;
 const skipHooks = !python ? 'python3 is not installed' : (!curl ? 'curl is not installed, so the Python CLI writes another hook' : false);
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'noti-parity-'));
+// The folders made here are removed when the test file's process ends.
+const made = [];
+process.on('exit', () => made.forEach(dir => fs.rmSync(dir, {recursive: true, force: true})));
+const tmp = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-parity-'));
+    made.push(dir);
+    return dir;
+};
 
 // Runs noti-cli.py as a program in a throwaway home.
 function noti(home, args, env = {}, input = '') {

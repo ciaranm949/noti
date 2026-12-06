@@ -9,8 +9,18 @@ import path from 'node:path';
 import {Model} from '../lib/model.js';
 import {Settings} from '../lib/settings.js';
 
+// Every folder made here is removed when the test file's process ends.
+// Regression: each test left two folders behind, thousands per run.
+const made = [];
+process.on('exit', () => {
+    for (const dir of made)
+        fs.rmSync(dir, {recursive: true, force: true});
+});
+
 export function tmpDir(prefix = 'noti-model-') {
-    return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    made.push(dir);
+    return dir;
 }
 
 export class FakeAgents extends EventEmitter {

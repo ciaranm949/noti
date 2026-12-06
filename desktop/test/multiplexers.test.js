@@ -44,13 +44,13 @@ test('herdr desktop: hc connect is fed the terminal.list request and its termina
         assert.deepEqual(t.mux.agents.map(a => [a.pane, a.status, a.workspace]), [['t9', 'done', 'noti'], ['t6', 'working', 'x']]);
         assert.equal(changed, 1);
         const input = fs.readFileSync(path.join('/tmp', `noti-hc-${process.pid}.in`), 'utf8');
-        fs.rmSync(path.join('/tmp', `noti-hc-${process.pid}.in`));
         assert.equal(JSON.parse(input).method, 'terminal.list');
         assert.ok(t.calls().includes('connect'));
         // Nothing changed: no second event.
         await t.mux.poll();
         assert.equal(changed, 1);
     } finally {
+        fs.rmSync(path.join('/tmp', `noti-hc-${process.pid}.in`), {force: true});
         t.done();
     }
 });

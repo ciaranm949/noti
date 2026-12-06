@@ -84,7 +84,9 @@ const sampleMode = Boolean(selfTestDir || captureDir);
 
 if (sampleMode) {
     // A throwaway data folder, so a test never touches real settings.
-    app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'noti-selftest-')));
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-selftest-'));
+    app.setPath('userData', dataDir);
+    process.on('exit', () => fs.rmSync(dataDir, {recursive: true, force: true}));
 }
 // A second copy only tells the first to show its widget, then exits.
 // app.quit() would let startup carry on, so exit at once.

@@ -12,7 +12,14 @@ import {hookFile, setHooks} from '../cli.js';
 import {HOOK_APPS, HOOK_APP_KEYS, hasHooks, hooksOutdated} from '../shared/core/hooks.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'noti-hookupd-'));
+// The folders made here are removed when the test file's process ends.
+const made = [];
+process.on('exit', () => made.forEach(dir => fs.rmSync(dir, {recursive: true, force: true})));
+const tmp = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-hookupd-'));
+    made.push(dir);
+    return dir;
+};
 
 // What main.js updateHooks does for one app.
 function updateHooks(home, platform) {

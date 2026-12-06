@@ -6,8 +6,10 @@ import test from 'node:test';
 
 import {caretCommand} from '../lib/caret.js';
 
-test('the text cursor helper for each system', () => {
+test('the text cursor helper for each system', t => {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-bin-'));
+    // Regression: the folder was left behind on every run.
+    t.after(() => fs.rmSync(bin, {recursive: true, force: true}));
     assert.equal(caretCommand('/n', bin, 'darwin'), null, 'macOS without the built helper');
     fs.writeFileSync(path.join(bin, 'noti-caret'), '');
     assert.equal(caretCommand('/n', bin, 'darwin').file, path.join(bin, 'noti-caret'));

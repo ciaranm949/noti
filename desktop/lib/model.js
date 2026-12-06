@@ -20,7 +20,7 @@ import {eventsBetween} from '../shared/core/ics.js';
 import {jenkinsUrls, parseJenkins} from '../shared/core/jenkins.js';
 import {WEB_APPS, parseWebAppEntry} from '../shared/core/webapps.js';
 import {PROVIDER_LIST, PROVIDERS, parseProvider, providerConfigured, providerError, runProvider} from '../shared/core/providers.js';
-import {clearFinishedJobs, expireJobs, reportJob, seeJob, summarizeJobs} from '../shared/core/jobs.js';
+import {clearFinishedJobs, dropUntrackedShellJobs, expireJobs, reportJob, seeJob, summarizeJobs} from '../shared/core/jobs.js';
 import {MEETING_REMIND_MINUTES, MEETING_SOON_MINUTES, meetingWhen, upcomingMeetings} from '../shared/core/meetings.js';
 import {HOOK_ROUTES, SESSION_APPS, applyHookEvent, forgetOldSessions, herdrPanes, hookApp, hookPane, linkSessionsToHerdr, markSessionSeen, muxPanes, resolveCodexApp, seeSessionsInHerdr, summarizeApp} from '../shared/core/sessions.js';
 import {
@@ -133,6 +133,9 @@ export class Model extends EventEmitter {
         this.glow = 0;
         this.actions = new Map();
         this.config = this.loadConfig();
+        // Terminal commands an older hook reported that are not jobs now.
+        if (dropUntrackedShellJobs(this.jobs, this.config.jobs))
+            this.saveLater('jobs.json', this.jobs);
     }
 
     start() {

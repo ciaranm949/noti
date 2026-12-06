@@ -335,6 +335,9 @@ export default class NotiWidget {
         this._http = new Soup.Session({timeout: 20});
         this._sessions = this._loadMap('sessions.json');
         this._jobs = this._loadMap('jobs.json');
+        // Terminal commands an older hook reported that are not jobs now.
+        if (dropUntrackedShellJobs(this._jobs, this._config.jobs))
+            this._saveLater('jobs.json', this._jobs);
         this._hooks = Object.fromEntries(Object.keys(HOOK_PATHS).map(app => [app, false]));
         this._hooksOutdated = {...this._hooks};
         this._hookApps = {...this._hooks};

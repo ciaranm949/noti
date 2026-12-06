@@ -88,6 +88,18 @@ export function seeJob(jobs, id) {
     return true;
 }
 
+// Drops terminal commands the Jobs settings do not track, such as ones an
+// older hook reported. Returns whether any went.
+export function dropUntrackedShellJobs(jobs, settings) {
+    const options = {...JOBS_DEFAULTS, ...settings};
+    let changed = false;
+    for (const [id, job] of jobs) {
+        if (/^shell-\d+-\d+$/.test(id) && !classifyCommand(job.title, options))
+            changed = jobs.delete(id) || changed;
+    }
+    return changed;
+}
+
 // Clears every done and failed job. Returns how many went.
 export function clearFinishedJobs(jobs) {
     let count = 0;
@@ -129,9 +141,12 @@ export function reportJob(jobs, input, settings, now) {
         return {error};
     const before = jobs.get(job.id);
     const finished = job.status === 'done' || job.status === 'failed';
-    if (input.source === 'shell') {
-        const command = typeof input.title === 'string' ? input.title : '';
-        const started = Number.isFinite(input.started) ? input.started * 1000 : before?.started ?? now;
+    // Hooks from before 0.5.25, still loaded in terminals opened earlier,
+    // send no source, but their ids look like shell-PID-N. They report after
+    // 10 seconds, so with no start time a command counts as long enough.
+    if (input.source === 'shell' || /^shell-\d+-\d+$/.test(job.id)) {
+        const command = typeof input.title === 'string' ? input.title : before?.title ?? '';
+        const started = Number.isFinite(input.started) ? input.started * 1000 : before?.started ?? now - 3600 * 1000;
         const ranFor = (now - started) / 1000;
         const minSeconds = Number.isFinite(options.minSeconds) ? options.minSeconds : JOBS_DEFAULTS.minSeconds;
         // Not a build or a script, or done before it was worth showing.

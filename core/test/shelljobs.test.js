@@ -101,3 +101,20 @@ test('notify, keep and clear follow the Jobs settings', async () => {
     assert.equal(reportJob(jobs, {clear: 'running'}, {}, 0).changed, true);
     assert.ok(reportJob(jobs, null, {}, 0).error);
 });
+
+test('reports from hooks older than 0.5.25 are judged the same way', async () => {
+    const {reportJob} = await import('../jobs.js');
+    const jobs = new Map();
+    reportJob(jobs, {id: 'shell-1-1', title: 'cd x && claude --resume abc', detail: '/x'}, {}, 0);
+    reportJob(jobs, {id: 'shell-1-2', title: 'make all', detail: '/x'}, {}, 0);
+    assert.deepEqual([...jobs.keys()], ['shell-1-2']);
+    reportJob(jobs, {id: 'shell-1-2', title: 'make all', status: 'done'}, {}, 1000);
+    assert.equal(jobs.get('shell-1-2').status, 'done');
+});
+
+test('stored terminal commands that are not jobs are dropped', async () => {
+    const {dropUntrackedShellJobs} = await import('../jobs.js');
+    const jobs = new Map([['shell-1-1', {title: 'claude --resume x'}], ['shell-1-2', {title: 'cargo test'}], ['deploy', {title: 'whatever'}]]);
+    assert.equal(dropUntrackedShellJobs(jobs, {}), true);
+    assert.deepEqual([...jobs.keys()], ['shell-1-2', 'deploy']);
+});

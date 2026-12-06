@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {applyHookEvent, forgetOldSessions, herdrPanes, hookPane, linkSessionsToHerdr, markSessionSeen, seeSessionsInHerdr, summarizeApp, SESSION_FORGET_MS} from '../sessions.js';
+import {applyHookEvent, forgetOldSessions, herdrCorePanes, herdrPanes, hookPane, linkSessionsToHerdr, markSessionSeen, seeSessionsInHerdr, summarizeApp, SESSION_FORGET_MS} from '../sessions.js';
 
 const event = (name, extra = {}) => ({hook_event_name: name, session_id: 's1', cwd: '/home/u/src/api', ...extra});
 
@@ -78,6 +78,26 @@ test('the herdr pane counts only from the herdr session Noti watches', () => {
     assert.equal(hookPane('w1:p1', '/tmp/other.sock', watched), '');
     assert.equal(hookPane('', watched, watched), '');
     assert.equal(hookPane(undefined, undefined, watched), '');
+});
+
+test('a session in a herdr desktop terminal is left out of its row', () => {
+    const watched = '/tmp/herdr.sock';
+    assert.equal(hookPane('', '', watched, 't9'), 'hc:t9');
+    assert.equal(hookPane('w1:p1', '', watched, 't9'), 'w1:p1');
+    const sessions = new Map();
+    applyHookEvent(sessions, 'claude', {session_id: 'a', hook_event_name: 'Stop', cwd: '/w'}, 1000, hookPane('', '', watched, 't9'));
+    applyHookEvent(sessions, 'codex', {session_id: 'b', hook_event_name: 'Stop', cwd: '/w'}, 1000, hookPane('', '', watched, 't3'));
+    applyHookEvent(sessions, 'claude', {session_id: 'c', hook_event_name: 'Stop', cwd: '/w'}, 1000, '');
+    const agents = [
+        {source: 'herdr-core', machine: null, pane: 't9', agent: 'claude-code', cwd: '/w'},
+        {source: 'herdr-core', machine: null, pane: 't3', agent: 'codex', cwd: '/w'},
+        {source: 'herdr-core', machine: 'box', pane: 'box/t9', agent: 'claude-code', cwd: '/w'},
+        {source: 'orca', machine: null, pane: 't9', agent: 'claude', cwd: '/w'},
+    ];
+    const open = herdrPanes(herdrCorePanes(agents));
+    assert.deepEqual([...open].sort(), ['claude|hc:t9', 'codex|hc:t3']);
+    assert.deepEqual(summarizeApp(sessions, 'claude', open).sessions.map(s => s.key), ['claude|c']);
+    assert.equal(summarizeApp(sessions, 'codex', open).sessions.length, 0);
 });
 
 test('a session open in herdr is left out of its row, and shown again once its pane is gone', () => {

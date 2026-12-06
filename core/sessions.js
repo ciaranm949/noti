@@ -154,10 +154,29 @@ function statusFor(payload, fallbackEvent) {
 // The herdr pane a hook came from, or ''. The hook sends the pane and herdr
 // socket from its environment. A pane belongs to the herdr session whose
 // socket it names, so it counts only for the default session Noti watches.
-export function hookPane(pane, socket, herdrSocket) {
+// Outside herdr's TUI, terminal is the herdr desktop terminal the hook ran
+// in, kept as "hc:" and its address to match herdrCorePanes.
+export function hookPane(pane, socket, herdrSocket, terminal = '') {
     const id = String(pane ?? '').trim().slice(0, 100);
     const from = String(socket ?? '').trim();
-    return id && (!from || from === herdrSocket) ? id : '';
+    if (id && (!from || from === herdrSocket))
+        return id;
+    const address = String(terminal ?? '').trim().slice(0, 100);
+    return address ? `hc:${address}` : '';
+}
+
+// herdr desktop names some agents differently from Noti's rows.
+const HERDR_CORE_APPS = {'claude-code': 'claude'};
+
+// herdr desktop's agents on this computer in the form herdrPanes takes: the
+// app as Noti names it, and the terminal as hookPane keeps it.
+export function herdrCorePanes(agents) {
+    return agents.filter(a => a.source === 'herdr-core' && a.machine === null).map(a => ({
+        machine: null,
+        agent: HERDR_CORE_APPS[a.agent] ?? a.agent,
+        pane: `hc:${a.pane}`,
+        cwd: a.cwd,
+    }));
 }
 
 // Applies one hook event to the sessions map, keyed by app and session id.

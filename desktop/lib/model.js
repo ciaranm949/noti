@@ -22,7 +22,7 @@ import {WEB_APPS, parseWebAppEntry} from '../shared/core/webapps.js';
 import {PROVIDER_LIST, PROVIDERS, parseProvider, providerConfigured, providerError, runProvider} from '../shared/core/providers.js';
 import {expireJobs, parseJob, seeJob, setJob, summarizeJobs} from '../shared/core/jobs.js';
 import {MEETING_REMIND_MINUTES, MEETING_SOON_MINUTES, meetingWhen, upcomingMeetings} from '../shared/core/meetings.js';
-import {HOOK_ROUTES, SESSION_APPS, applyHookEvent, forgetOldSessions, herdrPanes, hookApp, hookPane, linkSessionsToHerdr, markSessionSeen, resolveCodexApp, seeSessionsInHerdr, summarizeApp} from '../shared/core/sessions.js';
+import {HOOK_ROUTES, SESSION_APPS, applyHookEvent, forgetOldSessions, herdrCorePanes, herdrPanes, hookApp, hookPane, linkSessionsToHerdr, markSessionSeen, resolveCodexApp, seeSessionsInHerdr, summarizeApp} from '../shared/core/sessions.js';
 import {
     digestDue, digestText, dndActive, isSnoozed, mayAlert, mostUrgent, orderRows, pruneSnoozed, quietActive, snoozeEnd, waitingRows,
 } from '../shared/core/qol.js';
@@ -409,7 +409,7 @@ export class Model extends EventEmitter {
         }
     }
 
-    // herdr is the HERDR_PANE_ID and HERDR_SOCKET_PATH the hook ran with.
+    // herdr is the HERDR_PANE_ID, HERDR_SOCKET_PATH and HC_TERMINAL_ID the hook ran with.
     // event is the hook event named in the URL, for agents that do not send it.
     // Codex hooks are filed under codex or chatgpt by the session's rollout file.
     onHook(route, payload, herdr = {}, event = '') {
@@ -418,7 +418,7 @@ export class Model extends EventEmitter {
         const app = route === 'codex'
             ? resolveCodexApp(this.codexApps, this.sessions, payload, p => readCodexMeta(p, this.host.home))
             : route;
-        const pane = hookPane(herdr.pane, herdr.socket, this.herdr.socketPath());
+        const pane = hookPane(herdr.pane, herdr.socket, this.herdr.socketPath(), herdr.terminal);
         if (applyHookEvent(this.sessions, app, payload, Date.now(), pane, event)) {
             this.seeHerdrSessions();
             this.saveLater('sessions.json', this.sessions);
@@ -427,9 +427,15 @@ export class Model extends EventEmitter {
         return true;
     }
 
+    // The agents herdr's TUI and herdr desktop show on this computer.
+    herdrLocal() {
+        return [...this.herdr.local, ...herdrCorePanes(this.agents.agents)];
+    }
+
     seeHerdrSessions() {
-        const linked = linkSessionsToHerdr(this.sessions, this.herdr.local);
-        if (seeSessionsInHerdr(this.sessions, herdrPanes(this.herdr.local)) || linked)
+        const local = this.herdrLocal();
+        const linked = linkSessionsToHerdr(this.sessions, local);
+        if (seeSessionsInHerdr(this.sessions, herdrPanes(local)) || linked)
             this.saveLater('sessions.json', this.sessions);
     }
 
@@ -872,7 +878,7 @@ export class Model extends EventEmitter {
     summary(key) {
         if (SESSION_APPS[key]) {
             // Sessions open in herdr are in the Agents row. Without herdr the list is empty and every session shows here.
-            const summary = summarizeApp(this.sessions, key, herdrPanes(this.herdr.local));
+            const summary = summarizeApp(this.sessions, key, herdrPanes(this.herdrLocal()));
             // The ChatGPT row appears with its first session; it shares Codex's hooks.
             const connected = key !== 'chatgpt' && this.hooks[hookApp(key)];
             return connected || summary.sessions.length > 0 ? summary : null;

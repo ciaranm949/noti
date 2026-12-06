@@ -152,7 +152,7 @@ export class Server {
             if (!this.allowed(req, res))
                 return;
             try {
-                const herdr = {pane: req.headers['x-herdr-pane'], socket: req.headers['x-herdr-socket']};
+                const herdr = {pane: req.headers['x-herdr-pane'], socket: req.headers['x-herdr-socket'], terminal: req.headers['x-hc-terminal']};
                 // A third part names the event, for agents whose payload does not.
                 this.reply(res, this.model.onHook(parts[1], await this.body(req) ?? {}, herdr, parts[2] ?? '') ? 204 : 404);
             } catch (_e) {

@@ -746,7 +746,7 @@ export default class NotiWidget {
     _summary(key) {
         if (SESSION_APPS[key]) {
             // Sessions open in herdr are in the Agents row. Without herdr the list is empty and every session shows here.
-            const summary = summarizeApp(this._sessions, key, herdrPanes(this._localAgents));
+            const summary = summarizeApp(this._sessions, key, herdrPanes(this._herdrLocal()));
             // The ChatGPT row appears with its first session; it shares Codex's hooks.
             const connected = key !== 'chatgpt' && this._hooks[hookApp(key)];
             return connected || summary.sessions.length > 0 ? summary : null;
@@ -2506,7 +2506,7 @@ export default class NotiWidget {
             return;
         const [, , route, event = ''] = path.split('/');
         const headers = msg.get_request_headers();
-        const pane = hookPane(headers.get_one('X-Herdr-Pane'), headers.get_one('X-Herdr-Socket'), herdrSocketPath());
+        const pane = hookPane(headers.get_one('X-Herdr-Pane'), headers.get_one('X-Herdr-Socket'), herdrSocketPath(), headers.get_one('X-Hc-Terminal'));
         try {
             const payload = this._readBody(msg);
             if (!HOOK_ROUTES.includes(route) || !payload || typeof payload !== 'object') {
@@ -2571,8 +2571,8 @@ export default class NotiWidget {
                 // Not set up yet.
             }
             this._hooks[app] = text.includes(`${HOOK_MARK}${app}`);
-            // Hooks from before they sent the herdr pane.
-            this._hooksOutdated[app] = this._hooks[app] && !text.includes('X-Herdr-Pane');
+            // Hooks from before they sent the herdr desktop terminal.
+            this._hooksOutdated[app] = this._hooks[app] && !text.includes('X-Hc-Terminal');
         }
         const home = GLib.get_home_dir();
         for (const [app, parts] of Object.entries(HOOK_DIRS))
@@ -2600,9 +2600,15 @@ export default class NotiWidget {
         this._checkHooks();
     }
 
+    // The agents herdr's TUI and herdr desktop show on this computer.
+    _herdrLocal() {
+        return [...this._localAgents, ...herdrCorePanes(this._muxes.flatMap(m => m.agents))];
+    }
+
     _seeHerdrSessions() {
-        const linked = linkSessionsToHerdr(this._sessions, this._localAgents);
-        if (seeSessionsInHerdr(this._sessions, herdrPanes(this._localAgents)) || linked)
+        const local = this._herdrLocal();
+        const linked = linkSessionsToHerdr(this._sessions, local);
+        if (seeSessionsInHerdr(this._sessions, herdrPanes(local)) || linked)
             this._saveLater('sessions.json', this._sessions);
     }
 

@@ -39,9 +39,10 @@ export const HOOK_APPS = {
 };
 export const HOOK_APP_KEYS = Object.keys(HOOK_APPS);
 
-// Hooks also send the herdr pane they run in, so a session open in herdr
-// is shown once, in herdr's row. Empty outside herdr.
-export const HERDR_HEADERS = `-H "X-Herdr-Pane: $HERDR_PANE_ID" -H "X-Herdr-Socket: $HERDR_SOCKET_PATH"`;
+// Hooks also send the herdr TUI pane or herdr desktop terminal they run in,
+// so a session open in herdr is shown once, in the Agents row. Empty outside
+// herdr.
+export const HERDR_HEADERS = `-H "X-Herdr-Pane: $HERDR_PANE_ID" -H "X-Herdr-Socket: $HERDR_SOCKET_PATH" -H "X-Hc-Terminal: $HC_TERMINAL_ID"`;
 
 // The command a hook runs: post the event and never hold the agent up.
 // Windows ships curl.exe; naming the .exe skips PowerShell's curl alias, and
@@ -134,6 +135,7 @@ export const NotiPlugin = async ({directory}) => {
                 'Content-Type': 'application/json',
                 'X-Herdr-Pane': process.env.HERDR_PANE_ID ?? '',
                 'X-Herdr-Socket': process.env.HERDR_SOCKET_PATH ?? '',
+                'X-Hc-Terminal': process.env.HC_TERMINAL_ID ?? '',
             },
             body: JSON.stringify({session_id: sessionId, cwd: directory, hook_event_name: event}),
             signal: AbortSignal.timeout(2000),
@@ -172,9 +174,9 @@ export function hasHooks(text, app) {
     return String(text ?? '').includes(`${HOOK_MARK}${app}`);
 }
 
-// Hooks written by a version before the herdr pane was sent.
+// Hooks written by a version before the herdr desktop terminal was sent.
 export function hooksOutdated(text, app, platform) {
-    return platform !== 'win32' && hasHooks(text, app) && !String(text).includes('X-Herdr-Pane');
+    return platform !== 'win32' && hasHooks(text, app) && !String(text).includes('X-Hc-Terminal');
 }
 
 // Codex runs hooks only with the hooks feature on in config.toml. Returns

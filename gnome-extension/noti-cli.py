@@ -70,6 +70,7 @@ export const NotiPlugin = async ({directory}) => {
                 'Content-Type': 'application/json',
                 'X-Herdr-Pane': process.env.HERDR_PANE_ID ?? '',
                 'X-Herdr-Socket': process.env.HERDR_SOCKET_PATH ?? '',
+                'X-Hc-Terminal': process.env.HC_TERMINAL_ID ?? '',
             },
             body: JSON.stringify({session_id: sessionId, cwd: directory, hook_event_name: event}),
             signal: AbortSignal.timeout(2000),
@@ -131,9 +132,11 @@ def hook_command(app, event=''):
     target = f'{app}/{event}' if event else app
     curl = shutil.which('curl')
     if curl:
-        # The herdr pane, so a session open in herdr is shown once, in herdr's row.
+        # The herdr pane or herdr desktop terminal, so a session open in herdr
+        # is shown once, in the Agents row.
         post = (f"curl -s -m 2 -H 'X-Noti: 1' -H 'Content-Type: application/json' "
                 f'-H "X-Herdr-Pane: $HERDR_PANE_ID" -H "X-Herdr-Socket: $HERDR_SOCKET_PATH" '
+                f'-H "X-Hc-Terminal: $HC_TERMINAL_ID" '
                 f"--data-binary @- http://{HOOK_MARK}{target} >/dev/null 2>&1 || true")
     else:
         post = f"python3 {pathlib.Path(__file__).resolve()} hook {app} {event} >/dev/null 2>&1 || true"
@@ -470,7 +473,8 @@ def main():
         try:
             payload = json.loads(sys.stdin.read() or '{}')
             herdr = {'X-Herdr-Pane': os.environ.get('HERDR_PANE_ID', ''),
-                     'X-Herdr-Socket': os.environ.get('HERDR_SOCKET_PATH', '')}
+                     'X-Herdr-Socket': os.environ.get('HERDR_SOCKET_PATH', ''),
+                     'X-Hc-Terminal': os.environ.get('HC_TERMINAL_ID', '')}
             request('POST', f'/hook/{args.app}' + (f'/{args.event}' if args.event else ''), payload, timeout=2, headers=herdr)
         except (ValueError, urllib.error.URLError, OSError):
             pass

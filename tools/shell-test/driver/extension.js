@@ -779,11 +779,15 @@ export default class ShotsDriver extends Extension {
             {id: 't2', title: 'Review quote', url: '', status: 'waiting', due: now + 3600000},
         ]};
         ext._badges = new Map([['noti-sample-chat.desktop', {count: 3, visible: true}], ['noti-sample-mail.desktop', {count: 1, visible: true}]]);
-        const meeting = (title, inMinutes, length) => ({
-            title, start: now + inMinutes * 60000, end: now + (inMinutes + length) * 60000, allDay: false, cancelled: false,
+        // Meetings are listed for today only, so late in the day they have already started.
+        const endOfDay = new Date(now);
+        endOfDay.setHours(23, 59, 59, 0);
+        const late = endOfDay.getTime() - now < 4 * 3600000;
+        const meeting = (title, inMinutes, length, startedMinutesAgo) => ({
+            title, start: now + (late ? -startedMinutesAgo : inMinutes) * 60000, end: now + ((late ? -startedMinutesAgo : inMinutes) + length) * 60000, allDay: false, cancelled: false,
             location: '', url: '', description: 'Join: https://teams.microsoft.com/l/meetup-join/sample',
         });
-        ext._icsEvents = new Map([['sample', [meeting('Design review', 12, 30), meeting('Sprint planning', 180, 60)]]]);
+        ext._icsEvents = new Map([['sample', [meeting('Design review', 12, 30, 10), meeting('Sprint planning', 180, 60, 5)]]]);
         ext._providerData = {
             sentry: {attention: 2, working: 0, items: [
                 {id: 's1', title: 'TypeError in checkout', note: '42× · web', status: 'failed', url: ''},

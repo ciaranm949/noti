@@ -57,11 +57,15 @@ export function loadSample(model) {
         {id: 't1', title: 'Send invoice', url: '', status: 'failed', due: now - 86400000},
         {id: 't2', title: 'Review quote', url: '', status: 'waiting', due: now + 3600000},
     ]};
-    const meeting = (title, inMinutes, length) => ({
-        title, start: now + inMinutes * 60000, end: now + (inMinutes + length) * 60000, allDay: false, cancelled: false,
+    // Meetings are listed for today only, so late in the day they have already started.
+    const endOfDay = new Date(now);
+    endOfDay.setHours(23, 59, 59, 0);
+    const late = endOfDay.getTime() - now < 4 * 3600000;
+    const meeting = (title, inMinutes, length, startedMinutesAgo) => ({
+        title, start: now + (late ? -startedMinutesAgo : inMinutes) * 60000, end: now + ((late ? -startedMinutesAgo : inMinutes) + length) * 60000, allDay: false, cancelled: false,
         location: '', url: '', description: 'Join: https://teams.microsoft.com/l/meetup-join/sample',
     });
-    model.icsEvents = new Map([['sample', [meeting('Design review', 12, 30), meeting('Sprint planning', 180, 60)]]]);
+    model.icsEvents = new Map([['sample', [meeting('Design review', 12, 30, 10), meeting('Sprint planning', 180, 60, 5)]]]);
     model.herdr.missing = false;
     model.herdr.local = [
         {machine: null, pane: 'p1', status: 'blocked', completion: null, focused: false, workspace: 'noti'},

@@ -321,7 +321,9 @@ export async function selfTest(noti, dir) {
         app.focus({steal: true});
         box.focus();
         await box.webContents.executeJavaScript('(() => { const t = document.getElementById("t"); t.focus(); t.setSelectionRange(5, 5); })()');
-        const watcher = new CaretWatcher(command);
+        // The helper ignores Noti's own windows, and this text box is one,
+        // so the test runs it as if Noti had no pid.
+        const watcher = new CaretWatcher({file: command.file, args: command.args.map(a => a === String(process.pid) ? '0' : a)});
         watcher.start();
         const wait = async (test, ms) => {
             for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {

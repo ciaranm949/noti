@@ -15,6 +15,8 @@ export function sandbox() {
         fs.mkdirSync(dir, {recursive: true});
     const saved = {HOME: process.env.HOME, PATH: process.env.PATH, USERPROFILE: process.env.USERPROFILE};
     process.env.HOME = home;
+    // Windows takes the home folder from USERPROFILE.
+    process.env.USERPROFILE = home;
     process.env.PATH = [bin, '/usr/bin', '/bin'].join(path.delimiter);
     return {
         root, home, bin, data,

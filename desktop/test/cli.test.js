@@ -37,7 +37,7 @@ async function fakeNoti({jobs = [], reject = null} = {}) {
 function noti(args, {port, home, env = {}, input = ''} = {}) {
     return new Promise(resolve => {
         const child = spawn(process.execPath, [CLI, ...args], {
-            env: {PATH: process.env.PATH, HOME: home, SHELL: '/bin/zsh', NOTI_PORT: String(port ?? 1), ...env},
+            env: {PATH: process.env.PATH, HOME: home, USERPROFILE: home, SHELL: '/bin/zsh', NOTI_PORT: String(port ?? 1), ...env},
         });
         let stdout = '';
         let stderr = '';

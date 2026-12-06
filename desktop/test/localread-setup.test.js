@@ -63,7 +63,7 @@ test('the shell hook goes in the right startup file for each shell and system', 
     assert.equal(currentShell('/h', {}, 'linux'), null);
 });
 
-test('macOS bash uses the first login file that exists, so a new .bash_profile never hides .profile', () => {
+test('macOS bash uses the first login file that exists, so a new .bash_profile never hides .profile', posix, () => {
     const box = sandbox();
     try {
         fs.writeFileSync(path.join(box.home, '.profile'), '');

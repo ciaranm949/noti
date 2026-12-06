@@ -68,6 +68,9 @@ export class Multiplexer extends EventEmitter {
         this.watchTimer = null;
         this.watcher?.kill();
         this.watcher = null;
+        // A stopped program shows nothing.
+        this.agents = [];
+        this.running = false;
     }
 
     async list(bin) {
@@ -88,7 +91,11 @@ export class Multiplexer extends EventEmitter {
             this.missing = !bin;
             if (!bin)
                 throw new Error('not installed');
-            this.agents = (await this.list(bin)).filter(a => !a.pid || alive(a.pid));
+            const listing = (await this.list(bin)).filter(a => !a.pid || alive(a.pid));
+            // Stopped while the command ran.
+            if (this.stopped)
+                return;
+            this.agents = listing;
             this.running = true;
             listed = true;
             this.watch(bin);

@@ -100,6 +100,10 @@
       <default>[]</default>
       <summary>Row keys in the order the widget shows them</summary>
     </key>
+    <key name="multiplexer" type="s">
+      <default>'auto'</default>
+      <summary>The one program that runs your coding agents: auto, none, herdr-core, herdr-tui, orca, agent-deck, cmux or rex</summary>
+    </key>
     <key name="digest" type="b">
       <default>false</default>
       <summary>Send one notification a day with what came in</summary>

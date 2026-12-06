@@ -86,6 +86,7 @@ const SETTING_KEYS = {
     borderColor: {'border-color': v => v},
     lockedBorderColor: {'locked-border-color': v => v},
     colorIcons: {'color-icons': v => v},
+    multiplexer: {multiplexer: v => v},
 };
 
 function between(text, from, to) {

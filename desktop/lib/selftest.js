@@ -68,6 +68,8 @@ export function loadSample(model) {
         {machine: null, pane: 'p2', status: 'working', completion: null, focused: false, workspace: 'website'},
     ];
     model.herdr.localLoaded = true;
+    // The Agents row shows herdr's TUI in the sample.
+    model.agents.active = 'herdr-tui';
     model.herdr.merge();
     model.desktop.supported = true;
     model.desktop.open = () => {};
@@ -264,6 +266,73 @@ export async function selfTest(noti, dir) {
         const drawn = /Agents|Connect/.test(text);
         noti.settingsWindow.close();
         report('settings', saved && mode === 0o600 && live && drawn, `saved=${saved} mode=${mode.toString(8)} live=${live} page drawn=${drawn}`);
+    });
+
+    // Settings, Agents, Your multiplexer: picking a program in the page makes it the only one
+    // in use. The programs are stubs that count their starts and stops, so nothing real runs.
+    await attempt('multiplexer choice', async () => {
+        const agents = noti.agents;
+        const programs = [model.herdr, ...agents.muxes];
+        const counts = new Map(programs.map(p => [p, {started: 0, stopped: 0}]));
+        for (const p of programs) {
+            p.start = () => counts.get(p).started++;
+            p.stop = () => counts.get(p).stopped++;
+        }
+        // Every program counts as installed, so "auto" has something to find.
+        model.herdr.herdr = () => '/bin/fake';
+        for (const mux of agents.muxes)
+            mux.bin = () => '/bin/fake';
+        const activeBefore = agents.active;
+        const settingBefore = settings.get('multiplexer');
+        settings.set('multiplexer', 'auto');
+        agents.stop();
+        agents.start();
+        const started = () => programs.filter(p => counts.get(p).started > counts.get(p).stopped);
+        const pick = async value => {
+            await noti.settingsWindow.webContents.executeJavaScript(`(() => {
+                const select = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === 'auto'));
+                select.value = ${JSON.stringify(value)};
+                select.dispatchEvent(new Event('change'));
+            })()`);
+            await sleep(900);
+            return noti.settingsWindow.webContents.executeJavaScript('document.getElementById("page").innerText');
+        };
+        let auto = false;
+        let only = false;
+        let shown = false;
+        let cardStates = false;
+        let off = false;
+        try {
+            auto = started().length === 1 && agents.active === agents.choice();
+            // The settings window of the last check may still be closing.
+            await sleep(500);
+            noti.openSettings('agents');
+            await sleep(900);
+            const chosen = agents.muxes.find(m => m.spec.key === 'orca');
+            const text = await pick('orca');
+            only = settings.get('multiplexer') === 'orca' && agents.active === 'orca' && started().length === 1 && started()[0] === chosen;
+            shown = text.includes('Your multiplexer') && text.includes('Orca');
+            const cards = noti.integrationCards();
+            cardStates = cards.filter(c => c.key === 'orca').every(c => c.text !== 'not used')
+                && cards.filter(c => ['herdr-tui', 'herdr-core', 'cmux', 'agent-deck', 'rex'].includes(c.key)).every(c => c.text === 'not used');
+            const none = await pick('none');
+            off = settings.get('multiplexer') === 'none' && agents.active === null && started().length === 0 && !agents.available && none.includes('No multiplexer is used');
+        } finally {
+            noti.settingsWindow.close();
+            // Back to how the sample was.
+            agents.stop();
+            for (const p of programs) {
+                delete p.start;
+                delete p.stop;
+            }
+            delete model.herdr.herdr;
+            for (const mux of agents.muxes)
+                delete mux.bin;
+            settings.set('multiplexer', settingBefore);
+            agents.active = activeBefore;
+            agents.update();
+        }
+        report('multiplexer choice', auto && only && shown && cardStates && off, `auto=${auto} only orca=${only} page=${shown} cards=${cardStates} none=${off}`);
     });
 
     // The rows page: the arrows reorder, the page shows the new order at

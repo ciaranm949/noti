@@ -38,6 +38,9 @@ export const DEFAULT_SETTINGS = {
     dodgeTyping: true,
     digest: {on: false, hour: 17, last: ''},
     theme: 'dark',
+    // The one program Noti takes agents from: "auto", "none" or a key from
+    // MULTIPLEXER_CHOICES in core/multiplexers.js.
+    multiplexer: 'auto',
     // Tint each app's icon in its brand colour. Off keeps the theme's colours.
     colorIcons: false,
     // WhatsApp is off until switched on in its settings page.

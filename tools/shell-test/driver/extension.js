@@ -49,7 +49,8 @@ export default class ShotsDriver extends Extension {
         Main.overview.hide();
 
         let ext = null;
-        for (let i = 0; i < 80 && !(ext?._localAgents?.length && ext?._remotes?.get('laptop')?.agents?.length); i++) {
+        // "auto" picks the herdr desktop app, whose fake hc lists two agents.
+        for (let i = 0; i < 80 && !(ext?._muxKey === 'herdr-core' && ext?._agents?.length === 2); i++) {
             ext = Main.extensionManager.lookup(TARGET)?.stateObj?._impl ?? null;
             await sleep(250);
         }
@@ -128,9 +129,9 @@ export default class ShotsDriver extends Extension {
         report(`welcome test: ${await this._welcomeTest(ext, click, shot)}`);
 
         await click(ext._rows.agents.row);
-        // The app's heading, herdr's two machine headers and six agents,
-        // and the fake herdr desktop's header and two agents.
-        const opened = ext._openList === 'agents' && ext._dropdown.visible && ext._dropdown.get_n_children() === 12;
+        // The app's heading and the two agents of the one program in use,
+        // the fake herdr desktop, without a group header.
+        const opened = ext._openList === 'agents' && ext._dropdown.visible && ext._dropdown.get_n_children() === 3;
         await click(ext._rows.agents.row);
         const closed = !ext._openList && !ext._dropdown.visible;
         report(`click test: ${opened && closed ? 'PASS' : 'FAIL'} (opened=${opened}, closed again=${closed})`);
@@ -379,15 +380,23 @@ export default class ShotsDriver extends Extension {
         report(`seen test: ${ok ? 'PASS' : 'FAIL'} (before=${before}, after=${after}, kept=${kept}, new=${fresh}, failed again=${again}, request cleared=${cleared}, system ${systemNew}/${systemSeen}/${systemBack}, badge ignore=${ignoredAlike}, corner y=${cornerY} drag y=${dragged} work area y=${area.y})`);
     }
 
-    // The fake hc's agents show in their own group of the Agents row, and
-    // clicking one asks the fake herdr-app to show it and marks it seen.
+    // Only the chosen program is used. "auto" picks the fake herdr desktop (hc):
+    // its agents show, and clicking one asks the fake herdr-app to show it and
+    // marks it seen. herdr's TUI (the fake herdr) has agents too, but runs no
+    // command until it is chosen. "none" empties the Agents row.
     async _multiplexerTest(ext) {
         const mux = ext._muxes.find(m => m.spec.key === 'herdr-core');
-        for (let i = 0; i < 40 && !(mux?.running && mux.agents.length === 2); i++)
-            await sleep(250);
-        const statuses = (mux?.agents ?? []).map(a => `${a.pane}=${a.status}`).join(',');
+        const waitFor = async done => {
+            for (let i = 0; i < 40 && !done(); i++)
+                await sleep(250);
+        };
+        const setting = ext._settings;
+        await waitFor(() => mux.running && mux.agents.length === 2);
+        const chosenAuto = ext._muxKey === 'herdr-core' && setting.get_string('multiplexer') === 'auto';
+        const statuses = mux.agents.map(a => `${a.pane}=${a.status}`).join(',');
         const inRow = ext._agents.some(a => a.source === 'herdr-core');
-        const group = (ext._listFor('agents') ?? []).find(g => g.title === 'herdr desktop');
+        const onlyOne = ext._agents.every(a => a.source === 'herdr-core') && ext._localAgents.length === 0 && ext._remotes.size === 0;
+        const group = (ext._listFor('agents') ?? []).find(g => g.items.some(i => i.text === 'App'));
         const item = group?.items.find(i => i.text === 'App');
         item?.action();
         await sleep(800);
@@ -399,10 +408,30 @@ export default class ShotsDriver extends Extension {
         }
         const focused = log.includes('do agent.focus --terminal t1');
         await ext._pollMux(mux);
-        const seen = mux?.agents.find(a => a.pane === 't1')?.status === 'idle';
-        const watching = Boolean(mux?.watcher);
-        const ok = statuses === 't1=done,t2=working' && inRow && Boolean(group) && focused && seen && watching;
-        return `${ok ? 'PASS' : 'FAIL'} (agents=${statuses || 'none'}, in row=${inRow}, group=${Boolean(group)}, focused=${focused}, seen=${seen}, watching=${watching})`;
+        const seen = mux.agents.find(a => a.pane === 't1')?.status === 'idle';
+        const watching = Boolean(mux.watcher);
+
+        // Choosing herdr's TUI stops the desktop app and starts the TUI.
+        setting.set_string('multiplexer', 'herdr-tui');
+        await waitFor(() => ext._localAgents.length === 4 && ext._remotes.get('laptop')?.agents?.length === 2);
+        const tui = ext._muxKey === 'herdr-tui' && ext._agents.length === 6 && ext._agents.every(a => a.source !== 'herdr-core') &&
+            mux.agents.length === 0 && !mux.watcher;
+
+        // None leaves the Agents row empty and every program stopped.
+        setting.set_string('multiplexer', 'none');
+        await sleep(500);
+        const none = ext._muxKey === null && ext._agents.length === 0 && ext._localAgents.length === 0 && ext._remotes.size === 0 &&
+            ext._muxes.every(m => m.agents.length === 0 && !m.running && !m.watcher) && ext._listFor('agents') === null &&
+            ext._rowState('agents').available === false;
+
+        // Back to auto: the desktop app again, as the later tests expect.
+        setting.set_string('multiplexer', 'auto');
+        await waitFor(() => mux.running && mux.agents.length === 2 && mux.watcher);
+        const back = ext._muxKey === 'herdr-core' && mux.agents.length === 2 && ext._localAgents.length === 0;
+
+        const ok = chosenAuto && statuses === 't1=done,t2=working' && inRow && onlyOne && Boolean(group) && focused && seen && watching && tui && none && back;
+        return `${ok ? 'PASS' : 'FAIL'} (auto picks herdr desktop=${chosenAuto}, agents=${statuses || 'none'}, in row=${inRow}, only it=${onlyOne}, group=${Boolean(group)}, ` +
+            `focused=${focused}, seen=${seen}, watching=${watching}, herdr TUI only=${tui}, none empties=${none}, auto again=${back})`;
     }
 
     // The welcome panel opens by itself on the first run. Its tour shows

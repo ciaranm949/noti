@@ -1,5 +1,5 @@
-// The Agents row: how Agents merges herdr's TUI and the other programs, and how
-// Multiplexer keeps its seen marks across focus and failed polls.
+// The Agents row: how Agents uses the one program in use, out of herdr's TUI
+// and the others, and how Multiplexer keeps its seen marks across focus and failed polls.
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import fs from 'node:fs';
@@ -9,6 +9,7 @@ import test from 'node:test';
 
 import {Agents} from '../lib/agents.js';
 import {Multiplexer} from '../lib/multiplexers.js';
+import {Settings} from '../lib/settings.js';
 import {seenKey} from '../shared/core/multiplexers.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'noti-agentsrow-'));
@@ -20,8 +21,10 @@ class FakeHerdr extends EventEmitter {
         Object.assign(this, {agents, missing, machines, started: 0, stopped: 0, focused: []});
     }
 
+    // The herdr binary: found unless missing.
+    herdr() { return this.missing ? null : '/bin/herdr'; }
     start() { this.started++; }
-    stop() { this.stopped++; }
+    stop() { this.stopped++; this.agents = []; }
     groups() {
         return [{machine: null, title: 'This computer', online: true, agents: this.agents.filter(a => !a.machine)},
             ...this.machines.map(m => ({machine: m, title: m, online: true, agents: this.agents.filter(a => a.machine === m)}))];
@@ -31,80 +34,169 @@ class FakeHerdr extends EventEmitter {
 }
 
 class FakeMux extends EventEmitter {
-    constructor(key, name, agents = [], running = true) {
+    constructor(key, name, agents = [], running = true, installed = true) {
         super();
-        Object.assign(this, {spec: {key, name}, agents, running, focused: []});
+        Object.assign(this, {spec: {key, name}, agents, running, installed, started: 0, stopped: 0, focused: []});
     }
 
-    start() {}
-    stop() {}
+    bin() { return this.installed ? '/bin/fake' : null; }
+    start() { this.started++; }
+    stop() { this.stopped++; this.agents = []; this.running = false; }
     async focus(a) { this.focused.push(a); }
 }
 
-test('Agents merges every program, sorted by status, and counts attention and working', () => {
+// An Agents that has been started, so its program is in use.
+function startedAgents(herdr, muxes, setting = 'auto') {
+    const agents = new Agents(herdr, muxes, setting);
+    agents.start();
+    return agents;
+}
+
+test('Agents shows the agents of the program in use, sorted by status, and counts attention and working', () => {
     const herdr = new FakeHerdr([agent({pane: 'h1', status: 'idle'}), agent({pane: 'h2', status: 'working'})]);
-    const mux = new FakeMux('orca', 'Orca', [agent({pane: 'o1', status: 'blocked'}), agent({pane: 'o2', status: 'done'})]);
-    const agents = new Agents(herdr, [mux]);
+    const mux = new FakeMux('orca', 'Orca', [agent({pane: 'o1', status: 'idle'}), agent({pane: 'o2', status: 'done'}), agent({pane: 'o3', status: 'blocked'})]);
+    const agents = startedAgents(herdr, [mux], 'orca');
+    agents.stop();
+    agents.start();
     let changes = 0;
     agents.on('changed', () => changes++);
-    agents.update();
-    assert.equal(agents.agents.length, 4);
-    assert.equal(agents.agents.at(-1).status, 'idle');
-    assert.deepEqual(agents.attention.map(a => a.pane).sort(), ['o1', 'o2']);
-    assert.equal(agents.working, 1);
-    // A program's own change event refreshes the merge.
+    // stop() cleared the program, so give it agents again.
+    mux.agents = [agent({pane: 'o1', status: 'idle'}), agent({pane: 'o2', status: 'done'}), agent({pane: 'o3', status: 'blocked'})];
+    mux.emit('changed');
+    assert.deepEqual(agents.agents.map(a => a.pane), ['o3', 'o2', 'o1']);
+    assert.deepEqual(agents.attention.map(a => a.pane).sort(), ['o2', 'o3']);
+    assert.equal(agents.working, 0);
+    // herdr's own change does not add its agents: it is not the one in use.
+    herdr.emit('changed');
+    assert.deepEqual(agents.agents.map(a => a.pane), ['o3', 'o2', 'o1']);
     mux.agents = [];
     mux.emit('changed');
-    assert.equal(agents.agents.length, 2);
-    herdr.agents = [];
-    herdr.emit('changed');
     assert.equal(agents.agents.length, 0);
     assert.equal(changes, 3);
 });
 
-test('Agents starts and stops every program', () => {
+test('Agents starts only the program in use and none of the others', () => {
     const herdr = new FakeHerdr();
-    let started = 0;
-    const mux = new FakeMux('cmux', 'cmux');
-    mux.start = () => started++;
-    const agents = new Agents(herdr, [mux]);
-    agents.start();
+    const orca = new FakeMux('orca', 'Orca');
+    const cmux = new FakeMux('cmux', 'cmux');
+    const agents = startedAgents(herdr, [orca, cmux], 'cmux');
+    assert.equal(agents.active, 'cmux');
+    assert.deepEqual([herdr.started, orca.started, cmux.started], [0, 0, 1]);
     agents.stop();
+    assert.deepEqual([herdr.stopped, orca.stopped, cmux.stopped], [0, 0, 1]);
+    assert.equal(agents.active, null);
+});
+
+test('with auto, the first installed program in the order of the choices is the one in use', () => {
+    const herdr = new FakeHerdr([], {missing: true});
+    const orca = new FakeMux('orca', 'Orca', [], true, false);
+    const cmux = new FakeMux('cmux', 'cmux');
+    const rex = new FakeMux('rex', 'Rex');
+    const agents = startedAgents(herdr, [orca, cmux, rex]);
+    assert.equal(agents.active, 'cmux');
+    assert.deepEqual([orca.started, cmux.started, rex.started, herdr.started], [0, 1, 0, 0]);
+    // herdr desktop beats herdr TUI, which beats the rest.
+    const both = startedAgents(new FakeHerdr(), [new FakeMux('herdr-core', 'herdr desktop'), cmux]);
+    assert.equal(both.active, 'herdr-core');
+    assert.equal(startedAgents(new FakeHerdr(), [cmux]).active, 'herdr-tui');
+});
+
+test('switching the setting stops the old program, clears its agents and starts the new one', () => {
+    const herdr = new FakeHerdr([agent({pane: 'h1', status: 'working'})]);
+    const orca = new FakeMux('orca', 'Orca', [agent({pane: 'o1', status: 'done'})]);
+    const cmux = new FakeMux('cmux', 'cmux');
+    const agents = startedAgents(herdr, [orca, cmux], 'orca');
+    assert.deepEqual(agents.agents.map(a => a.pane), ['o1']);
+    let changes = 0;
+    agents.on('changed', () => changes++);
+    agents.use('cmux');
+    assert.equal(agents.active, 'cmux');
+    assert.deepEqual([orca.started, orca.stopped, cmux.started, cmux.stopped, herdr.started], [1, 1, 1, 0, 0]);
+    assert.deepEqual(agents.agents, []);
+    assert.equal(agents.attention.length, 0);
+    assert.equal(changes, 1);
+    // The same choice again does nothing.
+    agents.use('cmux');
+    assert.equal(changes, 1);
+    assert.equal(cmux.started, 1);
+    // herdr's TUI takes over from a program.
+    agents.use('herdr-tui');
+    assert.equal(cmux.stopped, 1);
     assert.equal(herdr.started, 1);
-    assert.equal(herdr.stopped, 1);
-    assert.equal(started, 1);
 });
 
-test('Agents is available when herdr or any program is there', () => {
-    assert.equal(new Agents(new FakeHerdr([], {missing: true}), [new FakeMux('a', 'A', [], false)]).available, false);
-    assert.equal(new Agents(new FakeHerdr([], {missing: false}), []).available, true);
-    assert.equal(new Agents(new FakeHerdr([], {missing: true, machines: ['box']}), []).available, true);
-    assert.equal(new Agents(new FakeHerdr([], {missing: true}), [new FakeMux('a', 'A', [], true)]).available, true);
+test('none starts nothing and the Agents row is unavailable', () => {
+    const herdr = new FakeHerdr([agent({pane: 'h1'})]);
+    const orca = new FakeMux('orca', 'Orca', [agent({pane: 'o1'})]);
+    const agents = startedAgents(herdr, [orca], 'none');
+    assert.equal(agents.active, null);
+    assert.deepEqual([herdr.started, orca.started], [0, 0]);
+    assert.equal(agents.available, false);
+    assert.deepEqual(agents.groups(), []);
+    assert.deepEqual(agents.agents, []);
+    // Switching to none stops the program in use.
+    agents.use('orca');
+    assert.equal(agents.available, true);
+    agents.use('none');
+    assert.equal(orca.stopped, 1);
+    assert.equal(agents.available, false);
+    assert.deepEqual(agents.agents, []);
 });
 
-test('herdr alone keeps its own group titles', () => {
+test('a program picked by hand is used even when it is not installed', () => {
+    const orca = new FakeMux('orca', 'Orca', [], false, false);
+    const agents = startedAgents(new FakeHerdr(), [orca], 'orca');
+    assert.equal(agents.active, 'orca');
+    assert.equal(orca.started, 1);
+    assert.equal(agents.available, false);
+    // A program this system has no support for is not used.
+    assert.equal(startedAgents(new FakeHerdr(), [orca], 'rex').active, null);
+});
+
+test('a setting changed before start waits for start', () => {
+    const orca = new FakeMux('orca', 'Orca');
+    const agents = new Agents(new FakeHerdr(), [orca]);
+    agents.use('orca');
+    assert.equal(orca.started, 0);
+    agents.start();
+    assert.equal(orca.started, 1);
+    agents.stop();
+});
+
+test('Agents is available when the program in use is there', () => {
+    assert.equal(startedAgents(new FakeHerdr([], {missing: true}), [new FakeMux('orca', 'Orca', [], false)], 'orca').available, false);
+    assert.equal(startedAgents(new FakeHerdr([], {missing: false}), [], 'herdr-tui').available, true);
+    assert.equal(startedAgents(new FakeHerdr([], {missing: true, machines: ['box']}), [], 'herdr-tui').available, true);
+    assert.equal(startedAgents(new FakeHerdr([], {missing: true}), [new FakeMux('orca', 'Orca', [], true)], 'orca').available, true);
+    // Not started: nothing is in use.
+    assert.equal(new Agents(new FakeHerdr(), []).available, false);
+});
+
+test('herdr TUI keeps its own group titles', () => {
     const herdr = new FakeHerdr([agent({pane: 'a'}), agent({pane: 'b', machine: 'box'})], {machines: ['box']});
-    const groups = new Agents(herdr, [new FakeMux('orca', 'Orca', [])]).groups();
+    const groups = startedAgents(herdr, [new FakeMux('orca', 'Orca', [])], 'herdr-tui').groups();
     assert.deepEqual(groups.map(g => g.title), ['This computer', 'box']);
     assert.ok(groups.every(g => g.source === 'herdr-tui'));
 });
 
-test('with another program, herdr groups are titled herdr TUI and each program gets a group per machine', () => {
-    const herdr = new FakeHerdr([agent({pane: 'a'}), agent({pane: 'b', machine: 'box'})], {machines: ['box']});
-    const orca = new FakeMux('orca', 'Orca', [agent({pane: 'o1'}), agent({pane: 'o2', machine: 'dev'}), agent({pane: 'o3', machine: 'dev'})]);
-    const empty = new FakeMux('cmux', 'cmux', []);
-    const groups = new Agents(herdr, [orca, empty]).groups();
-    assert.deepEqual(groups.map(g => g.title), ['herdr TUI', 'herdr TUI · box', 'Orca', 'Orca · dev']);
-    assert.deepEqual(groups.map(g => g.source), ['herdr-tui', 'herdr-tui', 'orca', 'orca']);
-    assert.deepEqual(groups[3].agents.map(a => a.pane), ['o2', 'o3']);
-    assert.deepEqual(groups[2].agents.map(a => a.pane), ['o1']);
-    assert.equal(groups[2].online, true);
+test('a program gets a group per machine, titled with its name, and only those with agents', () => {
+    const herdr = new FakeHerdr([agent({pane: 'a'})]);
+    const orca = new FakeMux('orca', 'Orca', []);
+    const agents = startedAgents(herdr, [orca], 'orca');
+    assert.deepEqual(agents.groups(), []);
+    orca.agents = [agent({pane: 'o1'}), agent({pane: 'o2', machine: 'dev'}), agent({pane: 'o3', machine: 'dev'})];
+    const groups = agents.groups();
+    // herdr's agents and groups are not in it.
+    assert.deepEqual(groups.map(g => g.title), ['Orca', 'Orca · dev']);
+    assert.deepEqual(groups.map(g => g.source), ['orca', 'orca']);
+    assert.deepEqual(groups[1].agents.map(a => a.pane), ['o2', 'o3']);
+    assert.deepEqual(groups[0].agents.map(a => a.pane), ['o1']);
+    assert.equal(groups[0].online, true);
 });
 
-test('herdr that is missing and has no machines adds no group', () => {
+test('herdr TUI that is missing and has no machines adds no group', () => {
     const herdr = new FakeHerdr([], {missing: true});
-    const orca = new FakeMux('orca', 'Orca', [agent({pane: 'o1'})]);
-    assert.deepEqual(new Agents(herdr, [orca]).groups().map(g => g.title), ['Orca']);
+    assert.deepEqual(startedAgents(herdr, [], 'herdr-tui').groups(), []);
 });
 
 test('Agents.focus goes to the program the agent came from, else herdr', async () => {
@@ -211,5 +303,34 @@ test('seen marks of agents that are really gone are forgotten after a good poll'
     state.list = [];
     await mux.poll();
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'seen-fake.json'), 'utf8')), {});
+    fs.rmSync(dir, {recursive: true});
+});
+
+test('the multiplexer setting defaults to auto and is kept', () => {
+    const dir = tmp();
+    const settings = new Settings(dir);
+    assert.equal(settings.get('multiplexer'), 'auto');
+    settings.set('multiplexer', 'orca');
+    assert.equal(new Settings(dir).get('multiplexer'), 'orca');
+    fs.rmSync(dir, {recursive: true});
+});
+
+test('a stopped Multiplexer shows nothing, and a poll that ends after stop is dropped', async () => {
+    const dir = tmp();
+    const state = {list: [agent({pane: 'a'})]};
+    const mux = muxWith(dir, state);
+    await mux.poll();
+    assert.equal(mux.agents.length, 1);
+    assert.equal(mux.running, true);
+    mux.stop();
+    assert.deepEqual(mux.agents, []);
+    assert.equal(mux.running, false);
+    // A poll that was running when the program was stopped.
+    mux.stopped = false;
+    const slow = mux.poll();
+    mux.stop();
+    await slow;
+    assert.deepEqual(mux.agents, []);
+    assert.equal(mux.running, false);
     fs.rmSync(dir, {recursive: true});
 });

@@ -49,7 +49,7 @@ An incoming Teams call takes over its row with the caller's name and a pulsing b
 
 ### Agents
 
-Claude Code, Codex, the ChatGPT app, Gemini CLI, Copilot CLI, Cursor, opencode and Grok each get a row that shows whether each session is running, waiting for you or done. Noti connects them with hooks and needs no extra tool. If you use herdr, an Agents row lists its agents too.
+Claude Code, Codex, the ChatGPT app, Gemini CLI, Copilot CLI, Cursor, opencode and Grok each get a row that shows whether each session is running, waiting for you or done. Noti connects them with hooks and needs no extra tool. If you run your agents in a multiplexer such as herdr, Orca or cmux, pick it in Settings, Agents (or let Noti detect it) and an Agents row lists its agents too. Noti uses one multiplexer at a time.
 
 <p align="center">
   <img src="docs/media/widget-list-claude.png" alt="The list of Claude sessions: waiting, done and running" width="280">
@@ -292,7 +292,7 @@ See [Development](docs/development.md) and [CONTRIBUTING.md](CONTRIBUTING.md). T
 - **A Teams or Outlook count looks wrong:** open DevTools on that tab and look for `[noti]` console lines, which say how each reading was made.
 - **A service shows an error:** open its page in Settings and press **Test**.
 - **Linux logs:** `journalctl --user -b -o cat | grep noti:`
-- **The Agents row is missing:** it is only for agents running in an agent multiplexer such as herdr, Orca or cmux, which are optional. Without herdr your agents have their own rows once they are connected (Settings, Agents).
+- **The Agents row is missing:** it is only for agents running in the agent multiplexer you picked in Settings, Agents (or that Noti detected), such as herdr, Orca or cmux. With none, your agents have their own rows once they are connected (Settings, Agents).
 
 To remove Noti, first run `noti disconnect APP` for each agent you connected (`claude`, `codex`, `gemini`, `copilot`, `cursor`, `opencode`, `grok`) to take out its hooks. Then:
 

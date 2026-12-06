@@ -287,6 +287,30 @@ export default class NotiPreferences extends ExtensionPreferences {
         return page;
     }
 
+    // Whether a multiplexer's program is on this computer.
+    _muxInstalled(key) {
+        if (key === 'herdr-tui')
+            return herdrInstalled();
+        const mux = MULTIPLEXERS.find(m => m.key === key && m.bins.linux);
+        return Boolean(mux) && mux.bins.linux.some(name => GLib.file_test(GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', name]), GLib.FileTest.IS_EXECUTABLE) || GLib.find_program_in_path(name));
+    }
+
+    // The programs that run on this computer, in the order Noti picks one.
+    _muxChoices() {
+        return MULTIPLEXER_CHOICES.filter(key => key === 'herdr-tui' || MULTIPLEXERS.some(m => m.key === key && m.bins.linux));
+    }
+
+    // The multiplexer in use, as the widget picks it, or null.
+    _chosenMux() {
+        const installed = Object.fromEntries(MULTIPLEXER_CHOICES.map(key => [key, this._muxInstalled(key)]));
+        const key = chosenMultiplexer(this._settings.get_string('multiplexer'), installed);
+        return this._muxChoices().includes(key) ? key : null;
+    }
+
+    _muxName(key) {
+        return key === 'herdr-tui' ? 'herdr TUI' : (MULTIPLEXERS.find(m => m.key === key)?.name ?? key);
+    }
+
     // A short word for an integration that is set up, or an empty string.
     // The widget knows more, such as whether a token works; this is what
     // the settings file and the setup status say.
@@ -297,11 +321,12 @@ export default class NotiPreferences extends ExtensionPreferences {
             return status[key === 'chatgpt' ? 'codex' : key]?.connected ? 'Connected' : '';
         if (key === 'terminal')
             return status.shell?.installed ? 'Connected' : '';
-        if (key === 'herdr-tui')
-            return herdrInstalled() ? 'Installed' : '';
-        const mux = MULTIPLEXERS.find(m => m.key === key && m.bins.linux);
-        if (mux)
-            return mux.bins.linux.some(name => GLib.file_test(GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', name]), GLib.FileTest.IS_EXECUTABLE) || GLib.find_program_in_path(name)) ? 'Installed' : '';
+        // Noti uses one multiplexer: the chosen one shows its state, the others are not used.
+        if (MULTIPLEXER_CHOICES.includes(key)) {
+            if (key !== this._chosenMux())
+                return 'Not used';
+            return this._muxInstalled(key) ? 'Installed' : '';
+        }
         if (key === 'github')
             return config.github.token && config.github.enabled !== false ? 'On' : '';
         if (key === 'jenkins')
@@ -698,16 +723,45 @@ export default class NotiPreferences extends ExtensionPreferences {
             }
             group.add(row);
         }
-        if (herdrInstalled()) {
-            const row = new Adw.ActionRow({title: 'herdr', subtitle: 'Installed. If you use herdr, the Agents row shows its agents, on this computer and your other machines.'});
-            row.add_prefix(new Gtk.Image({icon_name: 'emblem-ok-symbolic', css_classes: ['success']}));
-            group.add(row);
-        } else {
-            this._shellButton(group, 'herdr', 'Optional. If you use herdr, which runs coding agents in panes, an Agents row shows them. Noti works without it.', 'Install…', 'herdr');
-        }
-        this._setupGroups = [head, group];
+        this._setupGroups = [head, group, this._multiplexerGroup()];
         page.add(head);
         page.add(group);
+        page.add(this._setupGroups[2]);
+    }
+
+    // The one program Noti takes agents from.
+    _multiplexerGroup() {
+        const group = new Adw.PreferencesGroup({
+            title: 'Your multiplexer',
+            description: 'The program you run your coding agents in, such as an agent desktop app or a terminal multiplexer. Noti shows its agents in the Agents row, and a session open in it shows there instead of in its own row.',
+        });
+        const choices = this._muxChoices();
+        const detected = this._settings.get_string('multiplexer') === 'auto' ? this._chosenMux() : null;
+        const keys = ['auto', 'none', ...choices];
+        const labels = [`Detect automatically (${detected ? this._muxName(detected) : 'none found'})`, 'None',
+            ...choices.map(key => `${this._muxName(key)}${this._muxInstalled(key) ? '' : ' (not installed)'}`)];
+        // One line about the program in use, changed in place when the choice changes.
+        const status = new Adw.ActionRow({title: 'In use'});
+        const about = new Gtk.LinkButton({label: 'About…', valign: Gtk.Align.CENTER});
+        const install = new Gtk.Button({label: 'Install…', valign: Gtk.Align.CENTER});
+        install.connect('clicked', () => this._settings.set_string('shell-request', `herdr ${Date.now()}`));
+        status.add_suffix(about);
+        status.add_suffix(install);
+        const showStatus = () => {
+            const chosen = this._chosenMux();
+            const installed = chosen !== null && this._muxInstalled(chosen);
+            status.set_subtitle(chosen === null ? 'No multiplexer. The Agents row is off.' : `${this._muxName(chosen)}: ${installed ? 'installed' : 'not installed'}.`);
+            about.set_uri(MULTIPLEXERS.find(m => m.key === chosen)?.site ?? 'https://herdr.dev');
+            about.set_visible(chosen !== null && !installed);
+            install.set_visible(chosen === 'herdr-tui' && !installed);
+        };
+        this._combo(group, 'Multiplexer', null, labels, Math.max(0, keys.indexOf(this._settings.get_string('multiplexer'))), i => {
+            this._settings.set_string('multiplexer', keys[i]);
+            showStatus();
+        });
+        group.add(status);
+        showStatus();
+        return group;
     }
 
     _alertsPage() {
@@ -982,7 +1036,7 @@ export default class NotiPreferences extends ExtensionPreferences {
             autoHide: s.get_boolean('auto-hide'), dodgeTyping: s.get_boolean('dodge-typing'), colorIcons: s.get_boolean('color-icons'),
             dnd: {on: s.get_boolean('dnd'), schedule: s.get_boolean('dnd-schedule'), from: s.get_string('dnd-from'), to: s.get_string('dnd-to')},
             quiet: {on: s.get_boolean('quiet-hours'), from: s.get_string('quiet-from'), to: s.get_string('quiet-to')},
-            alertRules: this._readJson('alert-rules'), rowOrder: s.get_strv('row-order'),
+            alertRules: this._readJson('alert-rules'), rowOrder: s.get_strv('row-order'), multiplexer: s.get_string('multiplexer'),
             digest: {on: s.get_boolean('digest'), hour: s.get_int('digest-hour'), last: s.get_string('digest-last')},
         };
     }
@@ -992,7 +1046,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         const keys = {
             theme: 'theme', layout: 'layout', autoHide: 'auto-hide', showForCalls: 'show-for-calls', corner: 'corner', margin: 'margin',
             hiddenRows: 'hidden-rows', hideEmpty: 'hide-empty-rows', opacity: 'opacity', borderColor: 'border-color',
-            lockedBorderColor: 'locked-border-color', colorIcons: 'color-icons', dodgeTyping: 'dodge-typing',
+            lockedBorderColor: 'locked-border-color', colorIcons: 'color-icons', dodgeTyping: 'dodge-typing', multiplexer: 'multiplexer',
         };
         for (const [name, value] of Object.entries(values)) {
             if (name === 'dnd') {

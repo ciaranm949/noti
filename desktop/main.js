@@ -17,7 +17,7 @@ import {desktopReader} from './lib/desktop/index.js';
 import {Agents} from './lib/agents.js';
 import {Herdr} from './lib/herdr.js';
 import {Multiplexer} from './lib/multiplexers.js';
-import {multiplexersFor} from './shared/core/multiplexers.js';
+import {MULTIPLEXER_CHOICES, chosenMultiplexer, multiplexersFor} from './shared/core/multiplexers.js';
 import {currentShell, ghToken, profileBlocked, setShell, shellInstalled} from './lib/setup.js';
 import {Model, PORT} from './lib/model.js';
 import {Server} from './lib/server.js';
@@ -119,7 +119,7 @@ class NotiApp {
         this.port = Number(process.env.NOTI_PORT) || (sampleMode ? PORT + 9 : PORT);
         this.settings = new Settings(this.dir);
         this.herdr = new Herdr(this.dir);
-        this.agents = new Agents(this.herdr, multiplexersFor(process.platform).map(spec => new Multiplexer(spec, this.dir)));
+        this.agents = new Agents(this.herdr, multiplexersFor(process.platform).map(spec => new Multiplexer(spec, this.dir)), this.settings.get('multiplexer'));
         this.desktop = desktopReader();
         this.model = new Model({
             settings: this.settings, dir: this.dir, version: app.getVersion(), desktop: this.desktop, herdr: this.herdr, agents: this.agents,
@@ -187,6 +187,8 @@ class NotiApp {
                 this.settings.set('ghost', false);
             if (key === 'shortcuts')
                 this.registerShortcuts();
+            if (key === 'multiplexer')
+                this.agents.use(this.settings.get('multiplexer'));
             if (key === 'layout') {
                 this.model.trayOpen = false;
                 this.model.refresh();
@@ -1220,6 +1222,9 @@ class NotiApp {
                 return card(item, ...this.chatCardStatus(item.key, apps[item.key], accessibility));
             if (WEB_APPS[item.key])
                 return chrome ? card(item, 'in Chrome', 'on') : card(item, 'set up', 'todo');
+            // Noti uses one multiplexer; the others are not used.
+            if (MULTIPLEXER_CHOICES.includes(item.key) && item.key !== this.agents.active)
+                return card(item, 'not used', 'off');
             if (item.key === 'herdr-tui')
                 return this.model.herdr.missing ? card(item, 'not installed', 'missing') : card(item, 'installed', 'on');
             const mux = this.agents.muxes.find(m => m.spec.key === item.key);
@@ -1237,6 +1242,31 @@ class NotiApp {
                 return card(item, 'set up', 'todo');
             return card(item, text);
         });
+    }
+
+    // The choice of multiplexer on the Agents page: the programs this system
+    // can use, what "auto" finds, and the state of the one in use.
+    multiplexerData() {
+        const installed = this.agents.installed();
+        const programs = [
+            {key: 'herdr-tui', name: 'herdr TUI', site: 'https://herdr.dev', installed: installed['herdr-tui']},
+            ...this.agents.muxes.map(m => ({key: m.spec.key, name: m.spec.name, site: m.spec.site, installed: installed[m.spec.key]})),
+        ];
+        // In the order of the choices.
+        programs.sort((a, b) => MULTIPLEXER_CHOICES.indexOf(a.key) - MULTIPLEXER_CHOICES.indexOf(b.key));
+        const detected = chosenMultiplexer('auto', installed);
+        const active = programs.find(p => p.key === this.agents.active) ?? null;
+        const program = this.agents.program(this.agents.active);
+        return {
+            setting: this.settings.get('multiplexer'),
+            programs,
+            detected: programs.find(p => p.key === detected)?.name ?? null,
+            active: active && {
+                ...active,
+                running: this.agents.active === 'herdr-tui' ? this.model.herdr.localLoaded : program.running,
+                noFocus: this.agents.active !== 'herdr-tui' && active.installed && !program.focusAvailable(),
+            },
+        };
     }
 
     // Everything the settings window shows.
@@ -1275,10 +1305,7 @@ class NotiApp {
             chromeConnected: this.model.webLive(),
             categories: CATEGORIES,
             integrations: this.integrationCards(),
-            multiplexers: [
-                {key: 'herdr-tui', name: 'herdr TUI', site: 'https://herdr.dev', installed: !this.model.herdr.missing, running: this.model.herdr.localLoaded},
-                ...this.agents.muxes.map(m => ({key: m.spec.key, name: m.spec.name, site: m.spec.site, installed: !m.missing, running: m.running, noFocus: !m.missing && !m.focusAvailable()})),
-            ],
+            multiplexer: this.multiplexerData(),
             openAtLogin: openAtLogin(),
             desktopSupported: this.desktop.supported,
         };
@@ -2105,6 +2132,8 @@ app.whenReady().then(async () => {
         if (!fromSettings(event))
             return null;
         const want = DEFAULT_SETTINGS[key];
+        if (key === 'multiplexer' && value !== 'auto' && value !== 'none' && !MULTIPLEXER_CHOICES.includes(value))
+            return noti.settingsData();
         const sameType = Array.isArray(want) ? Array.isArray(value) && value.every(v => typeof v === 'string') : typeof value === typeof want;
         // display and opacity default to null, which also means "the default".
         if (Object.hasOwn(DEFAULT_SETTINGS, key) && key !== 'shortcuts' && (sameType || (want === null && (value === null || typeof value === 'number'))))

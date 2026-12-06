@@ -865,12 +865,7 @@ const SECTIONS = {
                         }}) : el('span'));
             })),
             el('div', {class: 'card'}, field('Ollama', 'Shows the models Ollama has loaded, while it runs. Nothing to set up.', el('span'))),
-            el('h2', {class: 'category'}, 'Agent multiplexers'),
-            el('p', {class: 'lead'}, 'Programs that run several coding agents at once. Noti shows the agents of each one you use in the Agents row. Nothing to set up.'),
-            el('div', {class: 'card'}, ...data.multiplexers.map(m => field(m.name,
-                !m.installed ? 'Not installed.' : (m.running ? `Running. Its agents show in the Agents row.${m.noFocus ? ' Clicking one cannot open it: the command that shows an agent is missing.' : ''}` : 'Installed, not running.'),
-                m.installed ? el('span', {class: `result${m.running ? ' ok' : ''}`}, m.running ? 'Running' : 'Installed')
-                    : el('button', {class: 'action', textContent: 'About…', onclick: () => act('open-url', m.site)})))),
+            ...multiplexerSection(),
         ],
     },
     apps: {
@@ -885,6 +880,44 @@ const SECTIONS = {
         ],
     },
 };
+
+// Settings, Agents: the one multiplexer Noti takes agents from.
+function multiplexerSection() {
+    const mux = data.multiplexer;
+    const options = [
+        ['auto', `Detect automatically (${mux.detected ?? 'none found'})`],
+        ['none', 'None'],
+        ...mux.programs.map(p => [p.key, `${p.name}${p.installed ? '' : ' (not installed)'}`]),
+    ];
+    const active = mux.active;
+    let status = 'No multiplexer is used. The Agents row stays hidden.';
+    let about = null;
+    if (active) {
+        if (!active.installed) {
+            status = `${active.name} is not installed.`;
+            about = el('button', {class: 'action', textContent: 'About…', onclick: () => act('open-url', active.site)});
+        } else if (active.running) {
+            status = `${active.name} is running. Its agents show in the Agents row.${active.noFocus ? ' Clicking one cannot open it: the command that shows an agent is missing.' : ''}`;
+        } else {
+            status = `${active.name} is installed, not running.`;
+        }
+    }
+    return [
+        el('h2', {class: 'category'}, 'Your multiplexer'),
+        el('p', {class: 'lead'}, 'The program you run your coding agents in, such as an agent desktop app or a terminal multiplexer. Noti shows its agents in the Agents row, and a session open in it shows there instead of in its own row.'),
+        el('div', {class: 'card'},
+            field('Program', status, select(options, mux.setting, async v => {
+                await setSetting('multiplexer', v);
+                show(current);
+                // The program takes a moment to answer.
+                setTimeout(async () => {
+                    data = await window.noti.invoke('settings:get');
+                    show(current);
+                }, 600);
+            })),
+            about ? el('div', {class: 'row-actions'}, about) : null),
+    ];
+}
 
 function statusTag(key) {
     const status = data.status[key];

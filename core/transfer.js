@@ -7,6 +7,7 @@
 // (version 1, never with credentials) still import.
 
 import {DEFAULT_CONFIG} from './common.js';
+import {MULTIPLEXER_CHOICES} from './multiplexers.js';
 import {ALERT_RULES, LAYOUTS, layoutFromSize, minutesOf} from './qol.js';
 import {OPACITY_MIN, THEMES, validHex} from './themes.js';
 
@@ -75,6 +76,7 @@ const SETTINGS = {
     borderColor: v => v === '' || validHex(v),
     lockedBorderColor: v => v === '' || validHex(v),
     colorIcons: v => typeof v === 'boolean',
+    multiplexer: v => v === 'auto' || v === 'none' || MULTIPLEXER_CHOICES.includes(v),
 };
 export const SETTING_NAMES = Object.keys(SETTINGS);
 

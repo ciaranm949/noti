@@ -37,6 +37,7 @@ export class Herdr extends EventEmitter {
     }
 
     start() {
+        this.stopped = false;
         this.timers.push(setInterval(() => this.poll(), SAFETY_POLL_SECONDS * 1000));
         this.timers.push(setInterval(() => this.pollRemotes(), REMOTE_POLL_SECONDS * 1000));
         this.poll();
@@ -49,7 +50,17 @@ export class Herdr extends EventEmitter {
         this.timers = [];
         this.disconnect();
         clearTimeout(this.retryTimer);
+        clearTimeout(this.eventTimer);
         this.stopped = true;
+        // Stopped for good or until start: its agents are not shown meanwhile.
+        this.local = [];
+        this.localLoaded = false;
+        this.machines = [];
+        this.remotes.clear();
+        this.agents = [];
+        this.attention = [];
+        this.working = 0;
+        this.subscribed = null;
     }
 
     herdr() {
@@ -73,6 +84,9 @@ export class Herdr extends EventEmitter {
                 run(herdr, ['agent', 'list']),
                 run(herdr, ['workspace', 'list']).catch(() => null),
             ]);
+            // Stopped while the commands ran.
+            if (this.stopped)
+                return;
             this.local = parseAgents(agentOut, workspaceOut, null);
             this.localLoaded = true;
             const panes = JSON.stringify(this.local.map(a => a.pane).sort());
@@ -83,7 +97,8 @@ export class Herdr extends EventEmitter {
             this.localLoaded = false;
         } finally {
             this.busy.local = false;
-            this.merge();
+            if (!this.stopped)
+                this.merge();
         }
     }
 
@@ -120,7 +135,8 @@ export class Herdr extends EventEmitter {
         } finally {
             this.busy.remotes = false;
         }
-        this.merge();
+        if (!this.stopped)
+            this.merge();
     }
 
     // herdr reports done only until a herdr window marks it seen, so Noti

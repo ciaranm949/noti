@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {describeImport, isEncryptedExport, joinSalted, makeBundle, passwordProblem, readBundle, readExport, restoredSettings, splitSalted} from '../transfer.js';
+import {describeImport, isEncryptedExport, joinSalted, makeBundle, passwordProblem, readBundle, readExport, restoredSettings, splitSalted, SETTING_NAMES} from '../transfer.js';
+import {MULTIPLEXER_CHOICES} from '../multiplexers.js';
 import {mergeConfig} from '../common.js';
 
 test('an export leaves credentials out', () => {
@@ -158,4 +159,18 @@ test('a restore keeps the summary history and clears a dragged position', () => 
     assert.equal(out.y, -1);
     assert.equal(out.theme, 'dark');
     assert.deepEqual(restoredSettings({theme: 'dark'}, current), {theme: 'dark'});
+});
+
+test('the multiplexer setting takes auto, none and each program, and nothing else', () => {
+    for (const value of ['auto', 'none', ...MULTIPLEXER_CHOICES]) {
+        const back = readBundle(JSON.stringify(makeBundle({multiplexer: value}, mergeConfig({}), '2.7.0')));
+        assert.deepEqual(back.settings, {multiplexer: value}, value);
+    }
+    for (const value of ['orca ', 'AUTO', 'toString', '', null, true, ['orca']]) {
+        const text = JSON.stringify({kind: 'noti-settings', version: 1, settings: {multiplexer: value}, config: {}});
+        const read = readBundle(text);
+        assert.deepEqual(read.settings ?? {}, {}, JSON.stringify(value));
+        assert.equal(read.skipped, 1, JSON.stringify(value));
+    }
+    assert.ok(SETTING_NAMES.includes('multiplexer'));
 });

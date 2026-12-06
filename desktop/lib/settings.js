@@ -4,17 +4,10 @@ import {EventEmitter} from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import {layoutFromSize, putRowFirst} from '../shared/core/qol.js';
+import {SHORTCUT_ACTIONS, layoutFromSize, putRowFirst} from '../shared/core/qol.js';
 
-export const SHORTCUTS = [
-    ['toggle-hidden', 'Show or hide widget'],
-    ['toggle-ghost', 'Click through'],
-    ['toggle-teams', 'Teams list'],
-    ['toggle-agents', 'Agents list'],
-    ['quick', 'Quick list: what is waiting'],
-    ['toggle-dnd', 'Do not disturb'],
-    ['toggle-auto-hide', 'Auto hide'],
-];
+// The widget's own shortcuts; main.js adds one for every row.
+export const SHORTCUTS = SHORTCUT_ACTIONS;
 
 export const DEFAULT_SETTINGS = {
     ghost: false,

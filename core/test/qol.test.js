@@ -91,3 +91,27 @@ test('digest', () => {
     assert.equal(q.digestDue(at(16), 17, ''), null);
     assert.equal(q.digestDue(at(18), 17, '2026-1-5'), null);
 });
+
+test('row shortcuts: Teams and Agents keep their old names, other rows are row-<key>', () => {
+    assert.equal(q.rowShortcutName('teams'), 'toggle-teams');
+    assert.equal(q.rowShortcutName('agents'), 'toggle-agents');
+    assert.equal(q.rowShortcutName('github'), 'row-github');
+    for (const key of ['teams', 'agents', 'github', 'weather'])
+        assert.equal(q.shortcutRow(q.rowShortcutName(key)), key);
+    for (const [name] of q.SHORTCUT_ACTIONS)
+        assert.equal(q.shortcutRow(name), null, name);
+});
+
+test('next layout steps through the layouts on screen, and leaves the tray for Standard', () => {
+    assert.equal(q.nextLayout('standard'), 'compact');
+    assert.equal(q.nextLayout('compact'), 'strip');
+    assert.equal(q.nextLayout('strip'), 'dot');
+    assert.equal(q.nextLayout('dot'), 'standard');
+    assert.equal(q.nextLayout('tray'), 'standard');
+});
+
+test('a key given to one shortcut is taken from any other, and an empty key turns one off', () => {
+    const values = {quick: 'Control+Alt+Q', 'toggle-dnd': 'Control+Alt+D'};
+    assert.deepEqual(q.assignShortcut(values, 'row-github', 'Control+Alt+Q'), {quick: '', 'toggle-dnd': 'Control+Alt+D', 'row-github': 'Control+Alt+Q'});
+    assert.deepEqual(q.assignShortcut(values, 'quick', ''), {quick: '', 'toggle-dnd': 'Control+Alt+D'});
+});

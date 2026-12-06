@@ -7,7 +7,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-import {BrowserWindow, app, desktopCapturer, screen, systemPreferences} from 'electron';
+import {BrowserWindow, app, desktopCapturer, globalShortcut, screen, systemPreferences} from 'electron';
 import WebSocket from 'ws';
 
 import {setHooks} from '../cli.js';
@@ -176,6 +176,22 @@ export async function selfTest(noti, dir) {
         noti.settings.set('corner', 3);
         const back = await waitFor(() => win.getBounds().x + win.getBounds().width === area.x + area.width - 8, 3000);
         report('corner setting', moved && back, `top left ${atTopLeft}, back=${back}`);
+    });
+
+    await attempt('row shortcut', async () => {
+        // Any row can have a shortcut that opens its list, here GitHub.
+        const saved = settings.get('shortcuts');
+        settings.set('shortcuts', {...saved, 'row-prs': 'Control+Alt+U'});
+        await sleep(200);
+        const registered = globalShortcut.isRegistered('Control+Alt+U');
+        noti.rowShortcutAction('row-prs')();
+        await sleep(300);
+        const opened = model.openList === 'prs';
+        model.clickRow('prs');
+        settings.set('shortcuts', saved);
+        await sleep(200);
+        const released = !globalShortcut.isRegistered('Control+Alt+U');
+        report('row shortcut', registered && opened && released, `registered=${registered} opens GitHub=${opened} released=${released}`);
     });
 
     await attempt('hide with auto hide', async () => {

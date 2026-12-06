@@ -140,3 +140,47 @@ export function digestDue(date, hour, last) {
 
 // The edge glow's colour name for a row kind, used by both widgets.
 export const GLOW = {ringing: 'ok', urgent: 'urgent', active: 'accent'};
+
+// Keyboard shortcuts: the widget's own actions, then one for every row that
+// opens its list, as a click on the row does. Teams and Agents keep the
+// names their shortcuts always had, so keys saved before still work.
+export const SHORTCUT_ACTIONS = [
+    ['toggle-hidden', 'Show or hide the widget'],
+    ['toggle-ghost', 'Click through'],
+    ['toggle-auto-hide', 'Auto hide'],
+    ['toggle-dnd', 'Do not disturb'],
+    ['quick', 'Quick list: what is waiting'],
+    ['next-layout', 'Next layout'],
+    ['toggle-color-icons', 'Colour icons'],
+    ['open-settings', 'Open Settings'],
+];
+const ROW_SHORTCUT_NAMES = {teams: 'toggle-teams', agents: 'toggle-agents'};
+
+export function rowShortcutName(key) {
+    return ROW_SHORTCUT_NAMES[key] ?? `row-${key}`;
+}
+
+// The row a shortcut opens, or null for one of the widget's actions.
+export function shortcutRow(name) {
+    const named = Object.keys(ROW_SHORTCUT_NAMES).find(key => ROW_SHORTCUT_NAMES[key] === name);
+    if (named)
+        return named;
+    return typeof name === 'string' && name.startsWith('row-') ? name.slice(4) : null;
+}
+
+// The layout after this one, for the Next layout shortcut. It steps through
+// the layouts on screen; from System tray it goes back to Standard.
+export function nextLayout(layout) {
+    const order = ['standard', 'compact', 'strip', 'dot'];
+    return order[(order.indexOf(layout) + 1) % order.length];
+}
+
+// values with accelerator given to name. Any other action that had the same
+// keys loses them, so one key press does one thing. '' turns name off.
+export function assignShortcut(values, name, accelerator) {
+    const out = {};
+    for (const [other, keys] of Object.entries(values))
+        out[other] = accelerator && keys === accelerator ? '' : keys;
+    out[name] = accelerator;
+    return out;
+}

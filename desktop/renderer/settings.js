@@ -407,7 +407,7 @@ const SECTIONS = {
                 field('Start at login', null, toggle(data.openAtLogin, v => act('login', v).then(() => window.noti.invoke('settings:get').then(d => {
                     data = d;
                 })))),
-                field('Keyboard shortcuts', 'Show or hide the widget, click through, auto hide, Do not disturb, the quick list, and the Teams and agent lists.',
+                field('Keyboard shortcuts', 'For the widget, such as Show or hide, Auto hide, Do not disturb and Next layout, and for opening any row\'s list, such as GitHub or Calendar.',
                     el('button', {class: 'action', textContent: 'Change…', onclick: () => act('shortcuts')}))),
         ],
     },

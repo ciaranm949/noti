@@ -45,6 +45,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/weather.js
 // @include core/checksums.js
 // @include core/common.js
+// @include core/catalog.js
 // @include core/tour.js
 // @include core/unseen.js
 // @include core/typing.js
@@ -58,7 +59,8 @@ const HERDR_EVENTS = [
     'pane.focused', 'tab.focused', 'workspace.focused', 'workspace.closed',
     'workspace.created', 'workspace.renamed', 'workspace.updated',
 ];
-// Keyboard shortcuts: [settings key, label in the tray menu].
+// The shortcuts with a settings key of their own, bound through Main.wm:
+// [settings key, label]. The rest are in more-shortcuts (see _grabShortcuts).
 const SHORTCUTS = [
     ['toggle-hidden', 'Show or hide widget'],
     ['toggle-ghost', 'Click through'],
@@ -435,6 +437,15 @@ export default class NotiWidget {
             Main.wm.addKeybinding(name, this._settings, Meta.KeyBindingFlags.NONE,
                 Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, actions[name]);
         }
+        // The other shortcuts, kept in more-shortcuts, are grabbed one by one.
+        this._grabbed = new Map();
+        global.display.connectObject('accelerator-activated', (_d, action) => {
+            const name = this._grabbed.get(action);
+            if (name)
+                this._shortcutAction(name)?.();
+        }, this);
+        this._settings.connectObject('changed::more-shortcuts', () => this._grabShortcuts(), this);
+        this._grabShortcuts();
 
         this._watchWindows();
         this._every(SAFETY_POLL_SECONDS, () => {
@@ -518,6 +529,7 @@ export default class NotiWidget {
         this._stopRecording();
         for (const [name] of SHORTCUTS)
             Main.wm.removeKeybinding(name);
+        this._ungrabShortcuts();
         Main.layoutManager.disconnectObject(this);
         this._settings.disconnectObject(this);
         for (const source of this._trackedSources)
@@ -1514,6 +1526,71 @@ export default class NotiWidget {
         Gio.AppInfo.launch_default_for_uri(SOURCES[key].uri, global.create_app_launch_context(0, -1));
     }
 
+    // Shortcuts kept in more-shortcuts: name to accelerator.
+    _moreShortcuts() {
+        return this._settings.get_value('more-shortcuts').deep_unpack();
+    }
+
+    // The keys of any shortcut, or ''.
+    _shortcutKeys(name) {
+        if (SHORTCUTS.some(([n]) => n === name))
+            return this._settings.get_strv(name)[0] ?? '';
+        return this._moreShortcuts()[name] ?? '';
+    }
+
+    // Gives a shortcut its keys ('' turns it off). Another shortcut with the
+    // same keys loses them, so one key press does one thing.
+    _setShortcut(name, accelerator) {
+        const all = {...this._moreShortcuts()};
+        for (const [n] of SHORTCUTS)
+            all[n] = this._shortcutKeys(n);
+        const next = assignShortcut(all, name, accelerator);
+        const more = {};
+        for (const [n, keys] of Object.entries(next)) {
+            if (SHORTCUTS.some(([own]) => own === n)) {
+                if (keys !== this._shortcutKeys(n))
+                    this._settings.set_strv(n, keys ? [keys] : []);
+            } else if (keys) {
+                more[n] = keys;
+            }
+        }
+        this._settings.set_value('more-shortcuts', new GLib.Variant('a{ss}', more));
+    }
+
+    // What a shortcut from more-shortcuts does, or null for one this system lacks.
+    _shortcutAction(name) {
+        const actions = {
+            'next-layout': () => this._settings.set_string('layout', nextLayout(this._settings.get_string('layout'))),
+            'toggle-color-icons': () => this._toggle('color-icons'),
+            'open-settings': () => this._openSettings(),
+        };
+        if (actions[name])
+            return actions[name];
+        const row = shortcutRow(name);
+        return row && SOURCES[row] && rowAvailable(row, 'gnome') ? () => this._rowShortcut(row) : null;
+    }
+
+    _grabShortcuts() {
+        this._ungrabShortcuts();
+        for (const [name, accelerator] of Object.entries(this._moreShortcuts())) {
+            if (!accelerator || !this._shortcutAction(name))
+                continue;
+            const action = global.display.grab_accelerator(accelerator, Meta.KeyBindingFlags.NONE);
+            if (action === Meta.KeyBindingAction.NONE)
+                continue;
+            Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW);
+            this._grabbed.set(action, name);
+        }
+    }
+
+    _ungrabShortcuts() {
+        for (const action of this._grabbed?.keys() ?? []) {
+            global.display.ungrab_accelerator(action);
+            Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.NONE);
+        }
+        this._grabbed?.clear();
+    }
+
     // A shortcut does what clicking the row does, showing the widget first
     // if it is hidden.
     _rowShortcut(key) {
@@ -2226,8 +2303,13 @@ export default class NotiWidget {
         this._snoozeMenu = new PopupMenu.PopupSubMenuMenuItem('Snooze a row');
         menu.addMenuItem(this._snoozeMenu);
 
+        // The widget's own shortcuts, then one per row, A to Z, in a second submenu.
         const keys = new PopupMenu.PopupSubMenuMenuItem('Keyboard shortcuts');
-        this._shortcutItems = SHORTCUTS.map(([name, label]) => {
+        const rowKeys = new PopupMenu.PopupSubMenuMenuItem('Shortcuts for rows');
+        const rowShortcuts = Object.keys(SOURCES).filter(key => rowAvailable(key, 'gnome'))
+            .map(key => [rowShortcutName(key), SOURCES[key].name, rowKeys])
+            .sort((a, b) => a[1].localeCompare(b[1]));
+        this._shortcutItems = [...SHORTCUT_ACTIONS.map(([name, label]) => [name, label, keys]), ...rowShortcuts].map(([name, label, parent]) => {
             const item = new PopupMenu.PopupMenuItem(label);
             const keysLabel = new St.Label({
                 style_class: 'noti-accel', x_expand: true, x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.CENTER,
@@ -2235,14 +2317,18 @@ export default class NotiWidget {
             });
             item.add_child(keysLabel);
             item.activate = () => this._recordShortcut(name);
-            keys.menu.addMenuItem(item);
+            parent.menu.addMenuItem(item);
             return {name, keysLabel};
         });
-        this._shortcutHint = new PopupMenu.PopupMenuItem('', {reactive: false});
-        this._shortcutHint.label.add_style_class_name('noti-accel-hint');
-        this._shortcutHint.label.opacity = 170;
-        keys.menu.addMenuItem(this._shortcutHint);
+        this._shortcutHints = [keys, rowKeys].map(parent => {
+            const hint = new PopupMenu.PopupMenuItem('', {reactive: false});
+            hint.label.add_style_class_name('noti-accel-hint');
+            hint.label.opacity = 170;
+            parent.menu.addMenuItem(hint);
+            return hint;
+        });
         menu.addMenuItem(keys);
+        menu.addMenuItem(rowKeys);
         this._shortcutMenu = keys;
 
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
@@ -2277,10 +2363,12 @@ export default class NotiWidget {
             this._statusItem.visible = outdated;
             for (const {name, keysLabel} of this._shortcutItems) {
                 keysLabel.text = this._recording === name
-                    ? 'Press keys…' : acceleratorLabel(this._settings.get_strv(name)[0]);
+                    ? 'Press keys…' : acceleratorLabel(this._shortcutKeys(name));
             }
-            this._shortcutHint.label.text = this._recording
-                ? 'Esc cancels, Backspace turns it off' : 'Click one to change it';
+            for (const hint of this._shortcutHints) {
+                hint.label.text = this._recording
+                    ? 'Esc cancels, Backspace turns it off' : 'Click one to change it';
+            }
 
             const version = this._metadata['version-name'];
             const update = this._update;
@@ -2353,12 +2441,12 @@ export default class NotiWidget {
             if (keyval === Clutter.KEY_Escape && !modifiers) {
                 this._stopRecording();
             } else if (keyval === Clutter.KEY_BackSpace && !modifiers) {
-                this._settings.set_strv(name, []);
+                this._setShortcut(name, '');
                 this._stopRecording();
             } else {
                 const accelerator = acceleratorFor(keyval, state);
                 if (accelerator) {
-                    this._settings.set_strv(name, [accelerator]);
+                    this._setShortcut(name, accelerator);
                     this._stopRecording();
                 }
             }

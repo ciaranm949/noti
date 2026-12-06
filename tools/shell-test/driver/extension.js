@@ -858,9 +858,31 @@ export default class ShotsDriver extends Extension {
         ext._refresh();
         await sleep(200);
 
-        const ok = teamsOpened && agentsOpened && closed && recorded === '<Control><Alt>y' && label === 'Ctrl+Alt+Y' && newWorks;
+        // Any row can have a shortcut: one for GitHub, grabbed outside the
+        // settings keys, opens its list. The same keys given to the quick
+        // list move there, so one key does one thing.
+        ext._indicator.menu.open(false);
+        await sleep(300);
+        ext._recordShortcut('row-prs');
+        await press([Clutter.KEY_Control_L, Clutter.KEY_Alt_L], Clutter.KEY_u);
+        ext._indicator.menu.close(false);
+        await sleep(300);
+        const rowRecorded = ext._moreShortcuts()['row-prs'];
+        await press([Clutter.KEY_Control_L, Clutter.KEY_Alt_L], Clutter.KEY_u);
+        const rowWorks = ext._openList === 'prs';
+        ext._openList = null;
+        ext._refresh();
+        ext._setShortcut('quick', '<Control><Alt>u');
+        const moved = ext._settings.get_strv('quick')[0] === '<Control><Alt>u' && !ext._moreShortcuts()['row-prs'];
+        ext._settings.reset('quick');
+        ext._settings.reset('more-shortcuts');
+        await sleep(200);
+
+        const ok = teamsOpened && agentsOpened && closed && recorded === '<Control><Alt>y' && label === 'Ctrl+Alt+Y' && newWorks &&
+            rowRecorded === '<Control><Alt>u' && rowWorks && moved;
         return `${ok ? 'PASS' : 'FAIL'} (teams=${teamsOpened}, agents=${agentsOpened}, closed=${closed}, ` +
-            `recorded=${recorded}, label=${label}, new shortcut works=${newWorks})`;
+            `recorded=${recorded}, label=${label}, new shortcut works=${newWorks}, ` +
+            `row shortcut=${rowRecorded}, it opens GitHub=${rowWorks}, keys moved to the quick list=${moved})`;
     }
 
     // Posts a Claude hook event and a job the way curl and the noti command

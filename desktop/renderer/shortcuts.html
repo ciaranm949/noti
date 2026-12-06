@@ -7,9 +7,12 @@
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="settings.css">
 <style>
-  body { display: block; height: auto; margin: 0; padding: 18px; }
-  h1 { font-size: 15px; margin: 0 0 12px; }
-  .line { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+  body { display: flex; flex-direction: column; height: 100vh; margin: 0; padding: 18px 18px 8px; box-sizing: border-box; }
+  h1 { font-size: 15px; margin: 0 0 10px; }
+  h2 { font-size: 12px; font-weight: 600; color: var(--dim); margin: 16px 0 4px; }
+  #list { flex: 1; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
+  input.search { margin-bottom: 4px; }
+  .line { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
   .line span { flex: 1; }
   button.action { min-width: 150px; }
   button.recording { border-color: var(--accent); }
@@ -18,6 +21,7 @@
 </head>
 <body>
 <h1>Keyboard shortcuts</h1>
+<input id="search" class="search" type="search" placeholder="Search, for example GitHub or layout" aria-label="Search shortcuts">
 <div id="list"></div>
 <p id="hint">Click a shortcut, then press the new keys.</p>
 <script src="theme.js"></script>

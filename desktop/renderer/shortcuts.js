@@ -1,6 +1,7 @@
 // Records a shortcut from the next key press, in Electron's accelerator form.
 const list = document.getElementById('list');
 const hint = document.getElementById('hint');
+const search = document.getElementById('search');
 let recording = null;
 let info = null;
 
@@ -28,28 +29,48 @@ function label(accelerator) {
     return accelerator.replace(/Command/g, '⌘').replace(/Control/g, '⌃').replace(/Alt/g, '⌥').replace(/Shift/g, '⇧').replace(/\+/g, '');
 }
 
+// The widget's own actions, then one per row; the search narrows both.
 function draw() {
+    const query = search.value.trim().toLowerCase();
+    // A redraw keeps the list where it was scrolled to.
+    const scrolled = list.scrollTop;
     list.replaceChildren();
-    for (const [name, text] of info.list) {
-        const line = document.createElement('div');
-        line.className = 'line';
-        const span = document.createElement('span');
-        span.textContent = text;
-        const button = document.createElement('button');
-        button.textContent = recording === name ? 'Press keys…' : label(info.values[name]);
-        button.className = recording === name ? 'action recording' : 'action';
-        button.addEventListener('click', () => {
-            recording = name;
-            draw();
-        });
-        line.append(span, button);
-        list.append(line);
+    for (const [title, items] of info.groups) {
+        const shown = items.filter(([, text]) => text.toLowerCase().includes(query));
+        if (shown.length === 0)
+            continue;
+        const heading = document.createElement('h2');
+        heading.textContent = title;
+        list.append(heading);
+        for (const [name, text] of shown)
+            list.append(line(name, text));
     }
-    hint.textContent = recording ? 'Esc cancels, Backspace turns it off.' : 'Click a shortcut, then press the new keys.';
+    list.scrollTop = scrolled;
+    hint.textContent = recording ? 'Esc cancels, Backspace turns it off.' : 'Click a shortcut, then press the new keys. Keys already in use move to the new one.';
 }
+
+function line(name, text) {
+    const row = document.createElement('div');
+    row.className = 'line';
+    const span = document.createElement('span');
+    span.textContent = text;
+    const button = document.createElement('button');
+    button.textContent = recording === name ? 'Press keys…' : label(info.values[name]);
+    button.className = recording === name ? 'action recording' : 'action';
+    button.addEventListener('click', () => {
+        recording = name;
+        draw();
+    });
+    row.append(span, button);
+    return row;
+}
+
+search.addEventListener('input', draw);
 
 window.addEventListener('keydown', async event => {
     if (!recording) {
+        if (event.target === search && event.key !== 'Escape')
+            return;
         if (event.key === 'Escape')
             window.close();
         return;

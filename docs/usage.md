@@ -12,7 +12,9 @@
 | Do not disturb | `Super+Shift+D` | `Ctrl+Alt+D` |
 | Auto hide at the screen edge | `Super+Shift+S` | `Ctrl+Alt+S` |
 
-In the quick list, Enter jumps to the first item and Escape closes it. To change a shortcut, open **Keyboard shortcuts** on the General page of Settings (in the tray menu on GNOME), click it and press the new keys. Escape cancels and Backspace turns it off.
+More can be set, with no keys at first: **Next layout**, **Colour icons**, **Open Settings**, and one for every row that opens its list, as a click on the row does (GitHub, Calendar, Weather and so on).
+
+In the quick list, Enter jumps to the first item and Escape closes it. To change a shortcut, open **Keyboard shortcuts** on the General page of Settings, click it and press the new keys. On GNOME they are in the tray menu, under **Keyboard shortcuts** and **Shortcuts for rows**. Escape cancels and Backspace turns it off. Keys already used by another shortcut move to the new one.
 
 You can also click a row to open its list, click an item to open it, and drag the widget anywhere. Dropping near a corner snaps it there.
 

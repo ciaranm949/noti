@@ -29,7 +29,7 @@ import {brandColor, iconFor} from './shared/core/brands.js';
 import {DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
 import {HOOK_APPS, HOOK_APP_KEYS, hooksOutdated} from './shared/core/hooks.js';
 import {PROVIDER_LIST} from './shared/core/providers.js';
-import {ALERT_RULES, LAYOUTS, SNOOZES, isSnoozed, moveRow, orderRows} from './shared/core/qol.js';
+import {ALERT_RULES, LAYOUTS, SNOOZES, assignShortcut, isSnoozed, moveRow, nextLayout, orderRows, rowShortcutName, shortcutRow} from './shared/core/qol.js';
 import {THEMES, paletteFor} from './shared/core/themes.js';
 import {TOUR_STEPS, stepText} from './shared/core/tour.js';
 import {CATEGORIES, catalogFor, rowAvailable, searchText, statusKind} from './shared/core/catalog.js';
@@ -823,19 +823,36 @@ class NotiApp {
             'toggle-dnd': () => this.toggleDnd(),
             // Turning auto hide on turns click through off (see the settings handler).
             'toggle-auto-hide': () => this.toggle('autoHide'),
+            'next-layout': () => this.settings.set('layout', nextLayout(this.settings.get('layout'))),
+            'toggle-color-icons': () => this.settings.toggle('colorIcons'),
+            'open-settings': () => this.openSettings(),
         };
         this.shortcutErrors = {};
-        for (const [name] of SHORTCUTS) {
-            const accelerator = this.settings.get('shortcuts')[name];
-            if (!accelerator)
+        for (const [name, accelerator] of Object.entries(this.settings.get('shortcuts'))) {
+            const action = actions[name] ?? this.rowShortcutAction(name);
+            if (!accelerator || !action)
                 continue;
             try {
-                if (!globalShortcut.register(accelerator, actions[name]))
+                if (!globalShortcut.register(accelerator, action))
                     this.shortcutErrors[name] = 'in use';
             } catch (_e) {
                 this.shortcutErrors[name] = 'invalid';
             }
         }
+    }
+
+    // A row's shortcut opens its list, for a row this system has.
+    rowShortcutAction(name) {
+        const row = shortcutRow(name);
+        return row && SOURCES[row] && rowAvailable(row, process.platform) ? () => this.rowShortcut(row) : null;
+    }
+
+    // The shortcuts window's list: the widget's own actions, then every row.
+    shortcutGroups() {
+        const rows = orderRows(Object.keys(SOURCES), this.settings.get('rowOrder'))
+            .filter(key => rowAvailable(key, process.platform))
+            .map(key => [rowShortcutName(key), SOURCES[key].name]);
+        return [['The widget', SHORTCUTS], ['Open a row\'s list', rows]];
     }
 
     // Tray
@@ -1024,7 +1041,7 @@ class NotiApp {
         this.recordingShortcuts = true;
         globalShortcut.unregisterAll();
         this.shortcutWindow = new BrowserWindow({
-            width: 420, height: 280, resizable: false, minimizable: false, maximizable: false, title: 'Noti shortcuts',
+            width: 460, height: 620, minWidth: 380, minHeight: 300, minimizable: false, maximizable: false, title: 'Noti shortcuts',
             autoHideMenuBar: true, show: false,
             webPreferences: {preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false},
         });
@@ -2232,13 +2249,17 @@ app.whenReady().then(async () => {
     ipcMain.handle('welcome:get', event => (fromWelcome(event) ? noti.welcomeData() : null));
     ipcMain.handle('welcome:state', event => (fromWelcome(event) ? noti.welcomeState() : null));
     ipcMain.handle('welcome:action', (event, {name, arg}) => (fromWelcome(event) ? noti.welcomeAction(name, arg) : null));
-    ipcMain.handle('shortcuts', () => ({
-        list: SHORTCUTS, values: noti.settings.get('shortcuts'), mac: isMac, colors: windowColors(noti.settings.get('theme')),
-    }));
-    ipcMain.handle('set-shortcut', (_e, {name, accelerator}) => {
-        const values = {...noti.settings.get('shortcuts'), [name]: accelerator};
-        noti.settings.set('shortcuts', values);
-        return values;
+    const fromShortcuts = event => noti.shortcutWindow && !noti.shortcutWindow.isDestroyed() && event.sender === noti.shortcutWindow.webContents;
+    ipcMain.handle('shortcuts', event => (fromShortcuts(event) ? {
+        groups: noti.shortcutGroups(), values: noti.settings.get('shortcuts'), mac: isMac, colors: windowColors(noti.settings.get('theme')),
+    } : null));
+    ipcMain.handle('set-shortcut', (event, {name, accelerator}) => {
+        const known = noti.shortcutGroups().some(([, list]) => list.some(([n]) => n === name));
+        if (!fromShortcuts(event) || !known || typeof accelerator !== 'string' || accelerator.length > 60)
+            return noti.settings.get('shortcuts');
+        // One key does one thing: another shortcut with the same keys loses them.
+        noti.settings.set('shortcuts', assignShortcut(noti.settings.get('shortcuts'), name, accelerator));
+        return noti.settings.get('shortcuts');
     });
     await noti.start();
     noti.readUserPath();

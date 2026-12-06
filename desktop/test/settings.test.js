@@ -18,8 +18,11 @@ test('a first run starts from the defaults and writes nothing until something ch
     }
 });
 
-test('every shortcut that can be set has a default', () => {
-    for (const [key] of SHORTCUTS)
+test('every default shortcut is one of the widget\'s actions or a row', () => {
+    const names = new Set(SHORTCUTS.map(([name]) => name));
+    for (const key of Object.keys(DEFAULT_SETTINGS.shortcuts))
+        assert.ok(names.has(key) || key === 'toggle-teams' || key === 'toggle-agents', key);
+    for (const key of ['toggle-hidden', 'toggle-ghost', 'quick', 'toggle-dnd', 'toggle-auto-hide'])
         assert.ok(DEFAULT_SETTINGS.shortcuts[key], key);
 });
 

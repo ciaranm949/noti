@@ -294,7 +294,7 @@ test('connect refuses a settings file that is not JSON instead of overwriting it
     });
 });
 
-test('noti setup status lists every agent and the terminal hook', async () => {
+test('noti setup status lists every agent and the terminal hook', posixOnly, async () => {
     await withNoti({}, async ({run, box}) => {
         fs.mkdirSync(path.join(box.home, '.claude'), {recursive: true});
         await run(['connect', 'claude']);
@@ -307,7 +307,7 @@ test('noti setup status lists every agent and the terminal hook', async () => {
     });
 });
 
-test('noti setup run connects installed agents once and adds the terminal hook; running it again does nothing', async () => {
+test('noti setup run connects installed agents once and adds the terminal hook; running it again does nothing', posixOnly, async () => {
     await withNoti({}, async ({run, box}) => {
         fs.mkdirSync(path.join(box.home, '.claude'), {recursive: true});
         fs.mkdirSync(path.join(box.home, '.codex'), {recursive: true});
@@ -318,7 +318,7 @@ test('noti setup run connects installed agents once and adds the terminal hook; 
     });
 });
 
-test('noti setup shell and no-shell add and remove the terminal hook; anything else is an error', async () => {
+test('noti setup shell and no-shell add and remove the terminal hook; anything else is an error', posixOnly, async () => {
     await withNoti({}, async ({run, box}) => {
         await run(['setup', 'shell']);
         assert.match(fs.readFileSync(path.join(box.home, '.zshrc'), 'utf8'), /noti shell-hook zsh/);

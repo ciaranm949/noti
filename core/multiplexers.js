@@ -19,7 +19,9 @@ const RECENT_MS = 60 * 60 * 1000;
 const HERDR_CORE_STATES = {idle: 'idle', working: 'working', done: 'done', blocked: 'blocked', error: 'blocked'};
 // Orca's waiting is a question only Orca's own window can answer.
 const ORCA_STATES = {working: 'working', blocked: 'blocked', waiting: 'blocked', done: 'done'};
-const AGENT_DECK_STATES = {running: 'working', starting: 'working', waiting: 'blocked', error: 'blocked', idle: 'idle', queued: 'idle'};
+// agent-deck's waiting is a stop nobody has acknowledged yet, and idle one
+// that has been acknowledged. Neither asks the user a question.
+const AGENT_DECK_STATES = {running: 'working', starting: 'working', waiting: 'done', error: 'blocked', idle: 'idle', queued: 'idle'};
 const CMUX_STATES = {running: 'working', needsInput: 'blocked', idle: 'idle'};
 
 function lastFolder(cwd) {
@@ -58,7 +60,7 @@ export function parseHerdrCore(out) {
             pane: address,
             agent: String(t.status.app ?? ''),
             status: HERDR_CORE_STATES[t.status.state],
-            completion: turn,
+            completion: turn ?? (HERDR_CORE_STATES[t.status.state] === 'done' ? 0 : null),
             focused: turn !== null && labels['herdr.seen'] === String(turn),
             workspace: where || lastFolder(t.cwd) || address,
             cwd: String(t.cwd ?? ''),
@@ -74,19 +76,20 @@ export function parseOrca(out) {
     const agents = [];
     for (const w of worktrees) {
         for (const a of w.agents ?? []) {
-            if (a.parentPaneKey || !ORCA_STATES[a.state])
+            // Without an address, nothing can show the agent.
+            if (a.parentPaneKey || !ORCA_STATES[a.state] || !a.address)
                 continue;
             const done = a.state === 'done';
             agents.push({
                 source: 'orca', machine: null,
-                pane: String(a.address ?? a.paneKey),
+                pane: String(a.address),
                 agent: String(a.agentType ?? ''),
                 status: ORCA_STATES[a.state],
-                completion: done ? timeMs(a.stateStartedAt ?? a.updatedAt) : null,
+                completion: done ? (timeMs(a.stateStartedAt ?? a.updatedAt) ?? 0) : null,
                 focused: done && w.unread === false,
                 workspace: String(w.displayName || w.branch || lastFolder(w.path) || w.repo || 'Orca'),
                 cwd: String(w.path ?? ''),
-                handle: a.address ? String(a.address) : null,
+                handle: String(a.address),
             });
         }
     }
@@ -96,16 +99,20 @@ export function parseOrca(out) {
 // "agent-deck list --cached --json", read from agent-deck's database.
 export function parseAgentDeck(out, now = Date.now()) {
     const sessions = JSON.parse(out).sessions ?? [];
-    return sessions.filter(s => !s.archived && !s.parent_session_id && AGENT_DECK_STATES[s.status]).map(s => ({
-        source: 'agent-deck', machine: null,
-        pane: String(s.id),
-        agent: String(s.tool ?? ''),
-        status: AGENT_DECK_STATES[s.status],
-        completion: s.status === 'idle' ? recentCompletion(s.status_changed_at, now) : null,
-        focused: false,
-        workspace: String(s.title || s.group || s.id),
-        cwd: '',
-    }));
+    return sessions.filter(s => !s.archived && !s.parent_session_id && AGENT_DECK_STATES[s.status]).map(s => {
+        // A stop nobody has seen is done, if it is recent enough to matter.
+        const completion = s.status === 'waiting' ? recentCompletion(s.status_changed_at, now) : null;
+        return {
+            source: 'agent-deck', machine: null,
+            pane: String(s.id),
+            agent: String(s.tool ?? ''),
+            status: s.status === 'waiting' && completion === null ? 'idle' : AGENT_DECK_STATES[s.status],
+            completion,
+            focused: false,
+            workspace: String(s.title || s.group || s.id),
+            cwd: '',
+        };
+    });
 }
 
 // "cmux sessions --json", read from the files cmux's agent hooks write. It
@@ -116,7 +123,9 @@ export function parseCmux(out, now = Date.now()) {
     const sessions = Array.isArray(value) ? value : (value.sessions ?? value.result?.sessions ?? []);
     return sessions.filter(s => CMUX_STATES[s.agent_lifecycle]).map(s => ({
         source: 'cmux', machine: null,
-        pane: String(s.surface_id ?? s.session_id),
+        // Several sessions can have run on one surface.
+        pane: String(s.session_id ?? s.surface_id),
+        surface: String(s.surface_id ?? s.session_id),
         agent: String(s.agent ?? ''),
         status: CMUX_STATES[s.agent_lifecycle],
         completion: s.agent_lifecycle === 'idle' ? recentCompletion(s.updated_at, now) : null,
@@ -138,11 +147,22 @@ function rexRecord(out) {
 
 // Rex lists sessions, then each session's blocks, then each terminal block's
 // program status, which agents report with OSC 7501 like herdr-core.
-async function loadRex(exec) {
+async function loadRex(execRex) {
+    // A command must not start Rex's server: it would stay up for as long as
+    // Noti keeps asking.
+    const exec = args => execRex(['--autostart=false', ...args]);
     const sessions = JSON.parse(await exec(['ls', '--json'])).sessions ?? [];
     const agents = [];
     for (const session of sessions) {
-        const listed = JSON.parse(await exec(['block', 'ls', '-s', session.session_id, '--json']));
+        if (!session.session_id)
+            continue;
+        let listed;
+        try {
+            listed = JSON.parse(await exec(['block', 'ls', '-s', session.session_id, '--json']));
+        } catch (_e) {
+            // The session closed since the listing.
+            continue;
+        }
         const blocks = Array.isArray(listed) ? listed : (listed.blocks ?? []);
         for (const block of blocks) {
             const id = block.block_id ?? block.id;
@@ -150,7 +170,7 @@ async function loadRex(exec) {
                 continue;
             let record = null;
             try {
-                record = rexRecord(await exec(['block', 'call', '-s', session.session_id, '-b', id, 'program_status', '--json']));
+                record = rexRecord(await exec(['block', 'call', '-s', session.session_id, '-b', id, 'program_status']));
             } catch (_e) {
                 // Not a terminal.
             }
@@ -160,7 +180,9 @@ async function loadRex(exec) {
                 source: 'rex', machine: null, pane: String(id),
                 agent: String(record.app ?? ''),
                 status: HERDR_CORE_STATES[record.state],
-                completion: null, focused: false,
+                // Rex reports no time, so a finish is told apart by clearing seen
+                // while the agent works.
+                completion: HERDR_CORE_STATES[record.state] === 'done' ? 0 : null, focused: false,
                 workspace: String(session.label || block.title || 'Rex'),
                 cwd: '',
                 session: String(session.session_id),
@@ -198,7 +220,8 @@ export const MULTIPLEXERS = [
         bins: {darwin: ['agent-deck'], linux: ['agent-deck']},
         list: {args: ['list', '--cached', '--json', '--no-archived']},
         parse: parseAgentDeck,
-        focus: agent => [{terminal: true, args: ['session', 'attach', agent.pane]}],
+        // An id that began with a dash would be read as an option.
+        focus: agent => (agent.pane.startsWith('-') ? [] : [{terminal: true, args: ['session', 'attach', agent.pane]}]),
     },
     {
         key: 'cmux', name: 'cmux', site: 'https://cmux.com', app: 'cmux',
@@ -207,7 +230,7 @@ export const MULTIPLEXERS = [
         parse: parseCmux,
         focus: agent => [
             ...(agent.workspaceId ? [{args: ['select-workspace', '--workspace', agent.workspaceId]}] : []),
-            {args: ['focus-panel', '--panel', agent.pane]},
+            {args: ['focus-panel', '--panel', agent.surface]},
         ],
     },
     {
@@ -232,6 +255,9 @@ export function seenKey(agent) {
 export function applySeen(agents, seen) {
     let changed = false;
     for (const agent of agents) {
+        // A new turn starts: its finish is not the one that was shown.
+        if ((agent.status === 'working' || agent.status === 'blocked') && seen.delete(seenKey(agent)))
+            changed = true;
         if ((agent.status !== 'idle' && agent.status !== 'done') || agent.completion === null)
             continue;
         const key = seenKey(agent);

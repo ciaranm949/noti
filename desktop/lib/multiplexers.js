@@ -41,6 +41,7 @@ export class Multiplexer extends EventEmitter {
         this.missing = true;
         this.running = false;
         this.busy = false;
+        this.again = false;
         this.watcher = null;
         this.timer = null;
     }
@@ -64,6 +65,7 @@ export class Multiplexer extends EventEmitter {
         this.stopped = true;
         clearInterval(this.timer);
         clearTimeout(this.watchTimer);
+        this.watchTimer = null;
         this.watcher?.kill();
         this.watcher = null;
     }
@@ -79,7 +81,8 @@ export class Multiplexer extends EventEmitter {
         if (this.busy || this.stopped)
             return;
         this.busy = true;
-        const before = JSON.stringify(this.agents);
+        const before = JSON.stringify([this.agents, this.missing, this.running]);
+        let listed = false;
         try {
             const bin = this.bin();
             this.missing = !bin;
@@ -87,6 +90,7 @@ export class Multiplexer extends EventEmitter {
                 throw new Error('not installed');
             this.agents = (await this.list(bin)).filter(a => !a.pid || alive(a.pid));
             this.running = true;
+            listed = true;
             this.watch(bin);
         } catch (_e) {
             // Not installed, or not running: nothing to show.
@@ -95,10 +99,17 @@ export class Multiplexer extends EventEmitter {
         } finally {
             this.busy = false;
         }
-        if (applySeen(this.agents, this.seen))
+        // After a failed poll the list is empty, which says nothing about
+        // which agents are gone.
+        if (listed && applySeen(this.agents, this.seen))
             this.saveSeen();
-        if (JSON.stringify(this.agents) !== before)
+        if (JSON.stringify([this.agents, this.missing, this.running]) !== before)
             this.emit('changed');
+        // The program said something while this poll was running.
+        if (this.again) {
+            this.again = false;
+            this.poll();
+        }
     }
 
     // A program that prints a line on each change is followed, so a change
@@ -108,9 +119,18 @@ export class Multiplexer extends EventEmitter {
             return;
         const child = spawn(bin, this.spec.watch, {stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true});
         this.watcher = child;
+        // One poll a moment after the first line, however many follow, so a
+        // steady stream cannot hold the poll off.
         child.stdout.on('data', () => {
-            clearTimeout(this.watchTimer);
-            this.watchTimer = setTimeout(() => this.poll(), WATCH_DEBOUNCE_MS);
+            if (this.watchTimer)
+                return;
+            this.watchTimer = setTimeout(() => {
+                this.watchTimer = null;
+                if (this.busy)
+                    this.again = true;
+                else
+                    this.poll();
+            }, WATCH_DEBOUNCE_MS);
         });
         const gone = () => {
             if (this.watcher === child)

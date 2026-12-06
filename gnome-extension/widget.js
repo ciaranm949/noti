@@ -122,6 +122,11 @@ const AUTO_HIDE_DELAY_US = 1200 * 1000;
 const COLLAPSE_DELAY_US = 1500 * 1000;
 const TRAY_BLINKS = 4;
 const TRAY_BLINK_MS = 350;
+// How long a call to another program on the accessibility bus may wait, and
+// the library's own limits, put back when the watch stops.
+const ATSPI_TIMEOUT_MS = 150;
+const ATSPI_DEFAULT_TIMEOUT_MS = 800;
+const ATSPI_DEFAULT_STARTUP_MS = 15000;
 const SLIVER = 4;
 const GLOW_WIDTH = 90;
 
@@ -158,6 +163,10 @@ async function run(argv, cancellable, timeoutSeconds = 0, input = null) {
     } finally {
         if (timer)
             GLib.source_remove(timer);
+        // Cancelling stops the wait, not the program, and the timeout that
+        // would have killed it is gone.
+        if (cancellable?.is_cancelled())
+            proc.force_exit();
     }
 }
 
@@ -826,8 +835,8 @@ export default class NotiWidget {
             const headers = groups.length > 1;
             return groups.map(g => ({
                 title: headers ? `${g.title}${!g.online ? ' · offline' : (g.agents.length === 0 ? ' · no agents' : '')}` : null,
-                items: [...g.agents].sort(byStatus).map(a => item(`${g.source}|${a.machine}|${a.pane}`, a.workspace,
-                    STATUS_WORDS[a.status] ?? a.status, a.status, () => this._focusAgent(a))),
+                items: [...g.agents].sort(byStatus).map(a => ({...item(`${g.source}|${a.machine}|${a.pane}`, a.workspace,
+                    STATUS_WORDS[a.status] ?? a.status, a.status, () => this._focusAgent(a)), turn: a.completion})),
             }));
         }
         case 'ollama': {
@@ -948,7 +957,7 @@ export default class NotiWidget {
         const theme = JSON.stringify([this._themeId(), this._look()]);
         const groups = this._listFor(this._openList) ?? [];
         const signature = JSON.stringify([this._openList, theme, groups.map(g =>
-            [g.title, g.items.map(i => [i.id, i.text, i.note, i.status, i.icon])])]);
+            [g.title, g.items.map(i => [i.id, i.text, i.note, i.status, i.icon, i.turn])])]);
         if (signature === this._dropdownSignature)
             return;
         this._dropdownSignature = signature;
@@ -959,7 +968,10 @@ export default class NotiWidget {
             style_class: 'noti-heading', text: this._openList === 'quick' ? 'Waiting' : SOURCES[this._openList].name,
             style: `color: ${t.accent}; text-decoration: underline;`,
         }));
-        let shown = 0;
+        // Entries that need the user come first when the list is cut off.
+        const urgent = e => e.status === 'blocked' || e.status === 'done';
+        const all = groups.flatMap(g => g.items);
+        const visible = new Set([...all.filter(urgent), ...all.filter(e => !urgent(e))].slice(0, MAX_LIST_ITEMS));
         let hidden = 0;
         for (const group of groups) {
             if (group.title) {
@@ -968,11 +980,10 @@ export default class NotiWidget {
                 }));
             }
             for (const entry of group.items) {
-                if (shown >= MAX_LIST_ITEMS) {
+                if (!visible.has(entry)) {
                     hidden++;
                     continue;
                 }
-                shown++;
                 this._dropdown.add_child(this._listItem(t, entry));
             }
         }
@@ -1207,19 +1218,37 @@ export default class NotiWidget {
         this._dodge.reset();
         this._caret = null;
         this._shellPid ??= new Gio.Credentials().get_unix_pid();
+        const events = ['object:text-caret-moved', 'object:state-changed:focused'];
+        const registered = [];
         try {
             Atspi.init();
+            // The calls below wait on another program; a short wait keeps a
+            // stuck editor from freezing the shell for long.
+            Atspi.set_timeout(ATSPI_TIMEOUT_MS, ATSPI_TIMEOUT_MS);
             this._caretListener = Atspi.EventListener.new(event => this._onCaretEvent(event));
-            this._caretListener.register('object:text-caret-moved');
-            this._caretListener.register('object:state-changed:focused');
+            for (const name of events) {
+                this._caretListener.register(name);
+                registered.push(name);
+            }
         } catch (e) {
             console.warn(`Noti: the accessibility bus is not available, so the widget does not fade for typing (${e.message})`);
+            for (const name of registered) {
+                try {
+                    this._caretListener.deregister(name);
+                } catch (_e) {
+                    // The bus may be gone already.
+                }
+            }
             this._caretListener = null;
+            this._restoreAtspiTimeout();
             return;
         }
-        // Another window: its text cursor is unknown until it moves.
+        // Another window: its text cursor is unknown until it moves. A
+        // window that moves takes its text cursor with it.
+        this._followCaretWindow();
         this._focusSignal = global.display.connect('notify::focus-window', () => {
             this._caret = null;
+            this._followCaretWindow();
         });
         this._typingTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TYPING_POLL_MS, () => {
             const [px, py] = global.get_pointer();
@@ -1232,6 +1261,23 @@ export default class NotiWidget {
             this._setTyping(!keep && this._dodge.update(this._caret, {x, y, width, height}, {x: px, y: py}, now));
             return GLib.SOURCE_CONTINUE;
         });
+    }
+
+    _followCaretWindow() {
+        this._caretWindow?.disconnectObject(this);
+        this._caretWindow = global.display.focus_window;
+        const forget = () => {
+            this._caret = null;
+        };
+        this._caretWindow?.connectObject('position-changed', forget, 'size-changed', forget, this);
+    }
+
+    _restoreAtspiTimeout() {
+        try {
+            Atspi.set_timeout(ATSPI_DEFAULT_TIMEOUT_MS, ATSPI_DEFAULT_STARTUP_MS);
+        } catch (_e) {
+            // Nothing to restore.
+        }
     }
 
     _stopTypingWatch() {
@@ -1251,7 +1297,10 @@ export default class NotiWidget {
         if (this._focusSignal) {
             global.display.disconnect(this._focusSignal);
             this._focusSignal = 0;
+            this._restoreAtspiTimeout();
         }
+        this._caretWindow?.disconnectObject(this);
+        this._caretWindow = null;
         this._caret = null;
         this._dodge?.reset();
         this._setTyping(false);
@@ -1262,7 +1311,12 @@ export default class NotiWidget {
             const source = event.source;
             // The shell's own text fields: asking about them from inside the
             // shell would wait on itself.
-            if (source.get_process_id() === this._shellPid)
+            const pid = source.get_process_id();
+            if (pid === this._shellPid)
+                return;
+            // Only the app being typed in drives the widget; others change
+            // their text cursors in the background.
+            if (pid !== global.display.focus_window?.get_pid())
                 return;
             if (event.type.startsWith('object:state-changed:focused') && !event.detail1) {
                 this._caret = null;
@@ -3854,10 +3908,15 @@ export default class NotiWidget {
     // Lists one program's agents. One that is not installed or not running
     // has none.
     async _pollMux(mux) {
-        if (mux.busy)
+        if (mux.busy) {
+            // A change arrived during this poll, so list again when it ends.
+            mux.again = true;
             return;
+        }
         mux.busy = true;
-        const before = JSON.stringify(mux.agents);
+        mux.again = false;
+        const before = JSON.stringify([mux.agents, mux.running]);
+        let listed = false;
         try {
             const bin = this._muxBin(mux.spec.bins.linux);
             mux.missing = !bin;
@@ -3868,6 +3927,7 @@ export default class NotiWidget {
                 : mux.spec.parse(await exec(mux.spec.list.args, mux.spec.list.input ?? null));
             mux.agents = agents.filter(a => !a.pid || GLib.file_test(`/proc/${a.pid}`, GLib.FileTest.EXISTS));
             mux.running = true;
+            listed = true;
             this._watchMux(mux, bin);
         } catch (_e) {
             mux.agents = [];
@@ -3877,12 +3937,16 @@ export default class NotiWidget {
         }
         if (this._cancellable.is_cancelled())
             return;
-        if (applySeen(mux.agents, mux.seen))
+        // A failed listing says nothing about which agents are gone, so the
+        // seen turns are kept.
+        if (listed && applySeen(mux.agents, mux.seen))
             this._saveMuxSeen(mux);
-        if (JSON.stringify(mux.agents) !== before) {
+        if (JSON.stringify([mux.agents, mux.running]) !== before) {
             this._mergeAgents();
             this._refresh();
         }
+        if (mux.again)
+            this._later(`mux-${mux.spec.key}`, EVENT_DEBOUNCE_MS, () => this._pollMux(mux));
     }
 
     // A program that prints a line on each change is followed, so a change
@@ -3907,6 +3971,10 @@ export default class NotiWidget {
                     // Cancelled, or the program exited.
                 }
                 if (line === null) {
+                    // Stop the program before it is forgotten, so the next
+                    // poll starts one watcher and disable() has none left.
+                    proc.force_exit();
+                    proc.wait_async(null, () => {});
                     if (mux.watcher === proc)
                         mux.watcher = null;
                     return;
@@ -4115,6 +4183,12 @@ export default class NotiWidget {
         this._server.add_handler('/hook', guard((msg, path) => this._onHook(msg, path)));
         this._server.add_handler('/jobs', guard(msg => this._onJobs(msg)));
         this._server.add_handler('/ticktick', guard((msg, path, query) => this._onTickTick(msg, path, query)));
+        // Refused before the upgrade completes, so a web page never gets a socket.
+        this._server.add_early_handler('/events', (_server, msg) => {
+            const origin = msg.get_request_headers().get_one('Origin') ?? '';
+            if (!origin.startsWith('chrome-extension://') || !this._hostOk(msg))
+                msg.set_status(403, null);
+        });
         this._server.add_websocket_handler('/events', null, null, (_server, msg, _path, connection) => this._onSocket(msg, connection));
         try {
             this._server.listen_local(WEB_PORT, Soup.ServerListenOptions.IPV4_ONLY);

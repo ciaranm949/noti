@@ -423,7 +423,9 @@ const SECTIONS = {
                     data = reply;
                     draw();
                     // Keep the keyboard on the same arrow, so it can be pressed again.
-                    tbody.querySelector(`button[data-move="${key}:${delta}"]`)?.focus();
+                    // At the top or bottom that arrow is disabled and cannot take focus: use the other one.
+                    const same = tbody.querySelector(`button[data-move="${key}:${delta}"]`);
+                    (same && !same.disabled ? same : tbody.querySelector(`button[data-move="${key}:${-delta}"]`))?.focus();
                 };
                 const arrow = (key, delta, at) => el('button', {
                     class: 'move', textContent: delta < 0 ? '↑' : '↓', title: delta < 0 ? 'Move up' : 'Move down',

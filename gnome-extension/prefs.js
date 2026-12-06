@@ -979,7 +979,7 @@ export default class NotiPreferences extends ExtensionPreferences {
             corner: s.get_int('corner'), margin: s.get_int('margin'), hiddenRows: s.get_strv('hidden-rows'),
             hideEmpty: s.get_strv('hide-empty-rows'), opacity: opacity >= 0 ? opacity : null,
             borderColor: s.get_string('border-color'), lockedBorderColor: s.get_string('locked-border-color'),
-            autoHide: s.get_boolean('auto-hide'), colorIcons: s.get_boolean('color-icons'),
+            autoHide: s.get_boolean('auto-hide'), dodgeTyping: s.get_boolean('dodge-typing'), colorIcons: s.get_boolean('color-icons'),
             dnd: {on: s.get_boolean('dnd'), schedule: s.get_boolean('dnd-schedule'), from: s.get_string('dnd-from'), to: s.get_string('dnd-to')},
             quiet: {on: s.get_boolean('quiet-hours'), from: s.get_string('quiet-from'), to: s.get_string('quiet-to')},
             alertRules: this._readJson('alert-rules'), rowOrder: s.get_strv('row-order'),
@@ -992,7 +992,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         const keys = {
             theme: 'theme', layout: 'layout', autoHide: 'auto-hide', showForCalls: 'show-for-calls', corner: 'corner', margin: 'margin',
             hiddenRows: 'hidden-rows', hideEmpty: 'hide-empty-rows', opacity: 'opacity', borderColor: 'border-color',
-            lockedBorderColor: 'locked-border-color', colorIcons: 'color-icons',
+            lockedBorderColor: 'locked-border-color', colorIcons: 'color-icons', dodgeTyping: 'dodge-typing',
         };
         for (const [name, value] of Object.entries(values)) {
             if (name === 'dnd') {
@@ -1022,6 +1022,9 @@ export default class NotiPreferences extends ExtensionPreferences {
                 continue;
             }
             const key = keys[name];
+            // A setting this computer has no key for is left out.
+            if (!key)
+                continue;
             if (Array.isArray(value))
                 s.set_strv(key, value);
             else if (name === 'opacity')

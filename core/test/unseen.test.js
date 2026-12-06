@@ -60,3 +60,11 @@ test('a row whose things were all seen is not empty, so its list stays in reach'
     assert.equal(rowIsEmpty({count: 0, kind: 'idle', seen: 2}), false);
     assert.equal(rowIsEmpty({count: 0, kind: 'idle', seen: 0}), true);
 });
+
+test('damaged saved marks are treated as nothing seen', () => {
+    const items = [pr('a', 'failed')];
+    for (const bad of [null, 'x', 5, {a: 1}]) {
+        assert.deepEqual(seenMarks(bad, items, true), ['a|failed']);
+        assert.equal(newOnly(summary(items), bad).attention, 1);
+    }
+});

@@ -18,6 +18,8 @@ func rect(_ value: CFTypeRef?) -> CGRect? {
     var r = CGRect.zero
     guard AXValueGetValue(value as! AXValue, .cgRect, &r) else { return nil }
     // A text cursor is one line high; anything else is a block of text or nothing.
+    // A misbehaving app may answer with NaN or huge numbers, which Int() cannot take.
+    guard [r.origin.x, r.origin.y, r.width, r.height].allSatisfy({ $0.isFinite && abs($0) < 1e7 }) else { return nil }
     return r.height > 0 && r.height < 200 && (r.origin.x != 0 || r.origin.y != 0) ? r : nil
 }
 
@@ -50,10 +52,14 @@ let neverAsk: [String] = ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders"
 // their text fields to Accessibility when asked to. Asked once per app.
 var asked = Set<pid_t>()
 
+// Noti's own process, given as the first argument. Typing in Noti's own
+// windows is not behind the widget. (getpid() would be this helper.)
+let noti: pid_t = CommandLine.arguments.count > 1 ? pid_t(CommandLine.arguments[1]) ?? -1 : -1
+
 func caret() -> CGRect? {
     guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
     let pid = front.processIdentifier
-    guard pid != getpid() else { return nil }
+    guard pid != noti else { return nil }
     let app = AXUIElementCreateApplication(pid)
     if !asked.contains(pid) {
         asked.insert(pid)
@@ -79,8 +85,9 @@ func caret() -> CGRect? {
     if let markers = attribute(element, "AXSelectedTextMarkerRange"), let r = rect(parameterized(element, "AXBoundsForTextMarkerRange", markers)) {
         return r
     }
-    // Last, a one line field: its own frame is close enough.
-    if let r = rect(attribute(element, "AXFrame")), r.height < 60 {
+    // Last, a one line field: its own frame is close enough, unless it is so
+    // wide that the cursor could be anywhere along it, as in an address bar.
+    if let r = rect(attribute(element, "AXFrame")), r.height < 60, r.width < 300 {
         return r
     }
     return nil

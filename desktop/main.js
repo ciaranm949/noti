@@ -544,7 +544,7 @@ class NotiApp {
         this.typingTimer = setInterval(() => {
             if (!this.win || this.win.isDestroyed())
                 return;
-            const keep = Boolean(this.model.ringing || this.model.openList || this.press?.dragging || this.model.tour);
+            const keep = Boolean(this.model.ringing || this.model.openList || this.press || this.model.tour);
             if (keep)
                 this.dodge.reset();
             this.setTyping(!keep && this.dodge.update(caretInPoints(this.caretWatcher.caret), this.win.getBounds(), screen.getCursorScreenPoint(), Date.now()));
@@ -574,7 +574,8 @@ class NotiApp {
         if (Boolean(this.model.typing) === on || !this.win || this.win.isDestroyed())
             return;
         this.model.typing = on;
-        const passThrough = on || this.settings.get('ghost');
+        // The tray is never click through, and a list or call there must stay clickable.
+        const passThrough = !this.isTray() && (on || this.settings.get('ghost'));
         this.win.setIgnoreMouseEvents(passThrough, passThrough ? {forward: true} : undefined);
         this.sendView();
     }
@@ -2104,7 +2105,7 @@ app.whenReady().then(async () => {
         const want = DEFAULT_SETTINGS[key];
         const sameType = Array.isArray(want) ? Array.isArray(value) && value.every(v => typeof v === 'string') : typeof value === typeof want;
         // display and opacity default to null, which also means "the default".
-        if (key in DEFAULT_SETTINGS && key !== 'shortcuts' && (sameType || (want === null && (value === null || typeof value === 'number'))))
+        if (Object.hasOwn(DEFAULT_SETTINGS, key) && key !== 'shortcuts' && (sameType || (want === null && (value === null || typeof value === 'number'))))
             noti.settings.set(key, value);
         return noti.settingsData();
     });

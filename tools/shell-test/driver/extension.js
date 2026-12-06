@@ -825,7 +825,8 @@ export default class ShotsDriver extends Extension {
         });
         const page = await connect('https://example.com');
         await sleep(300);
-        const refused = !page || page.get_state() !== Soup.WebsocketState.OPEN;
+        // The handshake itself must fail, not open and close afterwards.
+        const refused = !page;
         const socket = await connect('chrome-extension://abcdefghijklmnopabcdefghijklmnop');
         if (!socket)
             return 'FAIL (extension could not connect)';

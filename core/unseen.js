@@ -30,7 +30,7 @@ export function itemMark(item) {
 export function newOnly(summary, seen = []) {
     if (!summary || !Array.isArray(summary.items))
         return summary;
-    const marks = new Set(seen);
+    const marks = new Set(Array.isArray(seen) ? seen : []);
     const fresh = summary.items.filter(i => needsYou(i) && !marks.has(itemMark(i)));
     return {...summary, attention: fresh.length, overdue: fresh.filter(i => i.status === 'failed').length};
 }
@@ -40,7 +40,7 @@ export function newOnly(summary, seen = []) {
 // Dropping the rest means an item that goes away and comes back is new.
 export function seenMarks(seen = [], items = [], open = false) {
     const current = items.filter(needsYou).map(itemMark);
-    const kept = seen.filter(mark => current.includes(mark));
+    const kept = (Array.isArray(seen) ? seen : []).filter(mark => current.includes(mark));
     if (open) {
         for (const mark of current) {
             if (!kept.includes(mark))

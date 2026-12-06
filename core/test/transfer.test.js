@@ -144,3 +144,8 @@ test('a password needs length and a match', () => {
     assert.match(passwordProblem('longenough', 'different1'), /not the same/);
     assert.equal(passwordProblem('longenough', 'longenough'), '');
 });
+
+test('an import ignores setting and credential names from Object.prototype', () => {
+    const text = '{"kind":"noti-settings","version":1,"settings":{"toString":true,"constructor":{}},"config":{}}';
+    assert.deepEqual(readBundle(text).settings ?? {}, {});
+});

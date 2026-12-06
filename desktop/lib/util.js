@@ -21,7 +21,7 @@ function searchDirs() {
 }
 
 export function which(name) {
-    const names = process.platform === 'win32' && !path.extname(name) ? [`${name}.exe`, `${name}.cmd`, name] : [name];
+    const names = process.platform === 'win32' && !path.extname(name) ? [`${name}.exe`, name] : [name];
     for (const dir of searchDirs()) {
         for (const candidate of names) {
             const full = path.join(dir, candidate);
@@ -53,8 +53,12 @@ export function run(file, args, {timeout = 30, input = null, env = null} = {}) {
             else
                 resolve(stdout);
         });
-        if (input !== null)
+        if (input !== null) {
+            // A program that exits before reading everything is not an error
+            // here: its exit status says how it went.
+            child.stdin.on('error', () => {});
             child.stdin.end(input);
+        }
     });
 }
 
@@ -99,14 +103,17 @@ function shellQuote(word) {
 export function openInTerminal(argv) {
     if (process.platform === 'darwin') {
         const command = argv.map(shellQuote).join(' ');
-        const script = `tell application "Terminal"\nactivate\ndo script ${JSON.stringify(command)}\nend tell`;
-        spawn('/usr/bin/osascript', ['-e', script], {stdio: 'ignore', detached: true}).unref();
+        // AppleScript strings know only \\ and \" as escapes, and cannot hold a
+        // line break, so those are left out of the command.
+        const literal = `"${command.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/[\\"]/g, '\\$&')}"`;
+        const script = `tell application "Terminal"\nactivate\ndo script ${literal}\nend tell`;
+        spawn('/usr/bin/osascript', ['-e', script], {stdio: 'ignore', detached: true}).on('error', () => {}).unref();
         return true;
     }
     for (const [name, flag] of process.platform === 'linux' ? LINUX_TERMINALS : []) {
         const terminal = which(name);
         if (terminal) {
-            spawn(terminal, [flag, ...argv], {stdio: 'ignore', detached: true}).unref();
+            spawn(terminal, [flag, ...argv], {stdio: 'ignore', detached: true}).on('error', () => {}).unref();
             return true;
         }
     }

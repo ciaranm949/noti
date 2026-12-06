@@ -1123,7 +1123,7 @@ export class Model extends EventEmitter {
                 items = [];
             if (!Array.isArray(items))
                 continue;
-            const before = this.seenItems[key] ?? [];
+            const before = Array.isArray(this.seenItems[key]) ? this.seenItems[key] : [];
             const after = seenMarks(before, items, this.openList === key);
             if (after.length !== before.length || after.some((mark, i) => mark !== before[i])) {
                 this.seenItems[key] = after;
@@ -1297,12 +1297,21 @@ export class Model extends EventEmitter {
             let hidden = 0;
             for (const group of groups) {
                 const items = [];
-                for (const entry of group.items) {
-                    if (shown >= MAX_LIST_ITEMS) {
+                for (let entry of group.items) {
+                    // Agents that need you stay reachable even when earlier groups filled the limit.
+                    const urgent = this.openList === 'agents' && ['blocked', 'waiting', 'done'].includes(entry.status);
+                    if (shown >= MAX_LIST_ITEMS && !urgent) {
                         hidden++;
                         continue;
                     }
                     shown++;
+                    // Two items with one id would run each other's action.
+                    if (this.actions.has(entry.id)) {
+                        let n = 2;
+                        while (this.actions.has(`${entry.id}#${n}`))
+                            n++;
+                        entry = {...entry, id: `${entry.id}#${n}`};
+                    }
                     const color = entry.status === 'idle' && entry.icon !== 'status-idle' ? t.dim : this.statusColor(t, entry.status);
                     this.actions.set(entry.id, entry.action);
                     items.push({id: entry.id, text: entry.text, note: entry.note ?? '', icon: entry.icon, image: entry.image ?? null, color});

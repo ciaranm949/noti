@@ -182,7 +182,7 @@ export function readBundle(text) {
         // Older exports have the fade setting, which click through now includes.
         if (name === 'fadeOnHover')
             continue;
-        if (SETTINGS[name]?.(value))
+        if (Object.hasOwn(SETTINGS, name) && SETTINGS[name](value))
             settings[name] = value;
         else
             skipped++;
@@ -223,7 +223,7 @@ export function readBundle(text) {
             }
         }
         for (const [name, value] of Object.entries(plainObject(credentials.files) ? credentials.files : {})) {
-            if (CREDENTIAL_FILES[name]?.(value))
+            if (Object.hasOwn(CREDENTIAL_FILES, name) && CREDENTIAL_FILES[name](value))
                 files[name] = value;
             else
                 skipped++;

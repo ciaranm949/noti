@@ -38,7 +38,6 @@ test('Orca agents come from worktree ps, with waiting as needing you', () => {
     const agents = parseOrca(out);
     assert.deepEqual(agents.map(a => [a.pane, a.status, a.workspace, a.focused, a.handle]), [
         ['term_1', 'done', 'fix-login', false, 'term_1'],
-        ['p2', 'blocked', 'fix-login', false, null],
         ['term_4', 'done', 'main', true, 'term_4'],
     ]);
 });
@@ -46,7 +45,7 @@ test('Orca agents come from worktree ps, with waiting as needing you', () => {
 test('agent-deck sessions, with only a recent finish counting as done', () => {
     const out = JSON.stringify({format: 'agent-deck/status-feed', version: 1, sessions: [
         {id: 'a1', title: 'api', tool: 'claude', status: 'waiting', archived: false},
-        {id: 'a2', title: 'web', tool: 'codex', status: 'idle', status_changed_at: '2026-12-06T11:50:00Z', archived: false},
+        {id: 'a2', title: 'web', tool: 'codex', status: 'waiting', status_changed_at: '2026-12-06T11:50:00Z', archived: false},
         {id: 'a3', title: 'old', tool: 'codex', status: 'idle', status_changed_at: '2026-12-01T11:50:00Z', archived: false},
         {id: 'a4', title: 'gone', tool: 'codex', status: 'running', archived: true},
         {id: 'a5', title: 'off', tool: 'codex', status: 'stopped', archived: false},
@@ -54,7 +53,7 @@ test('agent-deck sessions, with only a recent finish counting as done', () => {
     ]});
     const agents = parseAgentDeck(out, NOW);
     assert.deepEqual(agents.map(a => [a.pane, a.status, a.completion !== null]), [
-        ['a1', 'blocked', false], ['a2', 'idle', true], ['a3', 'idle', false],
+        ['a1', 'idle', false], ['a2', 'done', true], ['a3', 'idle', false],
     ]);
 });
 
@@ -84,6 +83,33 @@ test('a finished turn is done until shown, and gone agents are forgotten', () =>
     const again = [{machine: null, pane: 't2', status: 'done', completion: 5, focused: false}];
     assert.equal(applySeen(again, seen), false);
     assert.equal(again[0].status, 'idle');
+});
+
+test('a finish with no time can still be acknowledged, and the next turn is new', () => {
+    const seen = new Map();
+    const rex = () => [{machine: null, pane: 'b1', status: 'done', completion: 0, focused: false}];
+    let agents = rex();
+    applySeen(agents, seen);
+    assert.equal(agents[0].status, 'done');
+    seen.set('|b1', 0);
+    agents = rex();
+    applySeen(agents, seen);
+    assert.equal(agents[0].status, 'idle');
+    applySeen([{machine: null, pane: 'b1', status: 'working', completion: null, focused: false}], seen);
+    agents = rex();
+    applySeen(agents, seen);
+    assert.equal(agents[0].status, 'done');
+});
+
+test('Orca agents without an address are left out, cmux keys by session', () => {
+    const orca = JSON.stringify({result: {worktrees: [{path: '/w', agents: [
+        {paneKey: 'p1', state: 'waiting', agentType: 'claude'},
+        {paneKey: 'p2', address: 'term_2', state: 'done', agentType: 'claude'},
+    ]}]}});
+    const parsed = parseOrca(orca);
+    assert.deepEqual(parsed.map(a => [a.pane, a.completion]), [['term_2', 0]]);
+    const cmux = JSON.stringify([{session_id: 'x1', surface_id: 's1', agent: 'codex', agent_lifecycle: 'running'}]);
+    assert.deepEqual(parseCmux(cmux).map(a => [a.pane, a.surface]), [['x1', 's1']]);
 });
 
 test('each multiplexer has a catalog card, and Orca never runs orca on Linux', () => {

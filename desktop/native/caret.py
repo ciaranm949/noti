@@ -57,6 +57,13 @@ def editable(source):
         return False
 
 
+def focused_state(source):
+    try:
+        return source.get_state_set().contains(Atspi.StateType.FOCUSED)
+    except GLib.Error:
+        return False
+
+
 def on_event(event):
     global focused
     if event.type.startswith('object:state-changed:focused'):
@@ -69,9 +76,15 @@ def on_event(event):
         elif event.source == focused:
             focused = None
             say('none')
+    elif event.type.startswith('window:deactivate'):
+        # Focus may have gone to an app that says nothing, so forget the cursor.
+        focused = None
+        say('none')
     elif event.type.startswith('object:text-caret-moved') and editable(event.source):
-        focused = event.source
-        report(event.source)
+        # A field in the background can move its cursor too: only the focused one counts.
+        if event.source == focused or focused_state(event.source):
+            focused = event.source
+            report(event.source)
 
 
 def watch_input(loop):
@@ -86,6 +99,7 @@ def main():
     listener = Atspi.EventListener.new(on_event)
     listener.register('object:text-caret-moved')
     listener.register('object:state-changed:focused')
+    listener.register('window:deactivate')
     loop = GLib.MainLoop()
     threading.Thread(target=watch_input, args=(loop,), daemon=True).start()
     say('none')

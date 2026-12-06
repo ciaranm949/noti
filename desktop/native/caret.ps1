@@ -75,7 +75,7 @@ public static class NotiCaret {
 $last = ''
 $checked = [DateTime]::Now
 while ($true) {
-    $line = [NotiCaret]::Read($PID)
+    $line = [NotiCaret]::Read($Parent)
     if ($line -ne $last) {
         [Console]::Out.WriteLine($line)
         [Console]::Out.Flush()

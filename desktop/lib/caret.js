@@ -18,7 +18,7 @@ export {TypingDodge, parseCaret} from '../shared/core/typing.js';
 export function caretCommand(native, bin, platform = process.platform, env = process.env) {
     if (platform === 'darwin') {
         const helper = path.join(bin, 'noti-caret');
-        return fs.existsSync(helper) ? {file: helper, args: []} : null;
+        return fs.existsSync(helper) ? {file: helper, args: [String(process.pid)]} : null;
     }
     if (platform === 'win32') {
         const shell = path.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -63,23 +63,29 @@ export class CaretWatcher {
         child.stdout.on('data', chunk => {
             const lines = (rest + chunk).split(/\r?\n/);
             rest = lines.pop();
-            if (lines.length)
+            if (lines.length) {
                 this.caret = parseCaret(lines[lines.length - 1]);
+                // It works, so a later stop is a new failure, not the third in a row.
+                this.restarts = 0;
+            }
         });
-        child.on('exit', () => {
+        // A helper that cannot start only gives 'error'; one that stops gives 'exit', maybe after 'error'.
+        const ended = () => {
             if (this.child !== child)
                 return;
             this.child = null;
             this.caret = null;
             if (this.restarts++ < 3)
                 setTimeout(() => this.wanted && this.start(), 2000);
-        });
-        child.on('error', () => {});
+        };
+        child.on('exit', ended);
+        child.on('error', ended);
         this.wanted = true;
     }
 
     stop() {
         this.wanted = false;
+        this.restarts = 0;
         if (!this.child)
             return;
         const child = this.child;

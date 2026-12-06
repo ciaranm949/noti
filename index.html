@@ -110,7 +110,7 @@
       </div>
       <div>
         <h3>Coding agents</h3>
-        <p><b>Claude Code</b>, <b>Codex</b>, the <b>ChatGPT</b> app, <b>Gemini CLI</b>, <b>Copilot CLI</b>, <b>Cursor</b>, <b>opencode</b> and <b>Grok</b>: whether each session is working, waiting for you or done. The models <b>Ollama</b> has loaded. Agents in <b>herdr</b>, if you use it. Terminal commands that run longer than ten seconds, and whether they passed.</p>
+        <p><b>Claude Code</b>, <b>Codex</b>, the <b>ChatGPT</b> app, <b>Gemini CLI</b>, <b>Copilot CLI</b>, <b>Cursor</b>, <b>opencode</b> and <b>Grok</b>: whether each session is working, waiting for you or done. The models <b>Ollama</b> has loaded. Agents in the agent multiplexers <b>herdr</b>, <b>Orca</b>, <b>agent-deck</b>, <b>cmux</b> and <b>Rex</b>, if you use them. Terminal commands that run longer than ten seconds, and whether they passed.</p>
       </div>
       <div>
         <h3>Developer</h3>
@@ -153,6 +153,12 @@
         <p>Click through lets clicks pass to the window underneath. A coloured border shows it is on, and the widget fades while the pointer is over it. Auto hide slides the widget to the nearest screen edge, leaves a thin sliver, glows when something new arrives, and comes back when the pointer touches it. It stays out while a call rings. Turning one on turns the other off.</p>
       </div>
       <figure class="beh-media"><picture><source srcset="img/click-through-dark.gif" media="(prefers-color-scheme: dark)"><img src="img/click-through.gif" width="488" height="412" loading="lazy" alt="A recording of the widget fading as the pointer moves over it, with a window visible through it."></picture><figcaption>Click through: the widget fades under the pointer.</figcaption></figure>
+    </div>
+    <div class="beh wide">
+      <div class="beh-text">
+        <h3>Out of the way of typing</h3>
+        <p>When the text cursor you are typing with goes behind the widget, the widget fades and lets clicks through to the app underneath. It comes back half a second after the cursor moves on, or at once when you move the pointer. A call, an open list or a drag keeps it in view. On Linux this works on X11 and in the GNOME extension.</p>
+      </div>
     </div>
     <div class="beh">
       <div class="beh-text">

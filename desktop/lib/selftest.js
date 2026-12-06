@@ -178,6 +178,23 @@ export async function selfTest(noti, dir) {
         report('corner setting', moved && back, `top left ${atTopLeft}, back=${back}`);
     });
 
+    await attempt('fullscreen', async () => {
+        // Regression: a fullscreen video played with the widget on top of it.
+        // Another process's borderless, maximized window fills the screen.
+        if (process.platform !== 'win32' || !noti.fullscreenCommand) {
+            report('fullscreen', true, 'skipped: Windows only here');
+            return;
+        }
+        const script = 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; ' +
+            "$f.FormBorderStyle = 'None'; $f.WindowState = 'Maximized'; $f.TopMost = $true; " +
+            '$f.Add_Shown({ $f.Activate() }); [Windows.Forms.Application]::Run($f)';
+        const form = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {stdio: 'ignore'});
+        const hid = await waitFor(() => !win.isVisible(), 15000);
+        form.kill();
+        const back = await waitFor(() => win.isVisible(), 8000);
+        report('fullscreen', hid && back, `hidden=${hid} back=${back}`);
+    });
+
     await shot('widget-all');
     model.clickRow('prs');
     await shot('widget-prs');

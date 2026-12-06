@@ -41,7 +41,9 @@
       "package.json",
       "shared/shell/**",
       "native/caret.ps1",
-      "native/caret.py"
+      "native/caret.py",
+      "native/fullscreen.ps1",
+      "native/fullscreen.sh"
     ],
     "directories": {
       "buildResources": "build",

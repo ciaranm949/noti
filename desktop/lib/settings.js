@@ -13,6 +13,7 @@ export const SHORTCUTS = [
     ['toggle-agents', 'Agents list'],
     ['quick', 'Quick list: what is waiting'],
     ['toggle-dnd', 'Do not disturb'],
+    ['toggle-auto-hide', 'Auto hide'],
 ];
 
 export const DEFAULT_SETTINGS = {
@@ -66,6 +67,7 @@ export const DEFAULT_SETTINGS = {
         'toggle-agents': 'Control+Alt+A',
         quick: 'Control+Alt+Q',
         'toggle-dnd': 'Control+Alt+D',
+        'toggle-auto-hide': 'Control+Alt+S',
     },
 };
 

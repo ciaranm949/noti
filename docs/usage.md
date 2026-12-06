@@ -10,6 +10,7 @@
 | Agent list | `Super+Shift+A` | `Ctrl+Alt+A` |
 | Everything waiting (quick list) | `Super+Shift+Q` | `Ctrl+Alt+Q` |
 | Do not disturb | `Super+Shift+D` | `Ctrl+Alt+D` |
+| Auto hide at the screen edge | `Super+Shift+S` | `Ctrl+Alt+S` |
 
 In the quick list, Enter jumps to the first item and Escape closes it. To change a shortcut, open **Keyboard shortcuts** in Settings (in the tray menu on GNOME), click it and press the new keys. Escape cancels and Backspace turns it off.
 
@@ -18,6 +19,10 @@ You can also click a row to open its list, click an item to open it, and drag th
 ## Click through
 
 In click through mode the widget ignores the mouse and looks as usual with a coloured border, and fades away while the pointer is over it, so you can see what is under it. Use the shortcut to leave it, or the tray menu outside the System tray layout. The Teams and agent shortcuts still open their lists, and show the widget if it is hidden. **Show for incoming calls** in Settings controls whether a hidden widget appears while a call rings.
+
+## Fullscreen
+
+While a video, game or slideshow fills the screen the widget is on, the widget stays out of the way and comes back when you leave fullscreen. An incoming call still shows it, if **Show for incoming calls** is on. On the Mac this goes for every app in fullscreen, as each has its own Space. On Linux outside GNOME it needs an X11 session.
 
 ## Layouts
 

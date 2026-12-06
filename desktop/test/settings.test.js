@@ -93,6 +93,7 @@ test('settings saved by an older version gain the new keys, and nested ones merg
         assert.deepEqual(s.get('digest'), {...DEFAULT_SETTINGS.digest, hour: 9});
         assert.equal(s.get('shortcuts').quick, 'Control+Alt+W');
         assert.equal(s.get('shortcuts')['toggle-dnd'], 'Control+Alt+D');
+        assert.equal(s.get('shortcuts')['toggle-auto-hide'], 'Control+Alt+S');
         assert.equal(s.get('multiplexer'), 'auto');
     } finally {
         box.restore();

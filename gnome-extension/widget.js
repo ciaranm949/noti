@@ -66,6 +66,7 @@ const SHORTCUTS = [
     ['toggle-agents', 'Agents list'],
     ['quick', 'Quick list: what is waiting'],
     ['toggle-dnd', 'Do not disturb'],
+    ['toggle-auto-hide', 'Auto hide'],
 ];
 const MODIFIER_NAMES = [
     [Clutter.ModifierType.SUPER_MASK | Clutter.ModifierType.MOD4_MASK, 'Super', 'Super'],
@@ -423,6 +424,7 @@ export default class NotiWidget {
             'toggle-agents': () => this._rowShortcut('agents'),
             quick: () => this._quickList(),
             'toggle-dnd': () => this._settings.set_boolean('dnd', !this._settings.get_boolean('dnd')),
+            'toggle-auto-hide': () => this._settings.set_boolean('auto-hide', !this._settings.get_boolean('auto-hide')),
         };
         for (const [name] of SHORTCUTS) {
             Main.wm.addKeybinding(name, this._settings, Meta.KeyBindingFlags.NONE,
@@ -1174,7 +1176,9 @@ export default class NotiWidget {
         const hidden = this._settings.get_boolean('hidden');
         const ghost = this._settings.get_boolean('ghost');
         // An incoming call shows the widget even when it is hidden.
-        this._actor.visible = !hidden || Boolean(this._ringing && this._settings.get_boolean('show-for-calls'));
+        // A fullscreen video or game on the widget's monitor hides it; a call still shows it.
+        const fullscreen = Boolean(this._monitor()?.inFullscreen);
+        this._actor.visible = (!hidden && !fullscreen) || Boolean(this._ringing && this._settings.get_boolean('show-for-calls'));
         // Every clickable child must be unreactive too, or it would catch clicks.
         // Faded for typing counts as click through.
         this._actor.reactive = !ghost && !this._typing;
@@ -4281,6 +4285,8 @@ export default class NotiWidget {
 
     _watchWindows() {
         global.display.connectObject('window-created', (_d, win) => this._trackWindow(win), this);
+        // The layout manager marks each monitor's inFullscreen on this signal.
+        global.display.connectObject('in-fullscreen-changed', () => this._applyMode(), this);
         for (const actor of global.get_window_actors())
             this._trackWindow(actor.meta_window);
     }

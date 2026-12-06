@@ -132,6 +132,10 @@
       <default>["&lt;Super&gt;&lt;Shift&gt;d"]</default>
       <summary>Turn do not disturb on or off</summary>
     </key>
+    <key name="toggle-auto-hide" type="as">
+      <default>["&lt;Super&gt;&lt;Shift&gt;s"]</default>
+      <summary>Turn auto hide at the screen edge on or off</summary>
+    </key>
     <key name="auto-setup" type="s">
       <default>''</default>
       <summary>The version that did the one time automatic setup</summary>

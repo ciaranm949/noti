@@ -12,6 +12,7 @@ import {
 
 import {hookFile, setHooks} from './cli.js';
 import {CaretWatcher, TypingDodge, caretCommand} from './lib/caret.js';
+import {coversDisplay, fullscreenCommand} from './lib/fullscreen.js';
 import {removeIntegrations} from './lib/cleanup.js';
 import {desktopReader} from './lib/desktop/index.js';
 import {Agents} from './lib/agents.js';
@@ -47,6 +48,9 @@ const CARET_COMMAND = caretCommand(
     app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked', 'native') : path.join(here, 'native'),
     app.isPackaged ? path.join(process.resourcesPath, 'bin') : path.join(here, 'shared', 'bin'));
 const TYPING_POLL_MS = 100;
+// The helper that reports a fullscreen window (lib/fullscreen.js).
+const FULLSCREEN_COMMAND = fullscreenCommand(app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked', 'native') : path.join(here, 'native'));
+const FULLSCREEN_POLL_MS = 500;
 
 // The Windows and Linux helpers report pixels; Electron places windows in points.
 function caretInPoints(caret) {
@@ -237,10 +241,11 @@ class NotiApp {
         clearInterval(this.collapseTimer);
         this.collapseTimer = null;
         clearInterval(this.trayFlashTimer);
-        for (const timer of [this.autoTimer, this.slideTimer, this.hoverTimer, this.dragTimer, this.typingTimer])
+        for (const timer of [this.autoTimer, this.slideTimer, this.hoverTimer, this.dragTimer, this.typingTimer, this.fullscreenTimer])
             clearInterval(timer);
-        this.typingTimer = null;
+        this.typingTimer = this.fullscreenTimer = null;
         this.caretWatcher?.stop();
+        this.fullscreenWatcher?.stop();
         clearTimeout(this.glowTimer);
         clearTimeout(this.menuTimer);
         this.autoTimer = this.slideTimer = this.hoverTimer = this.dragTimer = null;
@@ -266,7 +271,8 @@ class NotiApp {
         });
         this.win.setAlwaysOnTop(true, isMac ? 'floating' : 'screen-saver');
         if (isMac)
-            this.win.setVisibleOnAllWorkspaces(true, {visibleOnFullScreen: true});
+            // Not over fullscreen apps, such as a video: they have their own Space.
+            this.win.setVisibleOnAllWorkspaces(true, {visibleOnFullScreen: false});
         else if (isLinux)
             this.win.setVisibleOnAllWorkspaces(true);
         this.win.loadFile(path.join(here, 'renderer', 'index.html'));
@@ -504,6 +510,7 @@ class NotiApp {
             this.stopAutoHide();
             this.stopHoverWatch();
             this.stopTypingWatch();
+            this.stopFullscreenWatch();
             if (open && this.placed) {
                 this.reposition();
                 if (!this.win.isVisible())
@@ -515,7 +522,12 @@ class NotiApp {
         }
         const hidden = this.settings.get('hidden');
         const ghost = this.settings.get('ghost');
-        const visible = !hidden || Boolean(this.model.ringing && this.settings.get('showForCalls'));
+        // A fullscreen video or game hides the widget; a call still shows it.
+        if (hidden)
+            this.stopFullscreenWatch();
+        else
+            this.startFullscreenWatch();
+        const visible = (!hidden && !this.fullscreen) || Boolean(this.model.ringing && this.settings.get('showForCalls'));
         // Faded for typing, clicks go to the app underneath, as in click through.
         const passThrough = ghost || Boolean(this.model.typing);
         this.win.setIgnoreMouseEvents(passThrough, passThrough ? {forward: true} : undefined);
@@ -557,6 +569,36 @@ class NotiApp {
         }, TYPING_POLL_MS);
     }
 
+    // Out of the way of a fullscreen window on the widget's screen.
+    startFullscreenWatch() {
+        if (this.fullscreenTimer || !FULLSCREEN_COMMAND)
+            return;
+        this.fullscreenWatcher ??= new CaretWatcher(FULLSCREEN_COMMAND);
+        this.fullscreenWatcher.start();
+        this.fullscreenTimer = setInterval(() => {
+            if (!this.win || this.win.isDestroyed())
+                return;
+            const area = caretInPoints(this.fullscreenWatcher.caret);
+            this.setFullscreen(coversDisplay(area, screen.getDisplayMatching(this.win.getBounds()).bounds));
+        }, FULLSCREEN_POLL_MS);
+    }
+
+    stopFullscreenWatch() {
+        if (!this.fullscreenTimer)
+            return;
+        clearInterval(this.fullscreenTimer);
+        this.fullscreenTimer = null;
+        this.fullscreenWatcher?.stop();
+        this.fullscreen = false;
+    }
+
+    setFullscreen(on) {
+        if (Boolean(this.fullscreen) === on)
+            return;
+        this.fullscreen = on;
+        this.applyMode();
+    }
+
     stopTypingWatch() {
         if (!this.typingTimer)
             return;
@@ -565,6 +607,11 @@ class NotiApp {
         this.caretWatcher?.stop();
         this.dodge?.reset();
         this.setTyping(false);
+    }
+
+    // For the self test.
+    get fullscreenCommand() {
+        return FULLSCREEN_COMMAND;
     }
 
     // For the self test.
@@ -766,6 +813,8 @@ class NotiApp {
             'toggle-agents': () => this.rowShortcut('agents'),
             quick: () => this.quickList(),
             'toggle-dnd': () => this.toggleDnd(),
+            // Turning auto hide on turns click through off (see the settings handler).
+            'toggle-auto-hide': () => this.toggle('autoHide'),
         };
         this.shortcutErrors = {};
         for (const [name] of SHORTCUTS) {

@@ -25,6 +25,9 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match version $version in gnome-extension/metadata.json and $desktop in desktop/package.json" >&2
             exit 1
           fi
+      - name: Install the desktop app's packages
+        # The desktop tests use ws; Electron itself is not needed here.
+        run: cd desktop && npm ci --ignore-scripts --no-audit --no-fund
       - name: Lint
         run: make lint
       - name: Build

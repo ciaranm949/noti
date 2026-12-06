@@ -39,6 +39,10 @@ for file in "$root"/desktop/*.js "$root"/desktop/lib/*.js "$root"/desktop/lib/de
 done
 node --test "$root"/desktop/test/*.test.js > "$tmp/desktop-tests.txt" || { cat "$tmp/desktop-tests.txt"; exit 1; }
 
+echo "Website matches the app"
+node --check "$root/site/app.js"
+node "$root/scripts/site-data.mjs" --check
+
 echo "Python"
 for file in "$root/gnome-extension/chrome-pack.py" "$root/gnome-extension/noti-cli.py" "$root/tools/shell-test/gallery.py" \
     "$root/scripts/inline-core.py" "$root/scripts/test-cli.py" "$root/scripts/test-cli-more.py" "$root/scripts/render-icons.py"; do

@@ -3,208 +3,363 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Noti: a floating widget for what needs you</title>
-<meta name="description" content="Noti is a small floating widget that shows unread Teams and Outlook, meetings, calls, AI coding agents, builds, pull requests and tasks. Free and open source, for macOS, Windows and Linux.">
-<meta name="color-scheme" content="light dark">
+<title>Noti: a small widget for what needs you</title>
+<meta name="description" content="Noti is a small widget for the corner of your screen. It shows unread Teams and Outlook, your next meeting, coding agents, builds, pull requests and tasks. Free and open source, for macOS, Windows and Linux.">
+<meta name="color-scheme" content="dark light">
 <link rel="icon" href="noti.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
-<script>document.documentElement.className = document.documentElement.className.replace("no-js", "js");</script>
+<script>document.documentElement.className = "js";</script>
+<!-- Sets a saved theme before the page draws. -->
+<script src="themes.js"></script>
 </head>
 <body>
 <a class="skip" href="#install">Skip to install</a>
-<div class="page">
 
-<header class="top">
-  <a class="mark" href="./">Noti</a>
-  <nav aria-label="Main">
-    <a href="#install">Install</a>
-    <a href="#shows">What it shows</a>
-    <a href="#behaves">How it behaves</a>
-    <a href="https://github.com/ciaranm949/noti">GitHub</a>
-  </nav>
+<header class="bar">
+  <div class="wrap bar-in">
+    <a class="brand" href="./"><img src="noti.svg" width="26" height="26" alt=""><span>Noti</span></a>
+    <nav aria-label="Main">
+      <a href="#install">Install</a>
+      <a href="#integrations">Integrations</a>
+      <a href="#features">Features</a>
+      <a href="#themes">Themes</a>
+      <a href="#privacy">Privacy</a>
+    </nav>
+    <div class="bar-end">
+      <a class="pill version" data-version href="https://github.com/ciaranm949/noti/releases/latest" hidden></a>
+      <a class="button" href="https://github.com/ciaranm949/noti">GitHub</a>
+    </div>
+  </div>
 </header>
 
 <main id="main">
 
-<section class="hero" aria-labelledby="top-h">
+<section class="hero wrap" aria-labelledby="hero-h">
   <div class="hero-text">
-    <h1 id="top-h">Noti</h1>
-    <p class="lede">A small widget that stays in a corner of your screen and shows what needs you: unread Teams and Outlook, the next meeting, coding agents, builds, pull requests and tasks.</p>
-    <p class="meta">Free. Open source, MIT licence.<br>macOS, Windows and Linux,<br>and an extension for Chrome.</p>
-    <p class="hero-links"><a href="#install">Install</a> <a href="https://github.com/ciaranm949/noti/releases">Releases</a> <a href="https://github.com/ciaranm949/noti#readme">README</a></p>
+    <h1 id="hero-h">What needs you, in one corner of the screen.</h1>
+    <p class="lede">Noti is a small widget that sits on top of your windows. It counts unread Teams and Outlook, counts down to your next meeting, and shows whether your coding agents, builds and pull requests are running, waiting for you or done.</p>
+    <div class="quick card">
+      <div class="quick-head"><span class="label" data-quick-label>Install on macOS</span><a class="other" href="#install">Other systems</a></div>
+      <div class="cmd"><code id="quick-cmd">curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh</code><button type="button" class="button primary" data-copy="quick-cmd">Copy</button></div>
+    </div>
+    <ul class="facts">
+      <li>Free and open source, MIT licence</li>
+      <li>macOS, Windows, Linux and GNOME</li>
+      <li>No account. Runs on your computer.</li>
+    </ul>
   </div>
-  <figure class="annot">
-    <picture><source srcset="img/hero-dark.gif" media="(prefers-color-scheme: dark)"><img src="img/hero.gif" width="1174" height="524" alt="A recording of the widget in the corner of a screen. A Teams message and an Outlook mail arrive, a Claude session starts waiting for you, a Teams call from Jordan Lee rings and is answered, a Codex session finishes and a pull request check fails. Then the widget changes to a strip of icons, a compact bar and a single dot, and back."></picture>
-  </figure>
-</section>
 
-<section class="sec" id="install" aria-labelledby="install-h">
-  <div class="sec-head"><span class="num">01</span><h2 id="install-h">Install</h2></div>
-  <div class="sec-body">
-    <div class="tabs" role="tablist" aria-label="Platform">
-      <button type="button" role="tab" id="t-macos" data-panel="p-macos" aria-controls="p-macos" aria-selected="true">macOS</button>
-      <button type="button" role="tab" id="t-windows" data-panel="p-windows" aria-controls="p-windows" aria-selected="false" tabindex="-1">Windows</button>
-      <button type="button" role="tab" id="t-linux" data-panel="p-linux" aria-controls="p-linux" aria-selected="false" tabindex="-1">Linux</button>
-      <button type="button" role="tab" id="t-chrome" data-panel="p-chrome" aria-controls="p-chrome" aria-selected="false" tabindex="-1">Chrome</button>
+  <div class="stage">
+    <div class="desk" data-desk>
+      <div class="window" aria-hidden="true">
+        <div class="window-top"><span></span><span></span><span></span><b>main.py</b></div>
+        <div class="window-lines"><i style="width:62%"></i><i style="width:78%"></i><i style="width:44%"></i><i style="width:70%"></i><i style="width:36%"></i><i style="width:58%"></i><i style="width:66%"></i></div>
+      </div>
+      <div class="widget-spot">
+        <div class="widget standard" data-widget role="group" aria-label="A working copy of the Noti widget">
+          <div class="full">
+            <div class="wrow"><span class="icon" style="--icon:url(icons/weather-cloudy.svg)"></span><span class="name">12° · Dublin</span><span class="detail"><span class="icon s12" style="--icon:url(icons/weather-high.svg)"></span>15°</span></div>
+            <div class="wrow empty"><span class="icon" style="--icon:url(icons/teams.svg)"></span><span class="name">Teams</span><span class="count plain">0</span></div>
+            <div class="wrow"><span class="icon" style="--icon:url(icons/outlook.svg)"></span><span class="name">Outlook</span><span class="count new">2</span></div>
+            <div class="wrow empty"><span class="icon" style="--icon:url(icons/meeting.svg)"></span><span class="name">Design review</span><span class="count plain">11m</span></div>
+            <div class="wrow"><span class="icon" style="--icon:url(icons/brand-claude.svg)"></span><span class="name">Claude</span><span class="chip run"><span class="icon s10" style="--icon:url(icons/status-working.svg)"></span>2</span><span class="count urgent">1</span></div>
+            <div class="wrow"><span class="icon" style="--icon:url(icons/codex.svg)"></span><span class="name">Codex</span><span class="chip run"><span class="icon s10" style="--icon:url(icons/status-working.svg)"></span>1</span><span class="count plain">0</span></div>
+            <div class="wrow"><span class="icon" style="--icon:url(icons/brand-github.svg)"></span><span class="name">GitHub</span><span class="chip run"><span class="icon s10" style="--icon:url(icons/status-working.svg)"></span>2</span><span class="count plain">0</span></div>
+            <div class="wrow"><span class="icon" style="--icon:url(icons/tasks.svg)"></span><span class="name">Tasks</span><span class="count urgent">2</span></div>
+          </div>
+        </div>
+      </div>
     </div>
-
-    <div class="panel" id="p-macos" role="tabpanel" aria-labelledby="t-macos">
-      <h3>macOS 12 or later</h3>
-      <p>Open Terminal and run:</p>
-      <div class="cmd"><pre><code id="c-macos">curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh</code></pre><button type="button" data-copy="c-macos">Copy</button></div>
-      <p class="label">Direct downloads</p>
-      <ul class="files"><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-arm64.dmg">Apple silicon, disk image</a><span class="fname">Noti-VERSION-mac-arm64.dmg</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-x64.dmg">Intel, disk image</a><span class="fname">Noti-VERSION-mac-x64.dmg</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-arm64.zip">Apple silicon, zip</a><span class="fname">Noti-VERSION-mac-arm64.zip</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-x64.zip">Intel, zip</a><span class="fname">Noti-VERSION-mac-x64.zip</span><span class="fsize"></span></li></ul>
-      <p class="small">The app is not notarised yet. If you use the disk image, open Noti once, then choose Open Anyway in System Settings, Privacy and Security. Noti reads Teams and Outlook badges from the Dock, which needs Accessibility; the welcome window has a button for it.</p>
+    <div class="stage-controls">
+      <div class="segmented" role="group" aria-label="Layout">
+        <button type="button" data-layout="standard" aria-pressed="true">Standard</button>
+        <button type="button" data-layout="compact" aria-pressed="false">Compact</button>
+        <button type="button" data-layout="strip" aria-pressed="false">Strip</button>
+        <button type="button" data-layout="dot" aria-pressed="false">Dot</button>
+      </div>
+      <button type="button" class="button small" data-play aria-pressed="true">Pause</button>
     </div>
-
-    <div class="panel" id="p-windows" role="tabpanel" aria-labelledby="t-windows">
-      <h3>Windows 10 or 11, 64 bit</h3>
-      <p>Open PowerShell and run:</p>
-      <div class="cmd"><pre><code id="c-windows">irm https://ciaranm949.github.io/noti/install.ps1 | iex</code></pre><button type="button" data-copy="c-windows">Copy</button></div>
-      <p class="label">Direct downloads</p>
-      <ul class="files"><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-win-x64.exe">Installer</a><span class="fname">Noti-VERSION-win-x64.exe</span><span class="fsize"></span></li></ul>
-      <p class="small">The app is not signed yet, so if you run the installer yourself, SmartScreen may warn. Choose More info, then Run anyway.</p>
-    </div>
-
-    <div class="panel" id="p-linux" role="tabpanel" aria-labelledby="t-linux">
-      <h3>Linux, x86_64 and arm64</h3>
-      <p>In a terminal, run:</p>
-      <div class="cmd"><pre><code id="c-linux">curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh</code></pre><button type="button" data-copy="c-linux">Copy</button></div>
-      <p class="label">Direct downloads</p>
-      <ul class="files"><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-x86_64.AppImage">AppImage, x86_64</a><span class="fname">Noti-VERSION-linux-x86_64.AppImage</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-arm64.AppImage">AppImage, arm64</a><span class="fname">Noti-VERSION-linux-arm64.AppImage</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-amd64.deb">Debian package, amd64</a><span class="fname">Noti-VERSION-linux-amd64.deb</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-arm64.deb">Debian package, arm64</a><span class="fname">Noti-VERSION-linux-arm64.deb</span><span class="fsize"></span></li><li><a href="https://github.com/ciaranm949/noti/releases/latest/download/noti@ciaranm949.github.io.shell-extension.zip" data-asset="noti@ciaranm949.github.io.shell-extension.zip">GNOME extension</a><span class="fname">noti@ciaranm949.github.io.shell-extension.zip</span><span class="fsize"></span></li></ul>
-    </div>
-
-    <div class="panel" id="p-chrome" role="tabpanel" aria-labelledby="t-chrome">
-      <h3>Chrome extension</h3>
-      <p>It lets Noti read Teams, Outlook, Gmail, Slack, Discord, WhatsApp Web and Telegram Web in Chrome. Without it Noti still reads the Teams and Outlook desktop apps. The extension talks only to Noti on 127.0.0.1. It is not in the Chrome Web Store yet, so you load it yourself.</p>
-      <p>The easy way: install Noti, open Settings, go to Integrations and use the Chrome page. To do it by hand:</p>
-      <ol class="steps">
-        <li>Download the zip below and unzip it.</li>
-        <li>Open <code>chrome://extensions</code> and turn on Developer mode.</li>
-        <li>Choose Load unpacked and select the unzipped folder.</li>
-        <li>Make sure Noti is running, then reload your Teams or Outlook tab.</li>
-      </ol>
-      <p class="label">Direct downloads</p>
-      <ul class="files"><li><a href="https://github.com/ciaranm949/noti/releases/latest/download/noti-chrome-extension.zip" data-asset="noti-chrome-extension.zip">Chrome extension</a><span class="fname">noti-chrome-extension.zip</span><span class="fsize"></span></li></ul>
-    </div>
-
-    <p class="release" data-release>Every build is on the <a href="https://github.com/ciaranm949/noti/releases/latest">releases page</a>, with a SHA256SUMS file.</p>
-    <noscript><p class="small">JavaScript is off, so every system is listed above in turn.</p></noscript>
+    <p class="caption" data-caption>The page draws this widget the way the app does. Click a row to open it.</p>
   </div>
 </section>
 
-<section class="sec" id="shows" aria-labelledby="shows-h">
-  <div class="sec-head"><span class="num">02</span><h2 id="shows-h">What it shows</h2></div>
-  <div class="sec-body">
-    <p class="intro">Each source is a row with a count or a state. Each can be turned off, and has its own page in Settings with a short guide and a Test button.</p>
-    <div class="sources">
-      <div>
-        <h3>Chat and calls</h3>
-        <p><b>Microsoft Teams</b>: unread chats and mentions, and incoming calls with the caller's name. <b>Outlook</b>: unread mail. <b>Gmail</b>, <b>Slack</b>, <b>Discord</b> and <b>Telegram</b> unread counts, through the Chrome extension. <b>WhatsApp</b>: chats and calls, from WhatsApp Web or the app. On macOS, <b>Messages</b> and <b>FaceTime</b>. The unread badge of any other app, such as Signal.</p>
-      </div>
-      <div>
-        <h3>Meetings</h3>
-        <p>A countdown to your next meeting, a reminder, and a Join button for Teams, Zoom, Google Meet and Webex links. Meetings come from Outlook, or from calendar links (ICS) such as Google Calendar.</p>
-      </div>
-      <div>
-        <h3>Coding agents</h3>
-        <p><b>Claude Code</b>, <b>Codex</b>, the <b>ChatGPT</b> app, <b>Gemini CLI</b>, <b>Copilot CLI</b>, <b>Cursor</b>, <b>opencode</b> and <b>Grok</b>: whether each session is working, waiting for you or done. The models <b>Ollama</b> has loaded. Agents in the multiplexer you work in, picked in Settings or found for you: <b>herdr</b>, <b>Orca</b>, <b>agent-deck</b>, <b>cmux</b> or <b>Rex</b>. A session open there shows once, in the Agents row. Terminal commands that run longer than ten seconds, and whether they passed.</p>
-      </div>
-      <div>
-        <h3>Developer</h3>
-        <p><b>GitHub</b>: pull requests with their checks, reviews asked of you and failed Actions runs. <b>GitLab</b> merge requests. <b>Jenkins</b> builds. <b>Sentry</b> errors. <b>Vercel</b> and <b>Netlify</b> deployments. <b>PagerDuty</b> incidents assigned to you.</p>
-      </div>
-      <div>
-        <h3>Tasks</h3>
-        <p><b>TickTick</b>, <b>Todoist</b>, <b>Microsoft To Do</b>, and Apple Reminders on macOS: tasks due today and overdue ones. <b>Asana</b> and <b>Notion</b> tasks that are due. <b>Linear</b> and <b>Jira</b> issues assigned to you.</p>
-      </div>
-      <div>
-        <h3>This computer</h3>
-        <p>Low battery, a nearly full disk and a dropped VPN.</p>
-        <h3>Weather</h3>
-        <p>The temperature and today's forecast where you are, at the top of the widget.</p>
-      </div>
-    </div>
-  </div>
+<section class="legend-band" aria-label="What the colours mean">
+  <ul class="wrap legend">
+    <li><span class="count new">3</span><span><b>New.</b> Something you have not seen yet.</span></li>
+    <li><span class="count urgent">1</span><span><b>Needs you.</b> A session waiting, a failed check, a task due.</span></li>
+    <li><span class="chip run"><span class="icon s10" style="--icon:url(icons/status-working.svg)"></span>2</span><span><b>Running.</b> Agents working, builds in progress.</span></li>
+    <li><span class="count plain">0</span><span><b>Quiet.</b> Nothing to do. The row can hide itself.</span></li>
+  </ul>
 </section>
 
-<section class="sec" id="behaves" aria-labelledby="behaves-h">
-  <div class="sec-head"><span class="num">03</span><h2 id="behaves-h">How it behaves</h2></div>
-  <div class="sec-body">
-    <div class="beh wide">
-      <div class="beh-text">
-        <h3>Four layouts</h3>
-        <p>Standard lists every row. Compact is a row of icons, strip is a slim bar of icons and counts, and dot is one circle in the colour of the most urgent thing. With System tray on, Noti stays in the tray, opens the rows under the icon when you click it, and opens them by itself for a call.</p>
-      </div>
-      <figure class="beh-media"><picture><source srcset="img/layouts-dark.png" media="(prefers-color-scheme: dark)"><img src="img/layouts.png" width="1157" height="352" loading="lazy" alt="Three layouts, one above the other: compact, a long bar of icons with counts; strip, a shorter bar; and dot, a single red circle with the number 24."></picture><figcaption>Compact, strip and dot.</figcaption></figure>
+<section class="section wrap" id="install" aria-labelledby="install-h">
+  <div class="section-head">
+    <h2 id="install-h">Install</h2>
+    <p class="lead">One command downloads the latest release, checks it against the published checksums and installs it. The first time Noti starts, a welcome window helps you connect your agents and apps.</p>
+  </div>
+
+  <div class="chips" role="tablist" aria-label="System">
+    <button type="button" class="chip" role="tab" id="t-macos" data-panel="p-macos" aria-controls="p-macos" aria-selected="true">macOS</button>
+    <button type="button" class="chip" role="tab" id="t-windows" data-panel="p-windows" aria-controls="p-windows" aria-selected="false" tabindex="-1">Windows</button>
+    <button type="button" class="chip" role="tab" id="t-linux" data-panel="p-linux" aria-controls="p-linux" aria-selected="false" tabindex="-1">Linux</button>
+    <button type="button" class="chip" role="tab" id="t-chrome" data-panel="p-chrome" aria-controls="p-chrome" aria-selected="false" tabindex="-1">Chrome</button>
+  </div>
+
+  <div class="panel" id="p-macos" role="tabpanel" aria-labelledby="t-macos">
+    <div class="card">
+      <div class="field stack"><div class="label">In Terminal<small>macOS 12 or later, Apple silicon or Intel.</small></div>
+        <div class="cmd"><code id="c-macos">curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh</code><button type="button" class="button primary" data-copy="c-macos">Copy</button></div></div>
+      <div class="field"><div class="label">Apple silicon, disk image<small class="fname">Noti-VERSION-mac-arm64.dmg</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-arm64.dmg">Download</a></div>
+      <div class="field"><div class="label">Intel, disk image<small class="fname">Noti-VERSION-mac-x64.dmg</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-x64.dmg">Download</a></div>
+      <div class="field"><div class="label">Apple silicon, zip<small class="fname">Noti-VERSION-mac-arm64.zip</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-arm64.zip">Download</a></div>
+      <div class="field"><div class="label">Intel, zip<small class="fname">Noti-VERSION-mac-x64.zip</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-mac-x64.zip">Download</a></div>
     </div>
-    <div class="beh">
-      <div class="beh-text">
+    <div class="guide"><h3>Before you open it</h3><p>The app is not notarised yet. If you install from the disk image, open Noti once, then choose Open Anyway in System Settings, Privacy and Security. The command above does not need this. Noti reads the Teams and Outlook badges in the Dock, which needs Accessibility; the welcome window has a button for it.</p></div>
+  </div>
+
+  <div class="panel" id="p-windows" role="tabpanel" aria-labelledby="t-windows">
+    <div class="card">
+      <div class="field stack"><div class="label">In PowerShell<small>Windows 10 or 11, 64 bit.</small></div>
+        <div class="cmd"><code id="c-windows">irm https://ciaranm949.github.io/noti/install.ps1 | iex</code><button type="button" class="button primary" data-copy="c-windows">Copy</button></div></div>
+      <div class="field"><div class="label">Installer<small class="fname">Noti-VERSION-win-x64.exe</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-win-x64.exe">Download</a></div>
+    </div>
+    <div class="guide"><h3>If SmartScreen warns</h3><p>The installer is not signed yet. If you run it yourself, choose More info, then Run anyway.</p></div>
+  </div>
+
+  <div class="panel" id="p-linux" role="tabpanel" aria-labelledby="t-linux">
+    <div class="card">
+      <div class="field stack"><div class="label">In a terminal<small>x86_64 and arm64. On GNOME it installs the GNOME extension instead of the app.</small></div>
+        <div class="cmd"><code id="c-linux">curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh</code><button type="button" class="button primary" data-copy="c-linux">Copy</button></div></div>
+      <div class="field"><div class="label">AppImage, x86_64<small class="fname">Noti-VERSION-linux-x86_64.AppImage</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-x86_64.AppImage">Download</a></div>
+      <div class="field"><div class="label">AppImage, arm64<small class="fname">Noti-VERSION-linux-arm64.AppImage</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-arm64.AppImage">Download</a></div>
+      <div class="field"><div class="label">Debian package, amd64<small class="fname">Noti-VERSION-linux-amd64.deb</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-amd64.deb">Download</a></div>
+      <div class="field"><div class="label">Debian package, arm64<small class="fname">Noti-VERSION-linux-arm64.deb</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-arm64.deb">Download</a></div>
+      <div class="field"><div class="label">GNOME extension<small class="fname">noti@ciaranm949.github.io.shell-extension.zip</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest/download/noti@ciaranm949.github.io.shell-extension.zip" data-asset="noti@ciaranm949.github.io.shell-extension.zip">Download</a></div>
+    </div>
+  </div>
+
+  <div class="panel" id="p-chrome" role="tabpanel" aria-labelledby="t-chrome">
+    <div class="card">
+      <div class="field"><div class="label">Chrome extension<small class="fname">noti-chrome-extension.zip</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest/download/noti-chrome-extension.zip" data-asset="noti-chrome-extension.zip">Download</a></div>
+    </div>
+    <p>The extension lets Noti read Teams, Outlook, Gmail, Slack, Discord, WhatsApp Web and Telegram Web in Chrome. Without it Noti still reads the Teams and Outlook desktop apps. It sends what it reads only to Noti on 127.0.0.1.</p>
+    <div class="guide"><h3>Load it</h3><p>The easy way is in Noti: open Settings, then Integrations, then the Chrome page. By hand:</p>
+      <ol><li>Download the zip above and unzip it.</li><li>Open <code>chrome://extensions</code> and turn on Developer mode.</li><li>Choose Load unpacked and select the unzipped folder.</li><li>With Noti running, reload your Teams or Outlook tab.</li></ol></div>
+  </div>
+
+  <p class="release" data-release>Every build is on the <a href="https://github.com/ciaranm949/noti/releases/latest">releases page</a>, with a SHA256SUMS file.</p>
+</section>
+
+<section class="section wrap" id="integrations" aria-labelledby="integrations-h">
+  <div class="section-head">
+    <h2 id="integrations-h"><span data-integrations>44</span> integrations</h2>
+    <p class="lead">Each one is a row in the widget, and has a page in Settings with a short guide and a Test button. Turn on the ones you use; the rest stay out of sight.</p>
+  </div>
+  <input class="search" type="search" placeholder="Search, for example Slack or Jira" aria-label="Search integrations" data-search>
+  <div class="chips" role="group" aria-label="Category">
+<!-- chips:start -->
+    <button type="button" class="chip current" data-filter="all" aria-pressed="true">All <span class="n">44</span></button>
+    <button type="button" class="chip" data-filter="chat" aria-pressed="false">Chat and mail <span class="n">10</span></button>
+    <button type="button" class="chip" data-filter="meetings" aria-pressed="false">Meetings <span class="n">1</span></button>
+    <button type="button" class="chip" data-filter="developer" aria-pressed="false">Developer tools <span class="n">7</span></button>
+    <button type="button" class="chip" data-filter="agents" aria-pressed="false">AI agents and terminal <span class="n">16</span></button>
+    <button type="button" class="chip" data-filter="tasks" aria-pressed="false">Tasks and projects <span class="n">8</span></button>
+    <button type="button" class="chip" data-filter="computer" aria-pressed="false">This computer <span class="n">1</span></button>
+    <button type="button" class="chip" data-filter="everyday" aria-pressed="false">Everyday <span class="n">1</span></button>
+<!-- chips:end -->
+  </div>
+  <div class="catalog" data-catalog>
+<!-- integrations:start -->
+    <section class="group" data-category="chat" aria-labelledby="cat-chat">
+      <h3 class="category" id="cat-chat">Chat and mail <span class="n">10</span></h3>
+      <ul class="cards">
+      <li class="integration" data-category="chat" data-words="microsoft teams microsoft office 365 chat call mentions"><span class="tile"><span class="glyph" style="--icon:url(icons/teams.svg)"></span></span><span class="body"><span class="title"><span>Microsoft Teams</span></span><span class="about">Unread chats and mentions, and incoming calls with the caller's name.</span></span></li>
+      <li class="integration" data-category="chat" data-words="outlook microsoft office 365 email mail inbox hotmail"><span class="tile"><span class="glyph" style="--icon:url(icons/outlook.svg)"></span></span><span class="body"><span class="title"><span>Outlook</span></span><span class="about">Unread mail in Outlook, and your Outlook calendar for meetings.</span></span></li>
+      <li class="integration" data-category="chat" data-words="gmail google email mail inbox"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-gmail.svg)"></span></span><span class="body"><span class="title"><span>Gmail</span></span><span class="about">Unread mail in a Gmail tab. Through the Chrome extension.</span></span></li>
+      <li class="integration" data-category="chat" data-words="slack chat messages channels"><span class="tile"><span class="glyph" style="--icon:url(icons/chat.svg)"></span></span><span class="body"><span class="title"><span>Slack</span></span><span class="about">Unread messages in a Slack tab. Through the Chrome extension.</span></span></li>
+      <li class="integration" data-category="chat" data-words="discord chat messages servers"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-discord.svg)"></span></span><span class="body"><span class="title"><span>Discord</span></span><span class="about">Unread messages in a Discord tab. Through the Chrome extension.</span></span></li>
+      <li class="integration" data-category="chat" data-words="whatsapp chat messages phone calls voice video"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-whatsapp.svg)"></span></span><span class="body"><span class="title"><span>WhatsApp</span></span><span class="about">Unread chats and incoming calls, from WhatsApp Web in Chrome or the WhatsApp app.</span></span></li>
+      <li class="integration" data-category="chat" data-words="telegram chat messages"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-telegram.svg)"></span></span><span class="body"><span class="title"><span>Telegram</span></span><span class="about">Unread chats in Telegram Web. Through the Chrome extension.</span></span></li>
+      <li class="integration" data-category="chat" data-words="messages imessage sms texts apple chat"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-imessage.svg)"></span></span><span class="body"><span class="title"><span>Messages</span><span class="pill">macOS</span></span><span class="about">Unread iMessages and texts, from the Messages app.</span></span></li>
+      <li class="integration" data-category="chat" data-words="facetime calls phone video audio apple iphone"><span class="tile"><span class="glyph" style="--icon:url(icons/call.svg)"></span></span><span class="body"><span class="title"><span>FaceTime</span><span class="pill">macOS</span></span><span class="about">Incoming FaceTime and iPhone calls with the caller's name, and missed calls.</span></span></li>
+      <li class="integration" data-category="chat" data-words="app badges signal dock taskbar badge notifications desktop apps"><span class="tile"><span class="glyph" style="--icon:url(icons/apps.svg)"></span></span><span class="body"><span class="title"><span>App badges</span><span class="pill">macOS, Windows, GNOME</span></span><span class="about">The unread badge of any other app, such as Signal or a mail app.</span></span></li>
+      </ul>
+    </section>
+    <section class="group" data-category="meetings" aria-labelledby="cat-meetings">
+      <h3 class="category" id="cat-meetings">Meetings <span class="n">1</span></h3>
+      <ul class="cards">
+      <li class="integration" data-category="meetings" data-words="calendar google calendar ical ics outlook meetings events zoom"><span class="tile"><span class="glyph" style="--icon:url(icons/meeting.svg)"></span></span><span class="body"><span class="title"><span>Calendar</span></span><span class="about">A countdown to your next meeting, and a reminder five minutes before.</span></span></li>
+      </ul>
+    </section>
+    <section class="group" data-category="developer" aria-labelledby="cat-developer">
+      <h3 class="category" id="cat-developer">Developer tools <span class="n">7</span></h3>
+      <ul class="cards">
+      <li class="integration" data-category="developer" data-words="github git pull requests pr code review actions ci"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-github.svg)"></span></span><span class="body"><span class="title"><span>GitHub</span></span><span class="about">Pull requests with failing checks, reviews asked of you and failed Actions runs.</span></span></li>
+      <li class="integration" data-category="developer" data-words="gitlab git merge requests mr pipelines ci"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-gitlab.svg)"></span></span><span class="body"><span class="title"><span>GitLab</span></span><span class="about">Merge requests that need your review, and ones with conflicts.</span></span></li>
+      <li class="integration" data-category="developer" data-words="jenkins ci builds jobs pipelines"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-jenkins.svg)"></span></span><span class="body"><span class="title"><span>Jenkins</span></span><span class="about">Failed and running builds.</span></span></li>
+      <li class="integration" data-category="developer" data-words="sentry errors crashes exceptions monitoring"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-sentry.svg)"></span></span><span class="body"><span class="title"><span>Sentry</span></span><span class="about">New and unresolved errors in your projects.</span></span></li>
+      <li class="integration" data-category="developer" data-words="vercel deploy deployments hosting"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-vercel.svg)"></span></span><span class="body"><span class="title"><span>Vercel</span></span><span class="about">Failed and running deployments.</span></span></li>
+      <li class="integration" data-category="developer" data-words="netlify deploy deployments hosting"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-netlify.svg)"></span></span><span class="body"><span class="title"><span>Netlify</span></span><span class="about">Failed and running deploys.</span></span></li>
+      <li class="integration" data-category="developer" data-words="pagerduty incidents on call alerts oncall"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-pagerduty.svg)"></span></span><span class="body"><span class="title"><span>PagerDuty</span></span><span class="about">Open incidents assigned to you.</span></span></li>
+      </ul>
+    </section>
+    <section class="group" data-category="agents" aria-labelledby="cat-agents">
+      <h3 class="category" id="cat-agents">AI agents and terminal <span class="n">16</span></h3>
+      <ul class="cards">
+      <li class="integration" data-category="agents" data-words="claude code anthropic ai agent sessions hooks"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-claude.svg)"></span></span><span class="body"><span class="title"><span>Claude Code</span></span><span class="about">Whether each session is working, waiting for you or done.</span></span></li>
+      <li class="integration" data-category="agents" data-words="codex openai ai agent sessions hooks cli"><span class="tile"><span class="glyph" style="--icon:url(icons/codex.svg)"></span></span><span class="body"><span class="title"><span>Codex</span></span><span class="about">Whether each Codex session in the terminal or an editor is working, waiting for you or done.</span></span></li>
+      <li class="integration" data-category="agents" data-words="chatgpt app openai chatgpt desktop codex ai agent sessions hooks"><span class="tile"><span class="glyph" style="--icon:url(icons/chatgpt.svg)"></span></span><span class="body"><span class="title"><span>ChatGPT app</span></span><span class="about">Codex sessions started in the ChatGPT desktop app, kept apart from Codex in the terminal. Connected with Codex.</span></span></li>
+      <li class="integration" data-category="agents" data-words="gemini cli google ai agent sessions hooks"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-gemini.svg)"></span></span><span class="body"><span class="title"><span>Gemini CLI</span></span><span class="about">Whether each Gemini CLI session is working, waiting for you or done.</span></span></li>
+      <li class="integration" data-category="agents" data-words="copilot cli github ai agent sessions hooks"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-copilot.svg)"></span></span><span class="body"><span class="title"><span>Copilot CLI</span></span><span class="about">Whether each GitHub Copilot CLI session is working, waiting for you or done.</span></span></li>
+      <li class="integration" data-category="agents" data-words="cursor cli cursor-agent ai agent sessions hooks"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-cursor.svg)"></span></span><span class="body"><span class="title"><span>Cursor CLI</span></span><span class="about">Whether each Cursor agent session is working or done. Cursor's hooks are less complete in the terminal.</span></span></li>
+      <li class="integration" data-category="agents" data-words="opencode ai agent sessions plugin"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-opencode.svg)"></span></span><span class="body"><span class="title"><span>opencode</span></span><span class="about">Whether each opencode session is working, waiting for you or done, through a small plugin.</span></span></li>
+      <li class="integration" data-category="agents" data-words="grok xai ai agent sessions hooks"><span class="tile"><span class="glyph" style="--icon:url(icons/grok.svg)"></span></span><span class="body"><span class="title"><span>Grok</span></span><span class="about">Whether each Grok Build session is working or done.</span></span></li>
+      <li class="integration" data-category="agents" data-words="ollama local models llm llama server"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-ollama.svg)"></span></span><span class="body"><span class="title"><span>Ollama</span></span><span class="about">The models Ollama has loaded. The row shows only while Ollama is running.</span></span></li>
+      <li class="integration" data-category="agents" data-words="herdr tui agents herdr tui terminal panes workspaces remote ai multiplexer"><span class="tile"><span class="glyph" style="--icon:url(icons/agents.svg)"></span></span><span class="body"><span class="title"><span>herdr TUI</span></span><span class="about">If you use herdr in the terminal: the coding agents in its panes, on this computer and your other machines.</span></span></li>
+      <li class="integration" data-category="agents" data-words="herdr desktop agents herdr core hc app desktop spaces remote ai multiplexer"><span class="tile"><span class="glyph" style="--icon:url(icons/agents.svg)"></span></span><span class="body"><span class="title"><span>herdr desktop</span></span><span class="about">If you use herdr's desktop app: the coding agents in its spaces, on this computer and your other machines.</span></span></li>
+      <li class="integration" data-category="agents" data-words="orca agents orca ide worktrees stably ai multiplexer"><span class="tile"><span class="glyph" style="--icon:url(icons/agents.svg)"></span></span><span class="body"><span class="title"><span>Orca</span></span><span class="about">If you use Orca: the coding agents in its worktrees, while Orca is open.</span></span></li>
+      <li class="integration" data-category="agents" data-words="agent-deck agents agent-deck tmux sessions ai multiplexer"><span class="tile"><span class="glyph" style="--icon:url(icons/agents.svg)"></span></span><span class="body"><span class="title"><span>agent-deck</span><span class="pill">macOS, Linux, GNOME</span></span><span class="about">If you use agent-deck: the coding agents in its sessions.</span></span></li>
+      <li class="integration" data-category="agents" data-words="cmux agents cmux terminal ghostty workspaces ai multiplexer"><span class="tile"><span class="glyph" style="--icon:url(icons/agents.svg)"></span></span><span class="body"><span class="title"><span>cmux</span><span class="pill">macOS</span></span><span class="about">If you use cmux: the coding agents its hooks report, and which need you.</span></span></li>
+      <li class="integration" data-category="agents" data-words="rex agents rex superlogical terminal sessions ai multiplexer"><span class="tile"><span class="glyph" style="--icon:url(icons/agents.svg)"></span></span><span class="body"><span class="title"><span>Rex</span><span class="pill">macOS, Windows</span></span><span class="about">If you use Rex: the coding agents that report their status in its terminals.</span></span></li>
+      <li class="integration" data-category="agents" data-words="terminal commands shell zsh bash fish powershell jobs noti command scripts builds"><span class="tile"><span class="glyph" style="--icon:url(icons/jobs.svg)"></span></span><span class="body"><span class="title"><span>Terminal commands</span></span><span class="about">Commands that run longer than ten seconds, then whether they passed.</span></span></li>
+      </ul>
+    </section>
+    <section class="group" data-category="tasks" aria-labelledby="cat-tasks">
+      <h3 class="category" id="cat-tasks">Tasks and projects <span class="n">8</span></h3>
+      <ul class="cards">
+      <li class="integration" data-category="tasks" data-words="ticktick todo to do tasks lists"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-ticktick.svg)"></span></span><span class="body"><span class="title"><span>TickTick</span></span><span class="about">Tasks due today, and overdue ones.</span></span></li>
+      <li class="integration" data-category="tasks" data-words="todoist todo to do tasks lists"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-todoist.svg)"></span></span><span class="body"><span class="title"><span>Todoist</span></span><span class="about">Tasks due today, and overdue ones.</span></span></li>
+      <li class="integration" data-category="tasks" data-words="microsoft to do todo to do tasks lists microsoft office 365"><span class="tile"><span class="glyph" style="--icon:url(icons/tasks.svg)"></span></span><span class="body"><span class="title"><span>Microsoft To Do</span></span><span class="about">Tasks due today, and overdue ones.</span></span></li>
+      <li class="integration" data-category="tasks" data-words="apple reminders todo to do tasks apple mac"><span class="tile"><span class="glyph" style="--icon:url(icons/tasks.svg)"></span></span><span class="body"><span class="title"><span>Apple Reminders</span><span class="pill">macOS</span></span><span class="about">Reminders due today, and overdue ones.</span></span></li>
+      <li class="integration" data-category="tasks" data-words="asana todo tasks projects"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-asana.svg)"></span></span><span class="body"><span class="title"><span>Asana</span></span><span class="about">Tasks assigned to you that are due.</span></span></li>
+      <li class="integration" data-category="tasks" data-words="linear issues tickets bugs projects"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-linear.svg)"></span></span><span class="body"><span class="title"><span>Linear</span></span><span class="about">Issues assigned to you.</span></span></li>
+      <li class="integration" data-category="tasks" data-words="jira atlassian issues tickets bugs projects"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-jira.svg)"></span></span><span class="body"><span class="title"><span>Jira</span></span><span class="about">Issues assigned to you.</span></span></li>
+      <li class="integration" data-category="tasks" data-words="notion database tasks projects notes"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-notion.svg)"></span></span><span class="body"><span class="title"><span>Notion</span></span><span class="about">Tasks from a Notion database that are due.</span></span></li>
+      </ul>
+    </section>
+    <section class="group" data-category="computer" aria-labelledby="cat-computer">
+      <h3 class="category" id="cat-computer">This computer <span class="n">1</span></h3>
+      <ul class="cards">
+      <li class="integration" data-category="computer" data-words="system battery disk storage vpn network"><span class="tile"><span class="glyph" style="--icon:url(icons/system.svg)"></span></span><span class="body"><span class="title"><span>System</span></span><span class="about">Low battery, a nearly full disk and a dropped VPN.</span></span></li>
+      </ul>
+    </section>
+    <section class="group" data-category="everyday" aria-labelledby="cat-everyday">
+      <h3 class="category" id="cat-everyday">Everyday <span class="n">1</span></h3>
+      <ul class="cards">
+      <li class="integration" data-category="everyday" data-words="weather weather forecast temperature rain"><span class="tile"><span class="glyph" style="--icon:url(icons/weather.svg)"></span></span><span class="body"><span class="title"><span>Weather</span></span><span class="about">The temperature and today's forecast where you are, at the top of the widget.</span></span></li>
+      </ul>
+    </section>
+<!-- integrations:end -->
+  </div>
+  <p class="none" data-none hidden>No integration matches. <a href="https://github.com/ciaranm949/noti/issues">Ask for one</a>.</p>
+</section>
+
+<section class="section wrap" id="features" aria-labelledby="features-h">
+  <div class="section-head">
+    <h2 id="features-h">How it behaves</h2>
+    <p class="lead">The widget stays small and quiet until something needs you, and keeps out of the way of your work.</p>
+  </div>
+
+  <div class="features">
+    <article class="feature wide">
+      <div class="feature-text">
+        <h3>Five layouts</h3>
+        <p>Standard lists every row. Compact is a row of icons with counts, strip is a slimmer bar, and dot is one circle in the colour of the most urgent thing. System tray puts Noti in the tray: click the icon to open the rows under it, and they open by themselves when a call comes in.</p>
+      </div>
+      <figure class="media"><img data-light="img/layouts.png" data-dark="img/layouts-dark.png" src="img/layouts-dark.png" width="1157" height="352" loading="lazy" alt="Three layouts, one above the other: compact, a long bar of icons with counts; strip, a shorter bar; and dot, a single red circle with the number 24."></figure>
+    </article>
+
+    <article class="feature">
+      <div class="feature-text">
         <h3>Calls</h3>
-        <p>An incoming Teams call takes over its row with the caller's name and a pulsing border, even when the widget is hidden. One click brings the call forward. WhatsApp and FaceTime calls work the same way. Without the Chrome extension, Noti still reads the Teams and Outlook desktop apps.</p>
+        <p>An incoming Teams call takes over its row with the caller's name and a pulsing green border, even when the widget is hidden. One click brings the call forward. WhatsApp and FaceTime calls work the same way.</p>
       </div>
-      <figure class="beh-media"><picture><source srcset="img/call-dark.gif" media="(prefers-color-scheme: dark)"><img src="img/call.gif" width="488" height="412" loading="lazy" alt="A recording of the widget: the Teams row turns into a call from Jordan Lee with a green pulsing border, then the call is answered."></picture><figcaption>A call from Jordan Lee, then answered.</figcaption></figure>
-    </div>
-    <div class="beh">
-      <div class="beh-text">
+      <figure class="media"><img data-light="img/call.gif" data-dark="img/call-dark.gif" src="img/call-dark.gif" width="488" height="412" loading="lazy" alt="The Teams row turns into a call from Jordan Lee with a green pulsing border, then the call is answered."></figure>
+    </article>
+
+    <article class="feature">
+      <div class="feature-text">
+        <h3>Sessions, one click away</h3>
+        <p>Click a row to open its list: each Claude Code or Codex session with its folder and state, each pull request with its checks. Click an item to go to it. Noti connects to the agents with their own hooks and needs nothing else installed.</p>
+      </div>
+      <figure class="media"><img data-light="img/list.gif" data-dark="img/list-dark.gif" src="img/list-dark.gif" width="488" height="564" loading="lazy" alt="The Claude row is clicked and opens a list of sessions marked waiting, done and running, then closes."></figure>
+    </article>
+
+    <article class="feature">
+      <div class="feature-text">
         <h3>Click through and auto hide</h3>
-        <p>Click through lets clicks pass to the window underneath. A coloured border shows it is on, and the widget fades while the pointer is over it. Auto hide slides the widget to the nearest screen edge, leaves a thin sliver, glows when something new arrives, and comes back when the pointer touches it. It stays out while a call rings. Turning one on turns the other off.</p>
+        <p>Click through lets clicks pass to the window underneath, and the widget fades while the pointer is over it. Auto hide slides it to the nearest screen edge, leaves a thin sliver that glows when something new arrives, and brings it back when the pointer touches it.</p>
       </div>
-      <figure class="beh-media"><picture><source srcset="img/click-through-dark.gif" media="(prefers-color-scheme: dark)"><img src="img/click-through.gif" width="488" height="412" loading="lazy" alt="A recording of the widget fading as the pointer moves over it, with a window visible through it."></picture><figcaption>Click through: the widget fades under the pointer.</figcaption></figure>
-    </div>
-    <div class="beh wide">
-      <div class="beh-text">
-        <h3>Out of the way of typing</h3>
-        <p>When the text cursor you are typing with goes behind the widget, the widget fades and lets clicks through to the app underneath. It comes back half a second after the cursor moves on, or at once when you move the pointer. A call, an open list or a drag keeps it in view. On Linux this works on X11 and in the GNOME extension.</p>
-      </div>
-    </div>
-    <div class="beh">
-      <div class="beh-text">
-        <h3>Coding agents</h3>
-        <p>Claude Code, Codex, the ChatGPT app, Gemini CLI, Copilot CLI, Cursor, opencode and Grok each get a row that shows whether each session is running, waiting for you or done. Noti connects them with hooks and needs no extra tool. Click a row to open its list of sessions, and click again to close it.</p>
-      </div>
-      <figure class="beh-media"><picture><source srcset="img/list-dark.gif" media="(prefers-color-scheme: dark)"><img src="img/list.gif" width="488" height="564" loading="lazy" alt="A recording of the Claude row being clicked, which opens a list of sessions marked waiting, done and running, and clicked again to close it."></picture><figcaption>The Claude row opens its sessions.</figcaption></figure>
-    </div>
-    <div class="beh">
-      <div class="beh-text">
-        <h3>Sixteen themes</h3>
-        <p>From light and dark to Nord, Dracula, Solarized, Gruvbox, Catppuccin, Tokyo Night, Rosé Pine, Monokai and high contrast. Point at a theme in Settings to preview it on the widget, and click to keep it. Opacity and the border colour can be set too.</p>
-      </div>
-      <figure class="beh-media"><picture><source srcset="img/themes-dark.gif" media="(prefers-color-scheme: dark)"><img src="img/themes.gif" width="488" height="412" loading="lazy" alt="A recording of Settings where pointing at each theme recolours the widget beside it."></picture><figcaption>Pointing at a theme previews it.</figcaption></figure>
-    </div>
-    <div class="beh">
-      <div class="beh-text">
+      <figure class="media"><img data-light="img/click-through.gif" data-dark="img/click-through-dark.gif" src="img/click-through-dark.gif" width="488" height="412" loading="lazy" alt="The widget fades as the pointer moves over it, with a window visible through it."></figure>
+    </article>
+
+    <article class="feature">
+      <div class="feature-text">
         <h3>Weather</h3>
-        <p>The temperature and today's forecast for a place you choose appear at the top of the widget. A small detail beside it, such as the chance of rain, the high or the low, changes every few seconds. Only the place's coordinates are sent, to Open-Meteo.</p>
+        <p>The temperature where you are sits at the top, with the chance of rain, the high and the low taking turns beside it. Only the coordinates of the place you choose go to Open-Meteo.</p>
       </div>
-      <figure class="beh-media"><picture><source srcset="img/weather-dark.gif" media="(prefers-color-scheme: dark)"><img src="img/weather.gif" width="448" height="381" loading="lazy" alt="A recording of the weather row for Dublin changing its detail between rain, high and low."></picture><figcaption>The weather row for Dublin.</figcaption></figure>
-    </div>
+      <figure class="media"><img data-light="img/weather.gif" data-dark="img/weather-dark.gif" src="img/weather-dark.gif" width="448" height="381" loading="lazy" alt="The weather row for Dublin changing its detail between rain, high and low."></figure>
+    </article>
+
+    <article class="feature text-only">
+      <h3>Out of the way while you type</h3>
+      <p>When the text cursor you are typing with goes behind the widget, the widget fades and lets clicks through. It comes back half a second after the cursor moves on, or as soon as you move the pointer. A call, an open list or a drag keeps it in view.</p>
+    </article>
+
+    <article class="feature text-only">
+      <h3>Your multiplexer</h3>
+      <p>If you run agents in herdr, Orca, agent-deck, cmux or Rex, pick it in Settings or let Noti find it. Its agents get an Agents row, and a session open there shows once, in that row.</p>
+    </article>
+
+    <article class="feature text-only">
+      <h3>Quiet when you need quiet</h3>
+      <p>Do not disturb, on a schedule if you like, and quiet hours. Snooze one row until tomorrow. Choose what each row may alert you about, get a daily digest, and use keyboard shortcuts to hide the widget or turn on Do not disturb.</p>
+    </article>
+
+    <article class="feature text-only">
+      <h3>The same on every computer</h3>
+      <p>Export your settings to a file locked with a password, and import it on another Mac, Windows PC or GNOME desktop. Tokens and sign ins are left out unless you ask for them.</p>
+    </article>
   </div>
 </section>
 
-<section class="sec" id="privacy" aria-labelledby="privacy-h">
-  <div class="sec-head"><span class="num">04</span><h2 id="privacy-h">Privacy</h2></div>
-  <div class="sec-body">
-    <p>Noti runs on your computer and talks directly to the services you set up. The only other requests it makes are to Open-Meteo for the weather, which receives the coordinates of the place you chose, and to GitHub to check for new releases of Noti. The Chrome extension sends what it reads only to Noti on 127.0.0.1, and credentials are kept in a file only you can read. <a href="privacy.html">Read the privacy policy</a>.</p>
+<section class="section wrap" id="themes" aria-labelledby="themes-h">
+  <div class="section-head">
+    <h2 id="themes-h"><span data-themes>16</span> themes</h2>
+    <p class="lead">Point at a theme to see it on this page, and click to keep it. The app works the same way in Settings, Appearance, where you can also set the opacity and the border colour.</p>
+  </div>
+  <div class="themes" data-themes-grid role="group" aria-label="Theme"></div>
+  <p class="theme-note"><button type="button" class="link" data-theme-reset>Follow my system's light or dark setting</button></p>
+</section>
+
+<section class="section wrap" id="privacy" aria-labelledby="privacy-h">
+  <div class="section-head">
+    <h2 id="privacy-h">Privacy</h2>
+  </div>
+  <div class="guide wide">
+    <p>Noti runs on your computer and talks directly to the services you set up. The only other requests it makes are to Open-Meteo for the weather, with the coordinates of the place you chose, and to GitHub to check for new releases. The Chrome extension sends what it reads only to Noti on 127.0.0.1. Tokens are kept in a file only you can read. There is no account, no analytics and no tracking.</p>
+    <p><a href="privacy.html">Read the privacy policy</a></p>
   </div>
 </section>
 
 </main>
 
-<footer>
-  <ul>
-    <li><a href="https://github.com/ciaranm949/noti">GitHub</a></li>
-    <li><a href="https://github.com/ciaranm949/noti/releases">Releases</a></li>
-    <li><a href="https://github.com/ciaranm949/noti/tree/main/docs">Docs</a></li>
-    <li><a href="privacy.html">Privacy policy</a></li>
-    <li><a href="https://github.com/ciaranm949/noti/blob/main/LICENSE">MIT licence</a></li>
-  </ul>
-  <p>Fonts: IBM Plex, <a href="fonts/OFL.txt">SIL Open Font License</a>. This page loads nothing from other sites, except the release list from the GitHub API.</p>
+<footer class="foot">
+  <div class="wrap foot-in">
+    <a class="brand" href="./"><img src="noti.svg" width="22" height="22" alt=""><span>Noti</span></a>
+    <ul>
+      <li><a href="https://github.com/ciaranm949/noti">GitHub</a></li>
+      <li><a href="https://github.com/ciaranm949/noti/releases">Releases</a></li>
+      <li><a href="https://github.com/ciaranm949/noti/tree/main/docs">Docs</a></li>
+      <li><a href="privacy.html">Privacy policy</a></li>
+      <li><a href="https://github.com/ciaranm949/noti/blob/main/LICENSE">MIT licence</a></li>
+    </ul>
+    <p>Set in IBM Plex, under the <a href="fonts/OFL.txt">SIL Open Font License</a>. This page loads nothing from other sites except the release list, from the GitHub API.</p>
+  </div>
 </footer>
 
-</div>
 <script src="app.js"></script>
 </body>
 </html>

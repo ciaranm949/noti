@@ -96,16 +96,15 @@
 
 <section class="section wrap" id="install" aria-labelledby="install-h">
   <div class="section-head">
-    <h2 id="install-h">Install</h2>
+    <h2 id="install-h">Install Noti</h2>
     <p class="lead">One command downloads the latest release, checks it against the published checksums and installs it. The first time Noti starts, a welcome window helps you connect your agents and apps.</p>
+    <p>To connect web apps, <a href="#browser-addons">install the add-on for your browser</a> too.</p>
   </div>
 
-  <div class="chips" role="tablist" aria-label="System">
+  <div class="chips" id="app-tabs" role="tablist" aria-label="System">
     <button type="button" class="chip" role="tab" id="t-macos" data-panel="p-macos" aria-controls="p-macos" aria-selected="true">macOS</button>
     <button type="button" class="chip" role="tab" id="t-windows" data-panel="p-windows" aria-controls="p-windows" aria-selected="false" tabindex="-1">Windows</button>
     <button type="button" class="chip" role="tab" id="t-linux" data-panel="p-linux" aria-controls="p-linux" aria-selected="false" tabindex="-1">Linux</button>
-    <button type="button" class="chip" role="tab" id="t-chrome" data-panel="p-chrome" aria-controls="p-chrome" aria-selected="false" tabindex="-1">Chrome</button>
-    <button type="button" class="chip" role="tab" id="t-firefox" data-panel="p-firefox" aria-controls="p-firefox" aria-selected="false" tabindex="-1">Firefox</button>
   </div>
 
   <div class="panel" id="p-macos" role="tabpanel" aria-labelledby="t-macos">
@@ -141,6 +140,20 @@
     </div>
   </div>
 
+  <p class="release" data-release>Every build is on the <a href="https://github.com/ciaranm949/noti/releases/latest">releases page</a>, with a SHA256SUMS file.</p>
+</section>
+
+<section class="section wrap" id="browser-addons" aria-labelledby="browser-addons-h">
+  <div class="section-head">
+    <h2 id="browser-addons-h">Browser add-ons</h2>
+    <p class="lead">Noti needs a browser add-on to show unread counts, calls and meetings from supported web apps. Install the add-on for Chrome or Firefox separately from Noti.</p>
+  </div>
+
+  <div class="chips" id="browser-tabs" role="tablist" aria-label="Browser">
+    <button type="button" class="chip" role="tab" id="t-chrome" data-panel="p-chrome" aria-controls="p-chrome" aria-selected="true">Chrome</button>
+    <button type="button" class="chip" role="tab" id="t-firefox" data-panel="p-firefox" aria-controls="p-firefox" aria-selected="false" tabindex="-1">Firefox</button>
+  </div>
+
   <div class="panel" id="p-chrome" role="tabpanel" aria-labelledby="t-chrome">
     <div class="card">
       <div class="field"><div class="label">Chrome extension<small class="fname">noti-chrome-extension.zip</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest/download/noti-chrome-extension.zip" data-asset="noti-chrome-extension.zip">Download</a></div>
@@ -166,7 +179,6 @@
     </div>
   </div>
 
-  <p class="release" data-release>Every build is on the <a href="https://github.com/ciaranm949/noti/releases/latest">releases page</a>, with a SHA256SUMS file.</p>
 </section>
 
 <section class="section wrap" id="integrations" aria-labelledby="integrations-h">

@@ -20,6 +20,8 @@ export const DEFAULT_SETTINGS = {
     x: null,
     y: null,
     layout: 'standard',
+    // Scale for the floating widget. 100% preserves its original dimensions.
+    size: 100,
     // Do not disturb: on by hand or by schedule. Quiet hours keep the widget
     // updating but silence notifications.
     dnd: {on: false, schedule: false, from: '12:00', to: '13:00'},
@@ -76,10 +78,15 @@ export class Settings extends EventEmitter {
         } catch (_e) {
             // First run, or a broken file: start from the defaults.
         }
-        // The old Size setting became the layout.
-        if (saved.layout === undefined && saved.size !== undefined)
-            saved.layout = layoutFromSize(saved.size);
-        delete saved.size;
+        // The old text Size setting became the layout. Numeric size values
+        // belong to the current percentage setting and must be preserved.
+        if (typeof saved.size === 'string') {
+            if (saved.layout === undefined)
+                saved.layout = layoutFromSize(saved.size);
+            delete saved.size;
+        } else if (saved.size !== undefined && typeof saved.size !== 'number') {
+            delete saved.size;
+        }
         // Fading under the pointer is part of click through now.
         delete saved.fadeOnHover;
         delete saved.fadeOnHoverDefault;

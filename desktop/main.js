@@ -206,13 +206,16 @@ class NotiApp {
             if (key === 'layout') {
                 this.model.trayOpen = false;
                 this.model.refresh();
+                if (this.windowDocked !== this.isDocked())
+                    this.recreateWindow();
             }
             if (key === 'theme') {
                 // A saved theme ends any preview.
                 this.setThemePreview(null);
                 this.sendColors();
             }
-            this.applyMode();
+            if (this.windowDocked === this.isDocked())
+                this.applyMode();
             this.updateMenuSoon();
         });
         this.model.start();
@@ -239,6 +242,9 @@ class NotiApp {
     }
 
     stop() {
+        this.stopping = true;
+        clearTimeout(this.dockedDisplayTimer);
+        this.dockedDisplayTimer = null;
         // The polls use the widget window, which is gone once quitting closes it.
         clearInterval(this.collapseTimer);
         this.collapseTimer = null;
@@ -260,46 +266,129 @@ class NotiApp {
 
     // Widget window
 
+    isDocked() {
+        return this.settings.get('layout') === 'docked';
+    }
+
+    dockedBounds() {
+        const area = this.workArea();
+        const width = Math.min(340, area.width);
+        return {x: area.x + area.width - width, y: area.y, width, height: area.height};
+    }
+
+    isWidgetSender(sender) {
+        const win = this.win;
+        return Boolean(win && !win.isDestroyed() && sender === win.webContents);
+    }
+
     createWindow() {
+        const docked = this.isDocked();
+        const initialBounds = docked ? this.dockedBounds() : this.size;
+        this.windowDocked = docked;
         this.win = new BrowserWindow({
-            width: this.size.width, height: this.size.height, show: false,
-            frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
-            fullscreenable: false, skipTaskbar: true, hasShadow: false, focusable: false, alwaysOnTop: true,
-            backgroundColor: '#00000000', title: 'Noti',
+            ...initialBounds, show: false,
+            frame: docked, transparent: !docked, resizable: docked, movable: docked, minimizable: docked, maximizable: docked,
+            fullscreenable: docked, skipTaskbar: !docked, hasShadow: docked, focusable: docked, alwaysOnTop: !docked,
+            ...(docked ? {minWidth: 240, minHeight: 240} : {}),
+            backgroundColor: docked ? windowColors(this.shownTheme()).bg : '#00000000', title: 'Noti',
             // macOS rounds a frameless window's corners, which cut into the
             // widget's own rounded border.
-            roundedCorners: false,
+            roundedCorners: !docked,
             webPreferences: {preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false},
         });
-        this.win.setAlwaysOnTop(true, isMac ? 'floating' : 'screen-saver');
-        if (isMac)
-            // Not over fullscreen apps, such as a video: they have their own Space.
-            this.win.setVisibleOnAllWorkspaces(true, {visibleOnFullScreen: false});
-        else if (isLinux)
-            this.win.setVisibleOnAllWorkspaces(true);
+        if (docked) {
+            this.win.setMenuBarVisibility(false);
+            this.placed = true;
+            this.win.on('close', event => {
+                if (!this.stopping && this.isDocked()) {
+                    event.preventDefault();
+                    this.settings.set('hidden', true);
+                }
+            });
+            this.win.on('move', () => {
+                const movedWindow = this.win;
+                clearTimeout(this.dockedDisplayTimer);
+                this.dockedDisplayTimer = setTimeout(() => {
+                    if (movedWindow !== this.win || movedWindow.isDestroyed() || !this.isDocked())
+                        return;
+                    const display = screen.getDisplayMatching(movedWindow.getBounds());
+                    if (this.settings.get('display') !== display.id)
+                        this.settings.set('display', display.id);
+                }, 250);
+            });
+        } else {
+            this.win.setAlwaysOnTop(true, isMac ? 'floating' : 'screen-saver');
+            if (isMac)
+                // Not over fullscreen apps, such as a video: they have their own Space.
+                this.win.setVisibleOnAllWorkspaces(true, {visibleOnFullScreen: false});
+            else if (isLinux)
+                this.win.setVisibleOnAllWorkspaces(true);
+        }
         this.win.loadFile(path.join(here, 'renderer', 'index.html'));
         this.win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
         this.win.webContents.on('will-navigate', event => event.preventDefault());
 
-        ipcMain.on('ready', () => {
-            this.ready = true;
-            this.sendView();
-        });
-        ipcMain.on('size', (_e, size) => {
-            const width = Math.max(20, Math.min(1200, Math.round(size.width)));
-            const height = Math.max(20, Math.min(1200, Math.round(size.height)));
-            if (width === this.size.width && height === this.size.height && this.placed)
-                return;
-            this.size = {width, height};
-            this.reposition();
-            this.applyMode();
-            this.emitSized?.();
-        });
-        ipcMain.on('ghost', () => this.toggle('ghost'));
-        ipcMain.on('press', (_e, target) => this.onPress(target));
-        ipcMain.on('release', () => this.onRelease());
-        screen.on('display-metrics-changed', () => this.reposition());
-        screen.on('display-removed', () => this.reposition());
+        if (!this.widgetIpcBound) {
+            this.widgetIpcBound = true;
+            ipcMain.on('ready', event => {
+                if (!this.isWidgetSender(event.sender))
+                    return;
+                this.ready = true;
+                this.sendView();
+                this.applyMode();
+            });
+            ipcMain.on('size', (event, size) => {
+                if (!this.isWidgetSender(event.sender) || this.isDocked())
+                    return;
+                const width = Math.max(20, Math.min(1200, Math.round(size.width)));
+                const height = Math.max(20, Math.min(1200, Math.round(size.height)));
+                if (width === this.size.width && height === this.size.height && this.placed)
+                    return;
+                this.size = {width, height};
+                this.reposition();
+                this.applyMode();
+                this.emitSized?.();
+            });
+            ipcMain.on('ghost', event => {
+                if (this.isWidgetSender(event.sender) && !this.isDocked())
+                    this.toggle('ghost');
+            });
+            ipcMain.on('press', (event, target) => {
+                if (this.isWidgetSender(event.sender))
+                    this.onPress(target);
+            });
+            ipcMain.on('release', event => {
+                if (this.isWidgetSender(event.sender))
+                    this.onRelease();
+            });
+            screen.on('display-metrics-changed', () => this.reposition());
+            screen.on('display-removed', () => this.reposition());
+        }
+    }
+
+    recreateWindow() {
+        const old = this.win;
+        this.ready = false;
+        this.stopAutoHide();
+        this.stopHoverWatch();
+        this.stopTypingWatch();
+        this.stopFullscreenWatch();
+        clearInterval(this.collapseTimer);
+        clearInterval(this.slideTimer);
+        clearTimeout(this.dockedDisplayTimer);
+        this.dockedDisplayTimer = null;
+        this.collapseTimer = null;
+        this.slideTimer = null;
+        this.slide = 0;
+        this.slideGoal = 0;
+        this.press = null;
+        this.placed = false;
+        if (old && !old.isDestroyed()) {
+            old.hide();
+            old.destroy();
+        }
+        this.createWindow();
+        this.applyMode();
     }
 
     sendView() {
@@ -325,6 +414,8 @@ class NotiApp {
 
     // Where the widget sits when shown: its saved spot or its corner.
     shownBounds() {
+        if (this.isDocked())
+            return this.win && !this.win.isDestroyed() ? this.win.getBounds() : this.dockedBounds();
         if (this.isTray())
             return this.trayBounds();
         return widgetBounds({
@@ -362,6 +453,17 @@ class NotiApp {
     reposition() {
         if (!this.win || this.win.isDestroyed())
             return;
+        if (this.isDocked()) {
+            const current = this.win.getBounds();
+            const area = this.workArea();
+            const width = Math.min(current.width, area.width);
+            const height = Math.min(current.height, area.height);
+            const x = Math.min(Math.max(current.x, area.x), area.x + area.width - width);
+            const y = Math.min(Math.max(current.y, area.y), area.y + area.height - height);
+            this.win.setBounds({x, y, width, height});
+            this.placed = true;
+            return;
+        }
         this.win.setBounds(this.slidBounds(this.shownBounds()));
         this.placed = true;
     }
@@ -514,6 +616,24 @@ class NotiApp {
     applyMode() {
         if (!this.win || this.win.isDestroyed())
             return;
+        // The native frame cannot change on an existing BrowserWindow. Wait
+        // for the replacement window when the saved layout crosses modes.
+        if (this.windowDocked !== this.isDocked())
+            return;
+        if (this.isDocked()) {
+            this.win.setIgnoreMouseEvents(false);
+            this.stopAutoHide();
+            this.stopHoverWatch();
+            this.stopTypingWatch();
+            this.stopFullscreenWatch();
+            const hidden = this.settings.get('hidden');
+            const visible = !hidden || Boolean(this.model.ringing && this.settings.get('showForCalls'));
+            if (visible && this.ready && this.placed && !this.win.isVisible())
+                this.win.showInactive();
+            else if (!visible && this.win.isVisible())
+                this.win.hide();
+            return;
+        }
         if (this.isTray()) {
             // Only the rows under the tray icon, when opened or for a call.
             const open = this.model.trayOpen || Boolean(this.model.ringing);
@@ -637,6 +757,12 @@ class NotiApp {
     setTyping(on) {
         if (Boolean(this.model.typing) === on || !this.win || this.win.isDestroyed())
             return;
+        if (this.isDocked()) {
+            this.model.typing = false;
+            this.win.setIgnoreMouseEvents(false);
+            this.sendView();
+            return;
+        }
         this.model.typing = on;
         // The tray is never click through, and a list or call there must stay clickable.
         const passThrough = !this.isTray() && (on || this.settings.get('ghost'));
@@ -687,6 +813,10 @@ class NotiApp {
     // release, it is a click on the row or item under it.
     onPress(target) {
         clearInterval(this.dragTimer);
+        if (this.isDocked()) {
+            this.press = {target, dragging: false};
+            return;
+        }
         const start = screen.getCursorScreenPoint();
         const [wx, wy] = this.win.getPosition();
         this.press = {target, dragging: false};
@@ -975,6 +1105,17 @@ class NotiApp {
         // is in Settings.
         return [
             {label: 'Settings…', click: () => this.openSettings()},
+            {
+                label: 'Layout',
+                submenu: [
+                    {label: 'Standard widget', type: 'radio', checked: s.get('layout') === 'standard', click: () => s.set('layout', 'standard')},
+                    {label: 'Compact', type: 'radio', checked: s.get('layout') === 'compact', click: () => s.set('layout', 'compact')},
+                    {label: 'Strip', type: 'radio', checked: s.get('layout') === 'strip', click: () => s.set('layout', 'strip')},
+                    {label: 'Dot', type: 'radio', checked: s.get('layout') === 'dot', click: () => s.set('layout', 'dot')},
+                    {label: 'System tray', type: 'radio', checked: s.get('layout') === 'tray', click: () => s.set('layout', 'tray')},
+                    {label: 'Docked column', type: 'radio', checked: s.get('layout') === 'docked', click: () => s.set('layout', 'docked')},
+                ],
+            },
             {type: 'separator'},
             // Linux tray icons give no left click, so the rows open from here.
             {label: 'Show the rows', visible: tray && isLinux, click: () => this.toggleTrayOpen()},
@@ -1389,7 +1530,7 @@ class NotiApp {
             // Only rows this system can read.
             rows: orderRows(Object.keys(SOURCES), this.settings.get('rowOrder')).filter(key => rowAvailable(key, process.platform)).map(key => [key, SOURCES[key].name]),
             typingAvailable: Boolean(CARET_COMMAND),
-            layouts: Object.entries(LAYOUTS),
+            layouts: [...Object.entries(LAYOUTS).filter(([key]) => key !== 'tray'), ['docked', 'Docked column'], ['tray', LAYOUTS.tray]],
             alertRules: Object.entries(ALERT_RULES),
             displays: displays.map((d, i) => ({id: d.id, label: `Display ${i + 1} (${d.bounds.width}×${d.bounds.height})${d.id === primary ? ', main' : ''}`})),
             status,

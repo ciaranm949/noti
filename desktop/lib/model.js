@@ -1410,6 +1410,7 @@ export class Model extends EventEmitter {
             theme: t, ghost, border, hover: this.hover && ghost, typing: Boolean(this.typing),
             // The tray layout shows the rows in full when they open under the icon.
             layout: (this.settings.get('layout') === 'dot' && this.expanded) || this.settings.get('layout') === 'tray' ? 'standard' : this.settings.get('layout'),
+            size: this.settings.get('size'),
             expanded: this.settings.get('layout') === 'dot' && this.expanded,
             dnd: this.dndNow(),
             dot: this.dotLook(t, rows),

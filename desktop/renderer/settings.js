@@ -354,8 +354,24 @@ const SECTIONS = {
             el('div', {class: 'card'},
                 field('Theme', 'Point at a theme to preview it. Click to keep it.', themePicker(), true),
                 settingToggle('Colour icons', 'Show each app in its own brand colour. Off keeps the icons in the theme\'s text colour.', 'colorIcons'),
-                field('Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle in the colour of the most urgent thing, and a click opens the rows. System tray keeps Noti in the tray: its icon blinks when something new arrives, a click opens the rows under it, and a call opens them by itself.',
+                field('Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle in the colour of the most urgent thing, and a click opens the rows. Docked opens a full height, normal resizable window that can be snapped to the side of the display. System tray keeps Noti in the tray: its icon blinks when something new arrives, a click opens the rows under it, and a call opens them by itself.',
                     select(data.layouts, data.settings.layout, v => setSetting('layout', v))),
+                field('Widget size', 'Scale the widget. 100% is the current size.',
+                    (() => {
+                        const value = Math.max(50, Math.min(200, Math.round(data.settings.size ?? 100)));
+                        const shown = el('span', {class: 'result', style: 'min-width:60px;text-align:right'}, `${value}%`);
+                        const range = el('input', {type: 'range', min: 50, max: 200, value, oninput: () => {
+                            shown.textContent = `${range.value}%`;
+                        }, onchange: async () => {
+                            await setSetting('size', Number(range.value));
+                            show(current);
+                        }});
+                        const reset = value === 100 ? null : el('button', {class: 'action small', textContent: 'Reset', title: 'Return to 100%', onclick: async () => {
+                            await setSetting('size', 100);
+                            show(current);
+                        }});
+                        return el('div', {class: 'row-actions', style: 'padding:0'}, shown, range, reset);
+                    })()),
                 field('Auto hide at the screen edge', 'The widget slides to the side of the screen and comes back when the pointer touches it. When something new arrives, that edge glows softly. Turns off click through.',
                     toggle(data.settings.autoHide, async v => {
                         await setSetting('autoHide', v);

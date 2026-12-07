@@ -108,7 +108,7 @@ test('the old Size setting becomes the layout, and a saved layout wins over it',
     try {
         fs.writeFileSync(path.join(box.data, 'settings.json'), JSON.stringify({size: 'compact'}));
         const migrated = new Settings(box.data);
-        assert.equal(migrated.get('size'), undefined);
+        assert.equal(migrated.get('size'), 100);
         assert.equal(migrated.get('layout'), layoutFromSize('compact'));
         fs.writeFileSync(path.join(box.data, 'settings.json'), JSON.stringify({size: 'compact', layout: 'minimal'}));
         assert.equal(new Settings(box.data).get('layout'), 'minimal');

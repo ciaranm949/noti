@@ -96,6 +96,9 @@ function render(view) {
     // The rotation stops here and starts again only for rows that are drawn with details.
     clearTimeout(detailTimer);
     detailBoxes.length = 0;
+    // The Docked layout is a normal window; keep its content at native scale.
+    const scale = view.layout === 'docked' ? 1 : Math.max(0.5, Math.min(2, (view.size ?? 100) / 100));
+    document.body.style.zoom = String(scale);
     const t = view.theme;
     const layout = view.layout;
     widget.className = layout === 'standard' ? '' : layout;
@@ -209,7 +212,7 @@ function render(view) {
         // A long list scrolls inside the work area, so the last entry can be reached.
         const room = Math.min(window.screen.availHeight, MAX_WINDOW) - 24;
         const rest = widget.getBoundingClientRect().height - list.getBoundingClientRect().height;
-        list.style.maxHeight = `${Math.max(60, Math.floor(room - rest))}px`;
+        list.style.maxHeight = `${Math.max(60 / scale, Math.floor((room - rest) / scale))}px`;
         list.scrollTop = scrolled;
     }
 

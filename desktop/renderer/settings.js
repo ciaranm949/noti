@@ -611,7 +611,14 @@ const SECTIONS = {
             const cleared = el('span', {class: 'result'});
             return [
                 el('h1', {}, 'Jobs'),
-                el('p', {class: 'lead'}, rich('Jobs are things you start on purpose. Put `noti run --` in front of any command and it shows in the Jobs row while it runs, then turns done or failed. Noti never picks jobs by itself.')),
+                el('p', {class: 'lead'}, 'Jobs are things you start on purpose, so only what you care about shows up. Noti never picks jobs by itself.'),
+                guide('How it works', [
+                    'Turn on the noti command in **Settings, Setup**, then open a new terminal.',
+                    'Put `noti run --` in front of any command, for example `noti run -- npm run build`. It shows in the **Jobs** row while it runs.',
+                    'When the command ends the job turns **done** or **failed**, says how long it took, and notifies you as set below. Noti exits with the command\'s own exit code, so scripts and `&&` still work.',
+                    'From a script, report your own progress with `noti set deploy --status working`, then `--status done` or `--status failed`.',
+                    'Click a finished job, double click the row, or use **Clear** below to remove them. Finished jobs also clear by themselves after the hours set below.',
+                ]),
                 el('div', {class: 'card'},
                     field('Notify when a job finishes', null, select([['all', 'Always'], ['failed', 'Only when it fails'], ['off', 'Never']], config.notify,
                         value => setConfig('jobs', {notify: value}))),
@@ -622,7 +629,7 @@ const SECTIONS = {
                                 const n = await act('clear-jobs');
                                 cleared.textContent = n ? `Cleared ${n}` : 'Nothing to clear';
                             }})))),
-                el('h2', {}, 'Try it'),
+                el('h2', {}, 'Examples'),
                 el('div', {class: 'card'},
                     field('Run a command', 'Tracked for as long as it runs, with how long it took.', el('code', {}, 'noti run -- npm run build')),
                     field('Name it', 'Give the job an ID and a title if you want a nicer name.', el('code', {}, 'noti run build --title "Release build" -- make')),

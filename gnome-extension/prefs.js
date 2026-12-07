@@ -953,11 +953,13 @@ export default class NotiPreferences extends ExtensionPreferences {
     // The Jobs page: notifications and clearing, and how to start a job.
     _jobsPage() {
         const page = this._page('jobs', 'Jobs', 'system-run-symbolic');
-        const about = new Adw.PreferencesGroup({
-            title: 'Jobs',
-            description: 'Jobs are things you start on purpose. Put noti run -- in front of any command, such as noti run -- npm run build, and it shows in the Jobs row while it runs, then turns done or failed. A script can also report with noti set. Noti never picks jobs by itself.',
-        });
-        page.add(about);
+        this._guide(page, 'How it works', [
+            'Jobs are things you start on purpose; Noti never picks them itself. Turn on the noti command in <b>Setup</b>, then open a new terminal.',
+            'Put <tt>noti run --</tt> in front of any command, for example <tt>noti run -- npm run build</tt>. It shows in the <b>Jobs</b> row while it runs.',
+            'When the command ends the job turns <b>done</b> or <b>failed</b>, says how long it took, and notifies you as set below. Noti exits with the command\'s own exit code, so scripts and <tt>&amp;&amp;</tt> still work.',
+            'From a script, report your own progress with <tt>noti set deploy --status working</tt>, then <tt>--status done</tt> or <tt>--status failed</tt>.',
+            'Click a finished job, double click the row, or use <b>Clear</b> below to remove them. Finished jobs also clear by themselves after the hours set below.',
+        ]);
         const finish = new Adw.PreferencesGroup({title: 'When a job finishes'});
         const notify = ['all', 'failed', 'off'];
         this._combo(finish, 'Notify', null, ['Always', 'Only when it fails', 'Never'], Math.max(0, notify.indexOf(this._config.jobs.notify)),

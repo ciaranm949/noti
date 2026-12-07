@@ -78,3 +78,10 @@ One-time setup:
 3. Run `python3 scripts/chrome-store-token.py` in your own terminal, signed in to `gh`. It asks for the client ID and secret, signs in to Google in your browser and saves `CWS_REFRESH_TOKEN` as a repo secret without printing it.
 
 Set the OAuth consent screen to In production, or the refresh token expires after seven days.
+
+## Publishing Noti for Firefox
+
+The same release step sends a changed Noti for Firefox to Mozilla Add-ons as a new version of the listing (`scripts/firefox-store-upload.py`), under the same rules: only when the extension changed, a failure does not fail the release, and Mozilla reviews it before users get it.
+
+One-time setup: create an API key at https://addons.mozilla.org/developers/addon/api/key/ and add the repo secrets `AMO_JWT_ISSUER` (the JWT issuer) and `AMO_JWT_SECRET`. The listing must already exist for the add-on ID in the script.
+

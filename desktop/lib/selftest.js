@@ -1182,7 +1182,7 @@ export async function selfTest(noti, dir) {
         const rowKeys = data.rows.map(r => r[0]);
         const rowsFit = (process.platform === 'darwin' || !rowKeys.some(k => ['imessage', 'facetime', 'reminders'].includes(k)))
             && (process.platform !== 'linux' || !rowKeys.includes('apps'));
-        report('setup', keys === `claude,codex,shell,command,github,chrome,login${extra}` && states && data.setup.length === items.length && rowsFit, `items=${keys} rows=${rowKeys.length}`);
+        report('setup', keys === `claude,codex,command,github,chrome,login${extra}` && states && data.setup.length === items.length && rowsFit, `items=${keys} rows=${rowKeys.length}`);
     });
 
     // Every page in Settings opens, draws a heading and no broken text, and

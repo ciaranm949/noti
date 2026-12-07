@@ -33,7 +33,10 @@ version="$(unzip -p "$zip" manifest.json | jq -r .version)"
 token="$(curl -sS --fail-with-body https://oauth2.googleapis.com/token \
     -d client_id="$CWS_CLIENT_ID" -d client_secret="$CWS_CLIENT_SECRET" \
     -d refresh_token="$CWS_REFRESH_TOKEN" -d grant_type=refresh_token | jq -r .access_token)"
-[ -n "$token" ] && [ "$token" != null ] || { echo "Google did not give an access token. The refresh token may have expired." >&2; exit 1; }
+if [ -z "$token" ] || [ "$token" = null ]; then
+    echo "Google did not give an access token. The refresh token may have expired." >&2
+    exit 1
+fi
 echo "::add-mask::$token"
 
 api="https://www.googleapis.com"

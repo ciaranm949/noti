@@ -47,9 +47,12 @@ if (process.platform === 'darwin') {
     }
 }
 
-// The app and the Chrome extension report the same version.
+// The Chrome extension's version moves only when the extension changes, so it may be older
+// than the app, never newer.
 const pkg = JSON.parse(fs.readFileSync(path.join(desktop, 'package.json'), 'utf8'));
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'chrome-extension', 'manifest.json'), 'utf8'));
-if (pkg.version !== manifest.version)
-    throw new Error(`desktop/package.json is ${pkg.version} but the Chrome extension is ${manifest.version}`);
+const parts = v => v.split('.').map(Number);
+const newer = parts(manifest.version).some((n, i) => n !== parts(pkg.version)[i] && n > parts(pkg.version)[i] && parts(manifest.version).slice(0, i).every((m, j) => m === parts(pkg.version)[j]));
+if (newer)
+    throw new Error(`the Chrome extension ${manifest.version} is newer than desktop/package.json ${pkg.version}`);
 console.log(`shared files ready in ${path.relative(root, shared)}`);

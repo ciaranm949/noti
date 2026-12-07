@@ -669,6 +669,7 @@ export default class NotiWidget {
 
     _buildActor() {
         this._actor = new St.BoxLayout({style_class: 'noti-widget', vertical: true, reactive: true, track_hover: false});
+        this._actor.connect('notify::x', () => this._clipSlide());
 
         this._mini = new St.BoxLayout({style_class: 'noti-mini'});
         this._dot = new St.Label({style_class: 'noti-dot', text: '', reactive: true, y_align: Clutter.ActorAlign.CENTER});
@@ -1168,7 +1169,8 @@ export default class NotiWidget {
             return;
         const [x, y] = this._shownPosition();
         const [w] = this._actor.get_size();
-        this._actor.set_position(this._slideGoal === 1 && this._settings.get_boolean('auto-hide') ? this._awayX(x, w).x : x, y);
+        this._actor.set_position(this._slideGoal === 1 && this._settings.get_boolean('auto-hide') ? this._awayX(x, y, w).x : x, y);
+        this._clipSlide();
     }
 
     // Auto hide and click through cannot both be on: the one switched on last wins.
@@ -2118,7 +2120,10 @@ export default class NotiWidget {
             const [x, y] = global.get_pointer();
             const [ax, ay] = this._actor.get_transformed_position();
             const [aw, ah] = this._actor.get_transformed_size();
-            const near = x >= ax - 2 && x <= ax + aw + 2 && y >= ay - 2 && y <= ay + ah + 2;
+            const [shownX, shownY] = this._shownPosition();
+            const {monitor} = this._awayX(shownX, shownY, aw);
+            const near = x >= Math.max(ax - 2, monitor.x) && x < Math.min(ax + aw + 2, monitor.x + monitor.width)
+                && y >= ay - 2 && y <= ay + ah + 2;
             const now = GLib.get_monotonic_time();
             if (near || this._dragging || this._ringing || this._alerting)
                 this._leftAt = now;
@@ -2224,21 +2229,39 @@ export default class NotiWidget {
     }
 
     // x for the widget when it is tucked away, and which side that is.
-    _awayX(x, w) {
-        const monitor = this._monitorNear(x + w / 2, 0);
+    _awayX(x, y, w) {
+        const monitor = this._monitorNear(x + w / 2, y + this._actor.height / 2);
         const right = x + w / 2 > monitor.x + monitor.width / 2;
         return {x: right ? monitor.x + monitor.width - SLIVER : monitor.x - w + SLIVER, right, monitor};
+    }
+
+    _clipSlide() {
+        if (this._dragging || !this._monitor() || (!this._slideGoal && !this._actor.get_transition('x'))) {
+            this._actor.remove_clip();
+            return;
+        }
+        const [x, y] = this._shownPosition();
+        const [ax] = this._actor.get_position();
+        const [w, h] = this._actor.get_size();
+        const {monitor} = this._awayX(x, y, w);
+        const left = Math.max(0, monitor.x - ax);
+        const right = Math.min(w, monitor.x + monitor.width - ax);
+        if (left === 0 && right === w)
+            this._actor.remove_clip();
+        else
+            this._actor.set_clip(left, 0, Math.max(0, right - left), h);
     }
 
     _slideTo(goal) {
         if (this._slideGoal === goal || !this._actor)
             return;
         this._slideGoal = goal;
-        const [x] = this._shownPosition();
+        const [x, y] = this._shownPosition();
         const [w] = this._actor.get_size();
         this._actor.remove_transition('x');
         this._actor.ease({
-            x: goal ? this._awayX(x, w).x : x, duration: 180, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            x: goal ? this._awayX(x, y, w).x : x, duration: 180, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            onComplete: () => this._clipSlide(),
         });
     }
 
@@ -2252,9 +2275,9 @@ export default class NotiWidget {
         if (!this._isAway() || this._dndNow())
             return;
         const t = this._palette();
-        const [x, y] = this._actor.get_position();
+        const [x, y] = this._shownPosition();
         const [w, h] = this._actor.get_size();
-        const {right, monitor} = this._awayX(x, w);
+        const {right, monitor} = this._awayX(x, y, w);
         const color = this._ringing ? t.ok : (urgent ? t.urgent : t.accent);
         const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)).join(',');
         if (!this._glow) {

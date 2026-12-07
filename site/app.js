@@ -359,28 +359,32 @@
   if (quickLabel) quickLabel.textContent = 'Install on ' + NAMES[system];
   if (quickCmd) quickCmd.textContent = document.getElementById('c-' + system).textContent;
 
-  var tabs = all('[role="tab"]');
-  function select(id, focus) {
-    tabs.forEach(function (t) {
-      var on = t.getAttribute('data-panel') === id;
-      t.setAttribute('aria-selected', on ? 'true' : 'false');
-      t.tabIndex = on ? 0 : -1;
-      document.getElementById(t.getAttribute('data-panel')).hidden = !on;
-      if (on && focus) t.focus();
+  function installTabs(tablistId, initialPanel) {
+    var tabs = all('[role="tab"]', document.getElementById(tablistId));
+    function select(id, focus) {
+      tabs.forEach(function (t) {
+        var on = t.getAttribute('data-panel') === id;
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        t.tabIndex = on ? 0 : -1;
+        document.getElementById(t.getAttribute('data-panel')).hidden = !on;
+        if (on && focus) t.focus();
+      });
+    }
+    tabs.forEach(function (t, i) {
+      t.addEventListener('click', function () { select(t.getAttribute('data-panel'), false); });
+      t.addEventListener('keydown', function (e) {
+        var j = null;
+        if (e.key === 'ArrowRight') j = (i + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft') j = (i + tabs.length - 1) % tabs.length;
+        else if (e.key === 'Home') j = 0;
+        else if (e.key === 'End') j = tabs.length - 1;
+        if (j !== null) { e.preventDefault(); select(tabs[j].getAttribute('data-panel'), true); }
+      });
     });
+    select(initialPanel, false);
   }
-  tabs.forEach(function (t, i) {
-    t.addEventListener('click', function () { select(t.getAttribute('data-panel'), false); });
-    t.addEventListener('keydown', function (e) {
-      var j = null;
-      if (e.key === 'ArrowRight') j = (i + 1) % tabs.length;
-      else if (e.key === 'ArrowLeft') j = (i + tabs.length - 1) % tabs.length;
-      else if (e.key === 'Home') j = 0;
-      else if (e.key === 'End') j = tabs.length - 1;
-      if (j !== null) { e.preventDefault(); select(tabs[j].getAttribute('data-panel'), true); }
-    });
-  });
-  select('p-' + system, false);
+  installTabs('app-tabs', 'p-' + system);
+  installTabs('browser-tabs', navigator.userAgent.indexOf('Firefox/') !== -1 ? 'p-firefox' : 'p-chrome');
 
   all('[data-copy]').forEach(function (b) {
     b.addEventListener('click', function () {

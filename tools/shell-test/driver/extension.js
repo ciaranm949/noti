@@ -941,7 +941,8 @@ export default class ShotsDriver extends Extension {
             await new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => resolve() || GLib.SOURCE_REMOVE));
         await ext._pollCalendars();
         const titles = ext._upcoming().map(m => m.title);
-        const localCalendars = titles.includes('File meeting') && titles.includes('Folder meeting') && /not found/.test(ext._integrationErrors?.calendar ?? '');
+        const calendarError = ext._integrationErrors?.calendar ?? '';
+        const localCalendars = titles.includes('File meeting') && titles.includes('Folder meeting') && /not found/.test(calendarError);
         ext._config.calendar = calendarBefore;
         ext._icsEvents = new Map();
         const ok = localCalendars && hook === 204 && session?.status === 'blocked' && job === 200 && saved?.status === 'failed' &&
@@ -950,7 +951,7 @@ export default class ShotsDriver extends Extension {
         ext._jobs.delete('endpoint-test');
         ext._refresh();
         return `${ok ? 'PASS' : 'FAIL'} (hook=${hook} ${session?.status}, job=${job} ${saved?.status}, bad id=${bad}, no header=${refused}, rebound host=${rebound}, ` +
-            `old hook report ignored and noti run kept=${build}, double click cleared=${cleared}, local calendars=${localCalendars})`;
+            `old hook report ignored and noti run kept=${build}, double click cleared=${cleared}, local calendars=${localCalendars} [${titles.join('|')}; ${calendarError}])`;
     }
 
     // A Claude hook posted with the X-Hc-Terminal header of a terminal the fake

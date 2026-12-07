@@ -102,3 +102,24 @@ jobs:
             echo "$assets" | grep -q "$pattern" || { echo "missing: $pattern" >&2; exit 1; }
           done
           gh release edit "$GITHUB_REF_NAME" --draft=false
+
+  chrome-store:
+    # Sends a changed Noti for Chrome to the Chrome Web Store for review, once
+    # the release is public. A store problem must not fail the release, and
+    # without the CWS_ secrets this does nothing. See docs/development.md.
+    needs: publish
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Upload to the Chrome Web Store
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+        run: scripts/chrome-store-upload.sh

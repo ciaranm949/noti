@@ -66,3 +66,15 @@ npx electron-builder --linux AppImage deb --x64 --publish never                 
 ```
 
 CI builds the AppImage and `.deb` for x64 and arm64 on every change to `desktop/`, and attaches them to each release.
+
+## Publishing Noti for Chrome
+
+The Release workflow sends a changed Noti for Chrome to the Chrome Web Store for review after the release is public (`scripts/chrome-store-upload.sh`). It uploads only when something in `chrome-extension/` besides the version number changed, and a store failure does not fail the release. Chrome users get the update after Google's review.
+
+One-time setup:
+
+1. In Google Cloud, enable the Chrome Web Store API and create an OAuth client of type Desktop app.
+2. Add the repo secrets `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET` and `CWS_EXTENSION_ID` (the ID is in `core/common.js`).
+3. Run `python3 scripts/chrome-store-token.py` in your own terminal, signed in to `gh`. It asks for the client ID and secret, signs in to Google in your browser and saves `CWS_REFRESH_TOKEN` as a repo secret without printing it.
+
+Set the OAuth consent screen to In production, or the refresh token expires after seven days.

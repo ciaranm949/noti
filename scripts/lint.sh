@@ -69,7 +69,7 @@ node "$root/scripts/site-data.mjs" --check
 echo "Python"
 for file in "$root/gnome-extension/noti-cli.py" "$root/tools/shell-test/gallery.py" \
     "$root/scripts/inline-core.py" "$root/scripts/test-cli.py" "$root/scripts/test-cli-more.py" "$root/scripts/render-icons.py" \
-    "$root/tools/firefox-test/run.py"; do
+    "$root/tools/firefox-test/run.py" "$root/scripts/chrome-store-token.py"; do
     python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$file"
 done
 background "Python CLI tests" python3 -I "$root/scripts/test-cli.py"

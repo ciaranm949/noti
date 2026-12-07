@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import test from 'node:test';
 
 import {readIcsPath} from '../lib/icsfiles.js';
@@ -25,7 +26,7 @@ test('a file reads as one calendar and a folder as each .ics file in it, and not
     fs.mkdirSync(path.join(dir, 'sub.ics'));
     assert.equal((await readIcsPath(dir)).length, 2);
     assert.equal((await readIcsPath(path.join(dir, 'a.ics'))).length, 1);
-    assert.equal((await readIcsPath(`file://${path.join(dir, 'a.ics')}`)).length, 1);
+    assert.equal((await readIcsPath(pathToFileURL(path.join(dir, 'a.ics')).href)).length, 1);
     await assert.rejects(() => readIcsPath(path.join(dir, 'gone.ics')), /not found/);
     await assert.rejects(() => readIcsPath('calendar.ics'), /not a file or folder/);
 });

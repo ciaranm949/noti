@@ -71,6 +71,7 @@ const INTEGRATIONS = [
     ['ticktick', 'TickTick'],
     ['apps', 'App badges'],
     ['system', 'System'],
+    ['media', 'Media'],
     ['weather', 'Weather'],
     ['reminders', 'Reminders'],
     ['mstodo', 'Microsoft To Do'],

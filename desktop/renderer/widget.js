@@ -1,3 +1,5 @@
+import {MEDIA_COMMANDS, mediaPosition, mediaTime} from '../shared/core/media.js';
+
 // Draws the view the app sends, and reports presses and the widget's size.
 const widget = document.getElementById('widget');
 const seenPulses = {};
@@ -92,7 +94,63 @@ function scheduleDetails() {
 // The largest window the app makes, as in main.js.
 const MAX_WINDOW = 1200;
 
+let mediaTimer;
+
+function mediaCard(entry, theme) {
+    const player = entry.media;
+    const card = el('div', 'media-card', {color: theme.text});
+    const track = el('div', 'media-track');
+    const art = entry.image ? el('img', 'media-art') : icon('media', theme.dim, 44);
+    if (entry.image) {
+        art.alt = '';
+        art.src = entry.image;
+    }
+    const names = el('div', 'media-names');
+    const title = el('div', 'media-title');
+    title.textContent = entry.text;
+    const artist = el('div', 'media-artist', {color: theme.dim});
+    artist.textContent = player.artist;
+    names.append(title, artist);
+    track.append(art, names);
+
+    const progress = el('progress', 'media-progress', {accentColor: theme.ui});
+    progress.setAttribute('aria-label', 'Playback progress');
+    const time = el('div', 'media-time', {color: theme.dim});
+    const tick = () => {
+        const position = mediaPosition(player);
+        progress.max = player.duration || 1;
+        progress.value = player.duration ? position ?? 0 : 0;
+        time.textContent = `${mediaTime(position)} / ${mediaTime(player.duration)}`;
+    };
+    tick();
+    if (player.playing)
+        mediaTimer = setInterval(tick, 1000);
+
+    const controls = el('div', 'media-controls');
+    const symbols = {Previous: '⏮', PlayPause: player.playing ? '⏸' : '▶', Next: '⏭'};
+    for (const [command, label] of Object.entries(MEDIA_COMMANDS)) {
+        const button = el('button', 'media-button', {color: theme.text});
+        button.type = 'button';
+        button.dataset.item = `${entry.id}:${command}`;
+        button.textContent = symbols[command];
+        button.title = command === 'PlayPause' ? (player.playing ? 'Pause' : 'Play') : label;
+        button.setAttribute('aria-label', button.title);
+        button.disabled = !player.commands.includes(command);
+        // Mouse presses use the widget's normal press/release pair.
+        button.addEventListener('click', event => {
+            if (event.detail === 0) {
+                window.noti.send('press', {item: button.dataset.item});
+                window.noti.send('release');
+            }
+        });
+        controls.append(button);
+    }
+    card.append(track, progress, time, controls);
+    return card;
+}
+
 function render(view) {
+    clearInterval(mediaTimer);
     // The rotation stops here and starts again only for rows that are drawn with details.
     clearTimeout(detailTimer);
     detailBoxes.length = 0;
@@ -186,6 +244,10 @@ function render(view) {
                 list.append(title);
             }
             for (const entry of group.items) {
+                if (entry.media) {
+                    list.append(mediaCard(entry, t));
+                    continue;
+                }
                 const item = el('div', 'item');
                 item.dataset.item = entry.id;
                 if (entry.image) {

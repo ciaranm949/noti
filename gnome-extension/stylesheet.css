@@ -52,3 +52,10 @@
 .noti-welcome-try { font-size: 12px; padding: 9px 11px; border: 1px solid transparent; border-radius: 8px; }
 .noti-welcome-button { padding: 5px 12px; border-radius: 7px; font-size: 12px; }
 .noti-welcome-footer { spacing: 8px; padding-top: 14px; }
+
+.noti-media-card { spacing: 5px; min-width: 144px; padding: 4px 2px; }
+.noti-media-track { spacing: 8px; }
+.noti-media-progress { height: 5px; background-color: rgba(128, 128, 128, 0.4); border-radius: 2px; }
+.noti-media-controls { spacing: 6px; }
+.noti-media-button { border-radius: 4px; padding: 3px 7px; }
+.noti-media-button:hover, .noti-media-button:focus { background-color: rgba(128, 128, 128, 0.24); }

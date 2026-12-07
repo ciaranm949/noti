@@ -166,6 +166,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         // Each integration's page opens on top of the Integrations page.
         this._subpages = {
             system: this._subpage(this._systemPage()),
+            media: this._subpage(this._mediaPage()),
             jobs: this._subpage(this._jobsPage()),
             weather: this._subpage(this._weatherPage()),
             github: this._subpage(this._githubPage()),
@@ -391,6 +392,8 @@ export default class NotiPreferences extends ExtensionPreferences {
             return config[key].clientId ? 'On' : '';
         if (key === 'weather')
             return weatherPlaceSet(config.weather) && !this._settings.get_strv('hidden-rows').includes('weather') ? 'On' : '';
+        if (key === 'media')
+            return config.media.enabled ? 'On' : '';
         if (key === 'system')
             return config.system.enabled !== false ? 'On' : '';
         if (key === 'apps')
@@ -931,6 +934,19 @@ export default class NotiPreferences extends ExtensionPreferences {
             row.add_suffix(button);
             group.add(row);
         }
+        page.add(group);
+        return page;
+    }
+
+    _mediaPage() {
+        const page = this._page('media', 'Media', 'audio-x-generic-symbolic');
+        this._guide(page, 'How it works', [
+            'Turn on <b>Show Media</b> and start playback in an MPRIS player.',
+            'The Noti browser extension reads Media Session on YouTube, YouTube Music and Spotify Web. Click the extension icon to allow it on another site.',
+            'Open the row for artwork, playback progress and controls when the player supplies them.',
+        ]);
+        const group = new Adw.PreferencesGroup();
+        this._configSwitch(group, 'media', 'enabled', 'Show Media', null);
         page.add(group);
         return page;
     }

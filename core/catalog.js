@@ -101,6 +101,8 @@ export const CATALOG = [
         about: 'Issues assigned to you.', words: 'atlassian issues tickets bugs projects'},
     {key: 'notion', page: 'notion', name: 'Notion', icon: 'tasks', category: 'tasks',
         about: 'Tasks from a Notion database that are due.', words: 'database tasks projects notes'},
+    {key: 'media', page: 'media', name: 'Media', icon: 'media', category: 'everyday',
+        about: 'See what is playing and control it from the widget.', words: 'music player now playing track spotify youtube'},
     {key: 'system', page: 'system', name: 'System', icon: 'system', category: 'computer',
         about: 'Low battery, a nearly full disk and a dropped VPN.', words: 'battery disk storage vpn network'},
     {key: 'weather', page: 'weather', name: 'Weather', icon: 'weather', category: 'everyday',

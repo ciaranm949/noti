@@ -12,6 +12,11 @@ import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
+Gio._promisify(Gio.DBusConnection.prototype, 'call');
+Gio._promisify(Gio.File.prototype, 'read_async');
+Gio._promisify(Gio.InputStream.prototype, 'read_bytes_async');
+Gio._promisify(Gio.InputStream.prototype, 'close_async');
+Gio._promisify(Soup.Session.prototype, 'send_async');
 Gio._promisify(Gio.Subprocess.prototype, 'communicate_utf8_async');
 Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 
@@ -44,6 +49,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/localrows.js
 // @include core/mstodo.js
 // @include core/weather.js
+// @include core/media.js
 // @include core/checksums.js
 // @include core/common.js
 // @include core/catalog.js
@@ -351,6 +357,10 @@ export default class NotiWidget {
         this._jenkins = null;
         // The forecast for the chosen place, from Open-Meteo.
         this._weather = null;
+        this._nativeMedia = new Map();
+        this._browserMedia = new Map();
+        this._mediaArt = null;
+        this._mediaArtVersion = 0;
         // The details that rotate beside the Weather row, which one shows, and the timer that changes it.
         this._details = [];
         this._detailRotate = 0;
@@ -740,6 +750,11 @@ export default class NotiWidget {
     // text or name, its kind (idle, running, active, urgent, closed,
     // ringing) and how many things are running.
     _rowState(key, call) {
+        if (key === 'media') {
+            const player = this._mediaPlayer();
+            return player ? {available: true, count: 0, kind: 'info', noCount: true, name: mediaTitle(player)} :
+                {available: false, count: 0, kind: 'idle'};
+        }
         // A ringing call takes over its row, with the caller's name.
         if (call?.key === key)
             return {available: true, count: key === 'teams' || key === 'outlook' ? this._countFor(key) : (this._web[key]?.count ?? 0), kind: 'ringing', badge: 'CALL'};
@@ -963,6 +978,14 @@ export default class NotiWidget {
                     () => this._joinMeeting(m), 'meeting')),
             }];
         }
+        case 'media': {
+            const player = this._mediaPlayer();
+            if (!player)
+                return null;
+            const key = player.artData || player.artwork;
+            const artwork = this._mediaArt?.key === key ? this._mediaArt : null;
+            return [{title: null, items: [{id: 'now-playing', text: player.title, media: player, artwork}]}];
+        }
         case 'weather': {
             if (!this._weather)
                 return null;
@@ -1006,7 +1029,7 @@ export default class NotiWidget {
         const theme = JSON.stringify([this._themeId(), this._look()]);
         const groups = this._listFor(this._openList) ?? [];
         const signature = JSON.stringify([this._openList, theme, groups.map(g =>
-            [g.title, g.items.map(i => [i.id, i.text, i.note, i.status, i.icon, i.turn])])]);
+            [g.title, g.items.map(i => [i.id, i.text, i.note, i.status, i.icon, i.turn, i.media?.sampledAt, i.artwork?.version])])]);
         if (signature === this._dropdownSignature)
             return;
         this._dropdownSignature = signature;
@@ -1033,7 +1056,7 @@ export default class NotiWidget {
                     hidden++;
                     continue;
                 }
-                this._dropdown.add_child(this._listItem(t, entry));
+                this._dropdown.add_child(entry.media ? this._mediaCard(t, entry) : this._listItem(t, entry));
             }
         }
         if (hidden > 0) {
@@ -1048,6 +1071,55 @@ export default class NotiWidget {
             this._hits.delete(child);
             child.destroy();
         }
+    }
+
+    _mediaCard(t, entry) {
+        const player = entry.media;
+        const card = new St.BoxLayout({vertical: true, style_class: 'noti-media-card'});
+        const track = new St.BoxLayout({style_class: 'noti-media-track'});
+        track.add_child(entry.artwork?.icon ? new St.Icon({gicon: entry.artwork.icon, icon_size: 44}) : this._icon('media', '', 44));
+        const names = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        for (const [text, color] of [[player.title, t.text], [player.artist, t.dim]]) {
+            const label = new St.Label({text, style: `color: ${color};`});
+            label.clutter_text.ellipsize = 3;
+            names.add_child(label);
+        }
+        track.add_child(names);
+        const progress = new St.Bin({style_class: 'noti-media-progress', x_expand: true});
+        const fill = new St.Widget({x_align: Clutter.ActorAlign.START, style: `background-color: ${t.ui}; border-radius: 2px;`});
+        progress.set_child(fill);
+        const time = new St.Label({x_align: Clutter.ActorAlign.CENTER, style: `color: ${t.dim};`});
+        const tick = () => {
+            const position = mediaPosition(player);
+            const fraction = player.duration ? (position ?? 0) / player.duration : 0;
+            fill.width = Math.floor(progress.width * fraction);
+            time.text = `${mediaTime(position)} / ${mediaTime(player.duration)}`;
+            return GLib.SOURCE_CONTINUE;
+        };
+        progress.connect('notify::width', tick);
+        tick();
+        if (player.playing) {
+            const timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, tick);
+            card.connect('destroy', () => GLib.source_remove(timer));
+        }
+        const controls = new St.BoxLayout({x_align: Clutter.ActorAlign.CENTER, style_class: 'noti-media-controls'});
+        const symbols = {Previous: '⏮', PlayPause: player.playing ? '⏸' : '▶', Next: '⏭'};
+        for (const [command, label] of Object.entries(MEDIA_COMMANDS)) {
+            const enabled = player.commands.includes(command);
+            const button = new St.Button({label: symbols[command], accessible_name: command === 'PlayPause' ?
+                (player.playing ? 'Pause' : 'Play') : label, style_class: 'noti-media-button',
+                style: `color: ${enabled ? t.text : t.faint};`, can_focus: enabled});
+            if (enabled) {
+                // Use both the widget's pointer handling and the button's keyboard activation.
+                this._hit(button, () => this._mediaControl(player.id, command));
+                button.connect('clicked', () => this._mediaControl(player.id, command));
+                button.connect('destroy', () => this._hits.delete(button));
+            }
+            controls.add_child(button);
+        }
+        for (const actor of [track, progress, time, controls])
+            card.add_child(actor);
+        return card;
     }
 
     _listItem(t, entry) {
@@ -2519,6 +2591,7 @@ export default class NotiWidget {
             this._every(provider.poll, () => this._pollProvider(provider.key));
         this._every(TICKTICK_POLL_SECONDS, () => this._pollTickTick());
         this._every(60, () => this._pollSystem());
+        this._every(MEDIA_POLL_SECONDS, () => this._pollMedia());
         this._every(OLLAMA_POLL_SECONDS, () => this._pollOllama());
         this._every(WEATHER_POLL_SECONDS, () => this._pollWeather());
         this._every(300, () => this._pollMsTodo());
@@ -2572,6 +2645,7 @@ export default class NotiWidget {
                 this._config = this._loadConfig();
                 this._pollGitHub();
                 this._pollSystem();
+                this._pollMedia();
                 this._pollWeather();
                 this._pollMsTodo();
                 this._pollJenkins();
@@ -3244,6 +3318,128 @@ export default class NotiWidget {
             const responses = await Promise.all(urls.map(async url => JSON.parse(await this._fetch(url, {headers}))));
             this._jenkins = parseJenkins(responses);
         });
+    }
+
+    _mediaPlayer() {
+        return this._config?.media.enabled ? currentMedia(this._nativeMedia, this._browserMedia) : null;
+    }
+
+    _mediaBus(name, path, iface, method, parameters = null) {
+        return Gio.DBus.session.call(name, path, iface, method, parameters, null,
+            Gio.DBusCallFlags.NONE, 3500, this._cancellable);
+    }
+
+    async _readMpris() {
+        const names = await this._mediaBus('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'ListNames');
+        const readings = await Promise.all(names.deepUnpack()[0].filter(name => name.startsWith('org.mpris.MediaPlayer2.')).map(async name => {
+            try {
+                const reply = await this._mediaBus(name, '/org/mpris/MediaPlayer2', 'org.freedesktop.DBus.Properties',
+                    'GetAll', new GLib.Variant('(s)', ['org.mpris.MediaPlayer2.Player']));
+                return mprisMedia(name, reply.recursiveUnpack()[0]);
+            } catch (_e) {
+                return null;
+            }
+        }));
+        return readings.filter(Boolean);
+    }
+
+    _pollMedia() {
+        return this._poll('media', async () => {
+            if (!this._config.media.enabled) {
+                this._nativeMedia.clear();
+                this._browserMedia.clear();
+                this._mediaArt = null;
+                return;
+            }
+            const readings = await this._readMpris().catch(() => []);
+            if (this._cancellable.is_cancelled())
+                return;
+            this._nativeMedia = updateMedia(this._nativeMedia, readings);
+            this._loadMediaArtwork();
+        });
+    }
+
+    async _mediaControl(id, command) {
+        const player = this._mediaPlayer();
+        if (player?.id !== id || !player.commands.includes(command))
+            return;
+        if (id.startsWith('browser:')) {
+            this._tellChrome(browserMediaCommand(id, command));
+        } else {
+            await this._mediaBus(id, '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player', command).catch(() => {});
+            if (!this._cancellable.is_cancelled())
+                this._pollMedia();
+        }
+    }
+
+    async _loadMediaArtwork() {
+        const player = this._mediaPlayer();
+        const key = player?.artData || player?.artwork;
+        if (this._mediaArt?.key === key)
+            return;
+        const entry = this._mediaArt = {key, version: ++this._mediaArtVersion, icon: null};
+        if (!key)
+            return;
+        try {
+            const bytes = await this._readMediaArtwork(player);
+            if (bytes && mediaImageType(bytes) && this._mediaArt === entry) {
+                entry.icon = Gio.BytesIcon.new(new GLib.Bytes(bytes));
+                entry.version = ++this._mediaArtVersion;
+                if (this._openList === 'media' && !this._cancellable.is_cancelled())
+                    this._refresh();
+            }
+        } catch (_e) {
+            // Artwork is optional and a track can change before it loads.
+        }
+    }
+
+    async _readMediaArtwork({artData, artwork}) {
+        if (typeof artData === 'string' && artData.length <= Math.ceil(MEDIA_ART_LIMIT / 3) * 4 &&
+            /^[A-Za-z0-9+/]+={0,2}$/.test(artData))
+            return GLib.base64_decode(artData);
+        if (typeof artwork !== 'string' || artwork.length > 4096)
+            return null;
+        const uri = GLib.Uri.parse(artwork, GLib.UriFlags.NONE);
+        const scheme = uri.get_scheme();
+        if (uri.get_userinfo() || (scheme !== 'file' && scheme !== 'https'))
+            return null;
+        const priority = GLib.PRIORITY_DEFAULT;
+        const cancellable = this._cancellable;
+        let stream;
+        if (scheme === 'file') {
+            if (uri.get_host() && uri.get_host() !== 'localhost')
+                return null;
+            stream = await Gio.File.new_for_uri(artwork).read_async(priority, cancellable);
+        } else {
+            const msg = Soup.Message.new('GET', artwork);
+            msg.add_flags(Soup.MessageFlags.NO_REDIRECT);
+            stream = await this._http.send_async(msg, priority, cancellable);
+            if (msg.get_status() !== 200) {
+                await stream.close_async(priority, null);
+                return null;
+            }
+        }
+        try {
+            const chunks = [];
+            let size = 0;
+            while (size <= MEDIA_ART_LIMIT) {
+                const bytes = await stream.read_bytes_async(65536, priority, cancellable);
+                if (bytes.get_size() === 0) {
+                    const image = new Uint8Array(size);
+                    let offset = 0;
+                    for (const chunk of chunks) {
+                        image.set(chunk, offset);
+                        offset += chunk.length;
+                    }
+                    return image;
+                }
+                size += bytes.get_size();
+                chunks.push(bytes.get_data());
+            }
+            return null;
+        } finally {
+            await stream.close_async(priority, null);
+        }
     }
 
     // Low battery, low disk space and a VPN that dropped, read from /sys and
@@ -4528,6 +4724,10 @@ export default class NotiWidget {
             if (body.get_data().length > 1024 * 1024)
                 throw new Error('too large');
             const data = JSON.parse(new TextDecoder().decode(body.get_data()));
+            if (this._config.media.enabled) {
+                updateBrowserMedia(this._browserMedia, data);
+                this._loadMediaArtwork();
+            }
             for (const key of WEB_KEYS)
                 this._web[key] = parseWebEntry(data[key]);
             for (const key of WEB_APP_KEYS)

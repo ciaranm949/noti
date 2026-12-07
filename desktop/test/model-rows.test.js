@@ -809,3 +809,39 @@ test('the same meeting from Outlook and a calendar link is listed once', () => w
     model.onState({outlook: {open: true, count: 0, meetings: [{title: 'review', start: new Date(start).toISOString(), end: new Date(start + 1800000).toISOString()}]}});
     assert.equal(model.upcoming().length, 1);
 }));
+
+test('Media shows track text on the row, keeps playback controls in its list and routes to the current player', async () => {
+    const calls = [];
+    const {model, settings} = makeModel({config: {media: {enabled: true}}, readers: {
+        readMedia: async () => [{id: 'native', title: 'Track', artist: 'Artist', playing: true,
+            position: 20, duration: 60, commands: ['PlayPause']}],
+        controlMedia: async (...args) => calls.push(args),
+    }});
+    try {
+        await model.pollMedia();
+        let row = viewOf(model).rows.find(row => row.key === 'media');
+        assert.equal(row.name, 'Track · Artist');
+        assert.equal(row.count, '');
+        assert.equal(model.view().list, null);
+        model.clickRow('media');
+        const card = model.view().list.groups[0].items[0];
+        assert.equal(card.media.position, 20);
+        model.clickItem(card.id + ':Next');
+        model.clickItem(card.id + ':PlayPause');
+        assert.deepEqual(calls, [['native', 'PlayPause']]);
+
+        const client = 'a'.repeat(32);
+        model.onState({mediaClient: client, media: [{tab: 12, title: 'Web Track', commands: ['PlayPause']}]});
+        assert.equal(viewOf(model).rows.find(row => row.key === 'media').name, 'Track · Artist');
+        model.nativeMedia.clear();
+        model.refresh();
+        row = model.view().rows.find(row => row.key === 'media');
+        assert.equal(row.name, 'Web Track');
+        model.clickItem('now-playing:PlayPause');
+        assert.deepEqual(model.takeChromeCommand(), {media: {client, tab: 12, command: 'PlayPause'}});
+        settings.set('hiddenRows', ['media']);
+        assert.equal(viewOf(model).rows.some(row => row.key === 'media'), false);
+    } finally {
+        dispose(model);
+    }
+});

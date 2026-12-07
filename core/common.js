@@ -48,6 +48,7 @@ export const SOURCES = {
     tasks: {name: 'Tasks', icon: 'tasks'},
     apps: {name: 'Apps', icon: 'apps'},
     // Read from this computer: low battery or disk, a dropped VPN, Apple Reminders.
+    media: {name: 'Media', icon: 'media', local: true},
     system: {name: 'System', icon: 'system', local: true},
     reminders: {name: 'Reminders', icon: 'tasks', local: true},
     mstodo: {name: 'To Do', icon: 'tasks', local: true},
@@ -74,6 +75,7 @@ export const DEFAULT_CONFIG = {
     calendar: {outlook: true, ics: []},
     ticktick: {clientId: '', clientSecret: ''},
     appBadges: {enabled: true, ignore: []},
+    media: {enabled: false},
     system: {...SYSTEM_DEFAULTS},
     reminders: {...REMINDERS_DEFAULTS},
     mstodo: {...MSTODO_DEFAULTS},

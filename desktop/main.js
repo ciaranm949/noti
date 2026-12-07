@@ -104,7 +104,8 @@ if (isLinux && process.env.DISPLAY && !app.commandLine.hasSwitch('ozone-platform
 if (isWindows)
     app.setAppUserModelId('io.github.ciaranm949.noti');
 
-const SLIVER = 4;
+// Windows enforces a 32-pixel minimum width for the frameless window.
+const SLIVER = process.platform === 'win32' ? 32 : 4;
 const AUTO_HIDE_DELAY_MS = 1200;
 // How long the pointer is away before an opened dot or compact widget goes
 // back to its small look.

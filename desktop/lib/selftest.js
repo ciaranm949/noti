@@ -1138,9 +1138,10 @@ export async function selfTest(noti, dir) {
         const away = await waitFor(() => noti.isAway() && Boolean(model.openList), 6000);
         const atAway = `bounds=${JSON.stringify(win.getBounds())} slide=${noti.slide} saved=${settings.get('x')},${settings.get('y')} corner=${settings.get('corner')}`;
         model.openList = null;
+        const stripWidth = process.platform === 'win32' ? 32 : 4;
         const edge = await waitFor(() => {
             const {x, width} = win.getBounds();
-            return x === area.x + area.width - 4 && width === 4;
+            return x + width === area.x + area.width && width === stripWidth;
         }, 3000);
         model.glow = 0;
         noti.seenGlow = 0;

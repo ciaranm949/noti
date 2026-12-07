@@ -134,8 +134,45 @@ const CALENDAR_EVERY_MS = 10 * 60 * 1000;
 let meetings = null;
 let meetingsText = 'null';
 
+// Outlook's service answers 401 to cookies alone: it wants the bearer token
+// the page itself holds, kept in the page's sign-in cache (MSAL) in local
+// storage. This reads the longest-lived unexpired token that covers the
+// calendar. It stays in this function: it is never logged or sent to Noti.
+function outlookToken() {
+    let best = null;
+    for (const storage of [localStorage, sessionStorage]) {
+        for (let i = 0; i < storage.length; i++) {
+            const key = storage.key(i);
+            if (!/accesstoken/i.test(key))
+                continue;
+            let entry;
+            try {
+                entry = JSON.parse(storage.getItem(key));
+            } catch {
+                continue;
+            }
+            const expires = Number(entry?.expiresOn) * 1000;
+            if (!entry?.secret || !(expires > Date.now() + 60000))
+                continue;
+            if (!/outlook\.(office|office365)\.com\/Calendars\.(Read|ReadWrite)(\s|$)/i.test(String(entry.target)))
+                continue;
+            if (!best || expires > best.expires)
+                best = {secret: entry.secret, expires};
+        }
+    }
+    return best?.secret ?? null;
+}
+
+// The calendar view has no join field, but a Teams meeting's invite text is
+// in the preview. A link running to the end of the preview may be cut off.
+function previewJoinUrl(preview) {
+    const match = /https:\/\/teams\.(?:microsoft|live)\.com\/(?:meet|l\/meetup-join)\/[^\s<>"')\]]+(?=[\s<>"')\]])/.exec(String(preview ?? ''));
+    return match ? match[0] : '';
+}
+
 async function outlookMeetings() {
     const canary = document.cookie.match(/(?:^|;\s*)X-OWA-CANARY=([^;]+)/i)?.[1];
+    const token = outlookToken();
     const start = new Date();
     start.setHours(0, 0, 0, 0);
     const end = new Date(start.getTime() + 2 * 24 * 3600 * 1000);
@@ -161,12 +198,13 @@ async function outlookMeetings() {
             'action': 'GetCalendarView',
             'content-type': 'application/json; charset=utf-8',
             'x-req-source': 'Calendar',
+            ...(token ? {authorization: `Bearer ${token}`} : {}),
             ...(canary ? {'x-owa-canary': canary} : {}),
         },
         body: JSON.stringify(body),
     });
     if (!response.ok)
-        throw new Error(`Outlook answered ${response.status}`);
+        throw new Error(`Outlook answered ${response.status}${token ? '' : ' (no Outlook sign-in token found)'}`);
     const data = await response.json();
     const items = data?.Body?.Items ?? data?.Body?.ResponseMessages?.Items?.[0]?.Items ?? [];
     const utc = text => (typeof text === 'string' && !/[zZ]|[+-]\d\d:\d\d$/.test(text) ? `${text}Z` : text);
@@ -175,7 +213,7 @@ async function outlookMeetings() {
         start: utc(item.Start),
         end: utc(item.End),
         location: item.Location?.DisplayName ?? '',
-        joinUrl: item.OnlineMeetingJoinUrl || item.SkypeTeamsMeetingUrl || '',
+        joinUrl: item.OnlineMeetingJoinUrl || item.SkypeTeamsMeetingUrl || previewJoinUrl(item.Preview),
         allDay: item.IsAllDayEvent === true,
         cancelled: item.IsCancelled === true,
         declined: item.ResponseType === 'Decline',

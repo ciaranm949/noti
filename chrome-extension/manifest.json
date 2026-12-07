@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Noti for Chrome",
-  "version": "0.5.30",
+  "version": "0.5.31",
   "description": "Shows Teams, Outlook and chat unread counts, calls and meetings in the Noti desktop widget on this computer.",
   "icons": {
     "16": "icons/noti-16.png",

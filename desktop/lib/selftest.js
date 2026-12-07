@@ -1418,7 +1418,7 @@ export async function selfTest(noti, dir) {
         noti.applyMode();
         const errors = [];
         // Kept until the self test exits, so a failing poll cannot hang it behind an error dialog.
-        process.on('uncaughtException', e => errors.push(e.message));
+        process.on('uncaughtException', e => errors.push(e.stack?.split('\n').slice(0, 3).join(' | ') ?? e.message));
         noti.stop();
         win.destroy();
         await sleep(500);

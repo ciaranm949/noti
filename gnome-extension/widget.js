@@ -4441,7 +4441,7 @@ export default class NotiWidget {
         this._refresh();
     }
 
-    // The Chrome extension posts JSON like {"teams": {"open": true, "count": 2}}.
+    // The browser extension posts JSON like {"teams": {"open": true, "count": 2}}.
     _startServer() {
         this._server = new Soup.Server();
         // Handlers only answer requests whose Host names this computer, so a page
@@ -4454,7 +4454,7 @@ export default class NotiWidget {
         // Refused before the upgrade completes, so a web page never gets a socket.
         this._server.add_early_handler('/events', (_server, msg) => {
             const origin = msg.get_request_headers().get_one('Origin') ?? '';
-            if (!origin.startsWith('chrome-extension://') || !this._hostOk(msg))
+            if (!isBrowserExtensionOrigin(origin) || !this._hostOk(msg))
                 msg.set_status(403, null);
         });
         this._server.add_websocket_handler('/events', null, null, (_server, msg, _path, connection) => this._onSocket(msg, connection));
@@ -4466,12 +4466,12 @@ export default class NotiWidget {
         }
     }
 
-    // The Chrome extension keeps a socket open so clicks in the widget reach
+    // The browser extension keeps a socket open so clicks in the widget reach
     // it at once. Browsers always send a page's real origin, so only
     // extensions get through.
     _onSocket(msg, connection) {
         const origin = msg.get_request_headers().get_one('Origin') ?? '';
-        if (!origin.startsWith('chrome-extension://') || !this._hostOk(msg)) {
+        if (!isBrowserExtensionOrigin(origin) || !this._hostOk(msg)) {
             connection.close(Soup.WebsocketCloseCode.POLICY_VIOLATION, null);
             return;
         }

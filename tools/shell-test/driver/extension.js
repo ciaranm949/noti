@@ -997,7 +997,7 @@ export default class ShotsDriver extends Extension {
         return `${ok ? 'PASS' : 'FAIL'} (hook=${status}, pane=${session?.pane}, agent listed=${listed}, left Claude row=${left}, seen=${seen}, back when Agents hidden=${back})`;
     }
 
-    // Connects as the Chrome extension would and checks a click on a Teams
+    // Connects as a browser extension would and checks a click on a Teams
     // section arrives as a command, and that a web page origin is refused.
     async _socketTest(ext, clickSection) {
         if (!ext._server)
@@ -1017,7 +1017,11 @@ export default class ShotsDriver extends Extension {
         await sleep(300);
         // The handshake itself must fail, not open and close afterwards.
         const refused = !page;
-        const socket = await connect('chrome-extension://abcdefghijklmnopabcdefghijklmnop');
+        const chrome = await connect('chrome-extension://abcdefghijklmnopabcdefghijklmnop');
+        if (!chrome)
+            return 'FAIL (Chrome extension could not connect)';
+        chrome.close(Soup.WebsocketCloseCode.NORMAL, null);
+        const socket = await connect('moz-extension://9cc05d4d-a772-4eab-808e-484cd9aff674');
         if (!socket)
             return 'FAIL (extension could not connect)';
         let received = null;

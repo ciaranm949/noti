@@ -38,3 +38,9 @@ export function parseWebAppEntry(entry) {
         call: typeof caller === 'string' ? {caller: caller.slice(0, 80)} : null,
     };
 }
+
+// The browser supplies the origin for an extension's local WebSocket.
+export function isBrowserExtensionOrigin(origin) {
+    return /^chrome-extension:\/\/[a-z]+$/i.test(origin)
+        || /^moz-extension:\/\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(origin);
+}

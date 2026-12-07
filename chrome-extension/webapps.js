@@ -1,3 +1,4 @@
+const extensionApi = globalThis.browser ?? chrome;
 // Reads the unread count from Gmail, Slack, Discord, WhatsApp Web and
 // Telegram Web. Best effort: Gmail's inbox link is read first, and every app
 // falls back to the number or bullet in the tab title. The hosts repeat
@@ -89,7 +90,7 @@ function whatsappCall() {
 // throws. Quietly do nothing then; the page needs a reload to read again.
 function report(message) {
     try {
-        chrome.runtime.sendMessage(message).catch(() => {});
+        extensionApi.runtime.sendMessage(message).catch(() => {});
     } catch (_e) {
         // Extension context invalidated.
     }

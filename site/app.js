@@ -459,7 +459,11 @@
             a.title = n;
             var field = a.closest('.field'), fn = field && field.querySelector('.fname'), fs = field && field.querySelector('.fsize');
             if (fn) fn.textContent = n;
-            if (fs && sizes[n]) fs.textContent = (sizes[n] / 1048576).toFixed(sizes[n] < 10485760 ? 1 : 0) + ' MB';
+            if (fs && sizes[n]) {
+              fs.textContent = sizes[n] < 1048576
+                ? Math.ceil(sizes[n] / 1024) + ' KB'
+                : (sizes[n] / 1048576).toFixed(sizes[n] < 10485760 ? 1 : 0) + ' MB';
+            }
             return;
           }
         }

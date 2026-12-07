@@ -339,15 +339,23 @@ class NotiApp {
         return widgetBounds({x, y, size: this.size, area: this.workArea(), areaAt: point => screen.getDisplayNearestPoint(point).workArea});
     }
 
-    // The bounds with the auto hide slide applied: slide 0 is shown and 1 is
-    // away, leaving only a thin sliver at the nearest side edge.
+    hideEdge(b) {
+        const area = screen.getDisplayNearestPoint({
+            x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2),
+        }).workArea;
+        return {area, right: b.x + b.width / 2 > area.x + area.width / 2};
+    }
+
+    // Crop the sliding window at the work area edge so it cannot cover another display.
     slidBounds(b) {
         if (!this.settings.get('autoHide') || !this.slide)
             return b;
-        const area = screen.getDisplayNearestPoint({x: b.x + Math.round(b.width / 2), y: b.y}).workArea;
-        const right = b.x + b.width / 2 > area.x + area.width / 2;
-        const away = right ? area.x + area.width - SLIVER : area.x - b.width + SLIVER;
-        return {...b, x: Math.round(b.x + (away - b.x) * this.slide)};
+        const {area, right} = this.hideEdge(b);
+        const edge = right ? area.x + area.width : area.x;
+        const away = right ? edge - SLIVER : edge - b.width + SLIVER;
+        const x = Math.round(b.x + (away - b.x) * this.slide);
+        const left = Math.max(x, area.x);
+        return {...b, x: left, width: Math.min(x + b.width, area.x + area.width) - left};
     }
 
     reposition() {
@@ -384,7 +392,9 @@ class NotiApp {
         this.autoTimer = setInterval(() => {
             const point = screen.getCursorScreenPoint();
             const b = this.win.getBounds();
-            const near = point.x >= b.x - 2 && point.x <= b.x + b.width + 2 && point.y >= b.y - 2 && point.y <= b.y + b.height + 2;
+            const {area} = this.hideEdge(this.shownBounds());
+            const near = point.x >= Math.max(b.x - 2, area.x) && point.x < Math.min(b.x + b.width + 2, area.x + area.width)
+                && point.y >= b.y - 2 && point.y <= b.y + b.height + 2;
             // A list opened from the keyboard stays in view until it closes.
             const keyList = this.keyList && this.model.openList === this.keyList;
             if (near || keyList || this.press?.dragging || this.model.ringing || this.model.alerting)
@@ -474,9 +484,8 @@ class NotiApp {
     flashEdge() {
         if (!this.isAway() || this.model.dndNow())
             return;
-        const b = this.win.getBounds();
-        const area = screen.getDisplayNearestPoint({x: b.x + Math.round(b.width / 2), y: b.y}).workArea;
-        const right = b.x + b.width / 2 > area.x + area.width / 2;
+        const b = this.shownBounds();
+        const {area, right} = this.hideEdge(b);
         const t = this.model.view().theme;
         const kind = this.model.view().dot.kind;
         const color = {ringing: t.ok, urgent: t.urgent}[kind] ?? t.accent;

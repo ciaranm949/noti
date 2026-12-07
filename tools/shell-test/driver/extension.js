@@ -585,7 +585,8 @@ export default class ShotsDriver extends Extension {
         ext._openList = null;
         const [x] = ext._actor.get_position();
         const monitor = ext._monitor();
-        const edge = x >= monitor.x + monitor.width - 12;
+        const [clipX, , clipWidth] = ext._actor.get_clip();
+        const edge = clipWidth === 4 && x + clipX + clipWidth === monitor.x + monitor.width;
         const before = ext._glowCount ?? 0;
         ext._flashEdge(true);
         // With animations off, as in this headless shell, the glow runs and ends at once.

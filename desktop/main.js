@@ -276,6 +276,11 @@ class NotiApp {
         return {x: area.x + area.width - width, y: area.y, width, height: area.height};
     }
 
+    isWidgetSender(sender) {
+        const win = this.win;
+        return Boolean(win && !win.isDestroyed() && sender === win.webContents);
+    }
+
     createWindow() {
         const docked = this.isDocked();
         const initialBounds = docked ? this.dockedBounds() : this.size;
@@ -326,14 +331,14 @@ class NotiApp {
         if (!this.widgetIpcBound) {
             this.widgetIpcBound = true;
             ipcMain.on('ready', event => {
-                if (event.sender !== this.win?.webContents)
+                if (!this.isWidgetSender(event.sender))
                     return;
                 this.ready = true;
                 this.sendView();
                 this.applyMode();
             });
             ipcMain.on('size', (event, size) => {
-                if (event.sender !== this.win?.webContents || this.isDocked())
+                if (!this.isWidgetSender(event.sender) || this.isDocked())
                     return;
                 const width = Math.max(20, Math.min(1200, Math.round(size.width)));
                 const height = Math.max(20, Math.min(1200, Math.round(size.height)));
@@ -345,15 +350,15 @@ class NotiApp {
                 this.emitSized?.();
             });
             ipcMain.on('ghost', event => {
-                if (event.sender === this.win?.webContents && !this.isDocked())
+                if (this.isWidgetSender(event.sender) && !this.isDocked())
                     this.toggle('ghost');
             });
             ipcMain.on('press', (event, target) => {
-                if (event.sender === this.win?.webContents)
+                if (this.isWidgetSender(event.sender))
                     this.onPress(target);
             });
             ipcMain.on('release', event => {
-                if (event.sender === this.win?.webContents)
+                if (this.isWidgetSender(event.sender))
                     this.onRelease();
             });
             screen.on('display-metrics-changed', () => this.reposition());

@@ -240,5 +240,8 @@ window.addEventListener('mouseup', event => {
     if (event.button === 0)
         window.noti.send('release');
 });
-window.addEventListener('contextmenu', event => event.preventDefault());
+window.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    window.noti.send('widget-menu');
+});
 window.noti.send('ready');

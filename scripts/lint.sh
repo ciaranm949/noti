@@ -87,8 +87,14 @@ root = sys.argv[1]
 shell = json.load(open(f"{root}/gnome-extension/metadata.json"))["version-name"]
 chrome = json.load(open(f"{root}/chrome-extension/manifest.json"))["version"]
 desktop = json.load(open(f"{root}/desktop/package.json"))["version"]
-if not shell == chrome == desktop:
-    sys.exit(f"version mismatch: extension {shell}, chrome extension {chrome}, desktop app {desktop}")
+# The Chrome extension's version moves only when the extension itself changes, because
+# each new version goes to the stores for review. It may be older than the app, never newer.
+def parts(v):
+    return tuple(int(x) for x in v.split("."))
+if shell != desktop:
+    sys.exit(f"version mismatch: GNOME extension {shell}, desktop app {desktop}")
+if parts(chrome) > parts(desktop):
+    sys.exit(f"the Chrome extension {chrome} is newer than the desktop app {desktop}")
 PY
 
 echo "GSettings schema"

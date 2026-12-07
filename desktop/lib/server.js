@@ -4,6 +4,7 @@
 //   POST /hook/APP      hook events from Claude Code, Codex and the other agents
 //   POST /hook/APP/EVENT  the same, for agents whose payload does not name the event
 //   GET|POST /jobs      jobs from the noti command
+//   POST /settings      opens Settings (noti settings)
 //   GET  /ticktick/callback  the end of TickTick sign in
 // Every POST needs the X-Noti: 1 header. A web page cannot add it without
 // CORS approval, which Noti never gives, so pages cannot write to Noti. The
@@ -179,6 +180,21 @@ export class Server {
             }
             const [status, value] = this.model.onJobs(req.method, input);
             this.reply(res, status, value);
+            return;
+        }
+        case 'settings': {
+            // The noti command and a second launch open Settings, for desktops with no tray menu.
+            if (!this.allowed(req, res))
+                return;
+            let input = null;
+            try {
+                input = await this.body(req);
+            } catch (_e) {
+                this.reply(res, 400);
+                return;
+            }
+            this.model.host.openSettings(typeof input?.page === 'string' && /^[a-z]{2,20}$/.test(input.page) ? input.page : null);
+            this.reply(res, 204);
             return;
         }
         case 'ticktick': {

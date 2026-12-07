@@ -18,6 +18,7 @@ const USAGE = `Usage:
   noti clear ID
   noti clear --finished   (clears every done and failed job)
   noti list
+  noti settings [PAGE]   (opens Noti's settings)
   noti connect ${APPS.join('|')}
   noti disconnect ${APPS.join('|')}
   noti setup [status|run|no-shell]   (run connects the installed agents; no-shell removes the old terminal hook)
@@ -215,6 +216,15 @@ export async function main(argv) {
         if (args.length !== 1)
             throw new Error('clear needs one job ID, or --finished');
         return await sendJob(args[0] === '--finished' ? {clearFinished: true} : {clear: args[0]}) ? 0 : 1;
+    }
+    if (command === 'settings') {
+        try {
+            await request('POST', '/settings', {page: args[0] ?? null});
+            return 0;
+        } catch (e) {
+            console.error(`noti: ${e.answered ? e.message : 'Noti is not running'}`);
+            return 1;
+        }
     }
     if (command === 'list') {
         let jobs;

@@ -51,7 +51,7 @@ The self-test uses a throwaway data folder and port, so it does not disturb a ru
 
 ## Releasing
 
-1. Bump `version-name` in `gnome-extension/metadata.json`, `version` in `chrome-extension/manifest.json` and `version` in `desktop/package.json` (they must match), and the integer `version` in `gnome-extension/metadata.json`. Run `npm install --package-lock-only` in `desktop/` to update its lock file.
+1. Bump `version-name` in `gnome-extension/metadata.json`, and `version` in `desktop/package.json` (they must match), and the integer `version` in `gnome-extension/metadata.json`. Run `npm install --package-lock-only` in `desktop/` to update its lock file. Bump `version` in `chrome-extension/manifest.json` only when the browser extension changed: each new version goes to the Chrome and Firefox stores for review, so it moves only for a real change, and it may be older than the app but never newer.
 2. Commit, then tag and push, for example `git tag v2.0.1 && git push origin v2.0.1`.
 
 The Release workflow checks the tag matches the version, runs the checks, builds the GNOME and Chrome zips and the Windows and Mac apps, and publishes a GitHub release with all of them.

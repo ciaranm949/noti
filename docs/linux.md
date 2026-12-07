@@ -6,8 +6,8 @@ There are two builds, and the right one depends on your desktop.
 
 | Your desktop | Build | Why |
 |---|---|---|
-| GNOME (the default on Ubuntu, Fedora Workstation and Debian) | GNOME extension | GNOME only lets code inside the shell keep a widget above windows, place it exactly, hide it at an edge and read system notifications. |
-| KDE Plasma, XFCE, Cinnamon, MATE, LXQt, Budgie, or a window manager such as i3, Openbox or Sway | Linux app | These desktops let an ordinary window stay on top, and have a system tray. |
+| Any desktop, GNOME included (the default on Ubuntu, Fedora Workstation and Debian) | Linux app | It runs through XWayland on GNOME and stays above windows. On Ubuntu its tray icon works, as Ubuntu turns on the AppIndicator extension. On other GNOME desktops install that extension, or open Settings with `noti settings`, by starting Noti again, or from the widget's right click menu. |
+| GNOME 46 to 48, if you want the top bar button and the desktop notification features | GNOME extension (older, install with `--extension`) | It runs inside the shell. It only loads on the GNOME versions it lists, and GNOME 49 and 50 (Ubuntu 26.04) are untested. |
 
 If you are not sure which desktop you have, run `echo $XDG_CURRENT_DESKTOP`.
 
@@ -25,7 +25,7 @@ If you are not sure which desktop you have, run `echo $XDG_CURRENT_DESKTOP`.
 | Updates | Installed from the menu, no logout | AppImage replaces itself; a `.deb` opens the releases page |
 | Tested | GNOME Shell 46 in CI | A headless GNOME session in CI; real KDE, XFCE and Sway sessions are untested |
 
-GNOME Shell 47 and 48 are listed as supported by the extension but are untested.
+GNOME Shell 47 to 50 are listed as supported by the extension but are untested. The app is the default on GNOME because it does not depend on the shell version.
 
 ## Installing the app
 
@@ -50,4 +50,4 @@ Use the `arm64` files on ARM computers. On Ubuntu 24.04 and later, AppArmor stop
 - **Install noti command** links `noti` into `~/.local/bin`, with no password. The setup assistant adds that folder to your shell's path if needed.
 - **Chrome extension:** **Set up Chrome extension** opens Noti for Chrome in the Chrome Web Store. Choose **Add to Chrome**; Chrome keeps it up to date.
 - **Wayland:** Noti runs through XWayland (when `DISPLAY` is set) so that it can place itself and stay on top. Without XWayland it starts on native Wayland, where compositors ignore a window's requested position and layer, so dragging, corner snapping, auto hide and the edge glow may not work, and global shortcuts may not register.
-- **No tray icon:** your desktop has no system tray. Install one (for example the AppIndicator extension on GNOME) or use the extension build.
+- **No tray icon:** your desktop has no system tray. Right click the widget for the same menu, start Noti again to open Settings, or run `noti settings`. On GNOME you can also install the AppIndicator extension to get the icon.

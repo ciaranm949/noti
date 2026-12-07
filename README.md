@@ -122,7 +122,7 @@ A welcome window shows what Noti set up, what is left for you, and a short tour 
 curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh
 ```
 
-On macOS it installs the app. On Linux with GNOME it installs the GNOME extension; on other desktops it installs the app, as a `.deb` on Debian and Ubuntu and an AppImage elsewhere. Add `-s -- --app` after `sh` to install the app on GNOME, or `--dry-run` to see what it would do.
+On macOS it installs the app. On Linux it installs the app, as a `.deb` on Debian and Ubuntu and an AppImage elsewhere, GNOME included. Add `-s -- --extension` after `sh` to install the older GNOME extension instead, or `--dry-run` to see what it would do.
 
 ### Windows
 
@@ -132,7 +132,7 @@ irm https://ciaranm949.github.io/noti/install.ps1 | iex
 
 ### GNOME extension
 
-The one line command above installs it on GNOME. To do it by hand, download `noti@ciaranm949.github.io.shell-extension.zip` from the [releases page](https://github.com/ciaranm949/noti/releases) and run:
+The one line command above installs the app, not this; add `--extension` to install it. To do it by hand, download `noti@ciaranm949.github.io.shell-extension.zip` from the [releases page](https://github.com/ciaranm949/noti/releases) and run:
 
 ```sh
 gnome-extensions install --force noti@ciaranm949.github.io.shell-extension.zip
@@ -166,12 +166,12 @@ The extension reads Teams and Outlook on the web, and Gmail, Slack, Discord, Wha
 
 | | Windows 10 and 11 | macOS 12 and later | Linux with GNOME | Linux with another desktop |
 |---|---|---|---|---|
-| Build | App | App | GNOME extension | App |
+| Build | App | App | App (or the GNOME extension) | App |
 | Stays above windows, auto hide, click through | Yes | Yes | Yes | Yes, through X11 or XWayland |
-| Tray icon | Notification area | Menu bar | Top bar | System tray |
+| Tray icon | Notification area | Menu bar | System tray (Ubuntu has it on); top bar for the extension | System tray |
 | Teams and Outlook desktop apps | Yes | Yes | Notifications only | No |
 | Chrome extension | Yes | Yes | Yes | Yes |
-| Tested | Real hardware and CI | Real hardware and CI | GNOME Shell 46 in CI; 47 and 48 not tested | Headless GNOME session in CI; KDE, XFCE and Sway not tested |
+| Tested | Real hardware and CI | Real hardware and CI | GNOME Shell 46 in CI for the extension; 47 to 50 not tested | Headless GNOME session in CI; KDE, XFCE and Sway not tested |
 
 [Testing](docs/testing.md) says what has been checked on which system.
 

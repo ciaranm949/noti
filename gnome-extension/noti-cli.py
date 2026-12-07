@@ -460,6 +460,7 @@ def main():
     clear.add_argument('id', nargs='?')
     clear.add_argument('--finished', action='store_true', help='clear every done and failed job')
     sub.add_parser('list')
+    sub.add_parser('settings').add_argument('page', nargs='?')
     sub.add_parser('shell-hook').add_argument('shell', nargs='?')
     sub.add_parser('setup').add_argument('what', nargs='?', default='status', choices=['status', 'run', 'no-shell', 'github'])
     for name in ('connect', 'disconnect', 'hook'):
@@ -520,6 +521,12 @@ def main():
         if args.finished == bool(args.id):
             parser.error('clear needs one job ID, or --finished')
         return 0 if send_job({'clearFinished': True} if args.finished else {'clear': args.id}) else 1
+    if args.command == 'settings':
+        # The extension's settings window; the desktop app opens its own.
+        if shutil.which('gnome-extensions'):
+            return subprocess.call(['gnome-extensions', 'prefs', 'noti@ciaranm949.github.io'])
+        print('noti: this needs the Noti GNOME extension', file=sys.stderr)
+        return 1
     if args.command == 'list':
         try:
             jobs = request('GET', '/jobs')

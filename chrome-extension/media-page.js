@@ -19,7 +19,7 @@
     const setPosition = session.setPositionState.bind(session);
     session.setPositionState = state => {
         setPosition(state);
-        timeline = state?.duration > 0 ? {...state, at: performance.now()} : null;
+        timeline = state?.duration > 0 ? {...state, at: performance.now(), playing: isPlaying(element())} : null;
     };
 
     const actions = {Previous: 'previoustrack', Next: 'nexttrack'};
@@ -28,12 +28,17 @@
         return media.find(item => !item.paused) ?? media.sort((a, b) => b.currentTime - a.currentTime)[0];
     }
 
+    function isPlaying(media) {
+        return session.playbackState === 'playing' ||
+            (session.playbackState !== 'paused' && Boolean(media && !media.paused));
+    }
+
     document.addEventListener('noti-media-command', event => {
         const command = event.detail;
         if (command !== 'PlayPause' && !Object.hasOwn(actions, command))
             return;
         const media = element();
-        const playing = session.playbackState === 'playing' || (session.playbackState !== 'paused' && media && !media.paused);
+        const playing = isPlaying(media);
         const action = command === 'PlayPause' ? (playing ? 'pause' : 'play') : actions[command];
         const handler = handlers.get(action);
         if (handler)
@@ -45,20 +50,19 @@
                 media.play().catch(() => {});
         }
     });
-    let wasPlaying = false;
     let last = '';
     let activeAt = 0;
     document.addEventListener('noti-media-read', () => {
         const media = element();
         const meta = session.metadata;
-        const playing = session.playbackState === 'playing' || (session.playbackState !== 'paused' && media && !media.paused);
-        if (wasPlaying !== playing && timeline) {
-            if (wasPlaying)
+        const playing = isPlaying(media);
+        if (timeline && timeline.playing !== playing) {
+            if (timeline.playing)
                 timeline.position = Math.min(timeline.duration, (timeline.position ?? 0) +
                     (performance.now() - timeline.at) / 1000 * (timeline.playbackRate ?? 1));
             timeline.at = performance.now();
+            timeline.playing = playing;
         }
-        wasPlaying = playing;
         const title = meta?.title;
         const signature = JSON.stringify([title, meta?.artist, playing]);
         if (signature !== last) {

@@ -16,6 +16,7 @@ const IDENTITY_HEADERS = {
 
 function fakeModel() {
     const model = {
+        host: {openSettings: page => model.calls.push(['settings', page])},
         calls: [], command: null, hookResult: true, hookThrows: false,
         takeChromeCommand() {
             const c = model.command;
@@ -104,7 +105,7 @@ test('a request with no Host header at all is refused', async t => {
 test('writes without X-Noti: 1 are refused, so a web page cannot write to Noti', async t => {
     const s = await boot();
     t.after(s.close);
-    for (const path of ['/state', '/hook/claude', '/hook/claude/Stop', '/jobs']) {
+    for (const path of ['/state', '/hook/claude', '/hook/claude/Stop', '/jobs', '/settings']) {
         for (const headers of [{}, {'x-noti': '0'}, {'x-noti': 'true'}, {'x-noti': ''}, {'x-noti': '1 '.repeat(2)}]) {
             const r = await s.request('POST', path, {headers, body: {}});
             assert.equal(r.status, 403, `${path} ${JSON.stringify(headers)}`);
@@ -387,4 +388,13 @@ test('the server listens on 127.0.0.1 only', async t => {
     const s = await boot();
     t.after(s.close);
     assert.equal(s.server.http.address().address, '127.0.0.1');
+});
+
+test('POST /settings opens Settings on a page, and ignores a page name that is not one', async t => {
+    const s = await boot();
+    t.after(s.close);
+    assert.equal((await s.request('POST', '/settings', {headers: s.noti, body: {page: 'calendar'}})).status, 204);
+    assert.equal((await s.request('POST', '/settings', {headers: s.noti, body: {page: '../x'}})).status, 204);
+    assert.equal((await s.request('POST', '/settings', {headers: s.noti, body: {}})).status, 204);
+    assert.deepEqual(s.model.calls, [['settings', 'calendar'], ['settings', null], ['settings', null]]);
 });

@@ -229,9 +229,10 @@ class NotiApp {
             // An update's old uninstaller on Windows can take the command away; put it back.
             if (isWindows && this.settings.get('cliWanted') && !fs.existsSync(this.cliLauncher()))
                 this.installCli({quiet: true}).catch(() => {});
+            // GNOME may have no tray icon, so say once where the menu and Settings are.
             if (isLinux && /gnome/i.test(process.env.XDG_CURRENT_DESKTOP ?? '') && !this.settings.get('gnomeNotice')) {
                 this.settings.set('gnomeNotice', true);
-                this.notify('Noti works best as a GNOME extension', 'On GNOME, this app cannot stay above other windows or hide at the edge. See the Noti page on GitHub for the GNOME Shell extension.');
+                this.notify('Noti is running', 'Right click the widget for its menu. Start Noti again from the app menu, or run noti settings, to open Settings.');
             }
             if (!this.settings.get('loginItemSet')) {
                 this.setOpenAtLogin(true);
@@ -356,6 +357,11 @@ class NotiApp {
             ipcMain.on('press', (event, target) => {
                 if (this.isWidgetSender(event.sender))
                     this.onPress(target);
+            });
+            // A right click on the widget shows the same menu as the tray icon, where there is no tray.
+            ipcMain.on('widget-menu', event => {
+                if (this.isWidgetSender(event.sender) && this.trayMenu && !this.isDocked())
+                    this.trayMenu.popup({window: this.win});
             });
             ipcMain.on('release', event => {
                 if (this.isWidgetSender(event.sender))
@@ -2267,11 +2273,14 @@ function setOpenAtLogin(on) {
 }
 
 let noti = null;
+// Starting Noti again, from the app menu or a launcher, opens Settings. That is the way in
+// on desktops with no tray menu.
 app.on('second-instance', () => {
     if (noti?.isTray())
         noti.showForShortcut();
     else
         noti?.settings.set('hidden', false);
+    noti?.openSettings();
 });
 app.on('window-all-closed', () => {
     // The widget window is never closed by the user; keep running.

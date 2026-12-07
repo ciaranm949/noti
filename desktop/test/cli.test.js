@@ -393,3 +393,16 @@ test('the old hook command forwards the agent\'s JSON and its terminal identity,
         box.restore();
     }
 });
+
+test('noti settings asks the running Noti to open Settings, and says so when Noti is not running', async () => {
+    await withNoti({}, async ({run, server}) => {
+        assert.equal((await run(['settings', 'calendar'])).code, 0);
+        assert.equal(server.requests[0].url, '/settings');
+        assert.deepEqual(server.requests[0].body, {page: 'calendar'});
+        assert.equal((await run(['settings'])).code, 0);
+        assert.deepEqual(server.requests[1].body, {page: null});
+        const none = await run(['settings'], {port: 1});
+        assert.equal(none.code, 1);
+        assert.match(none.stderr, /Noti is not running/);
+    });
+});

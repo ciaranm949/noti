@@ -5,15 +5,15 @@
 #   curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh -s -- --app
 #
 # Options:
-#   --app            install the desktop app (on GNOME the default is the extension)
-#   --extension      install the GNOME extension
+#   --app            install the desktop app (the default everywhere)
+#   --extension      install the GNOME extension instead (older, GNOME 46 to 48)
 #   --version vX.Y.Z install that release instead of the latest
 #   --dry-run        print what would happen; download and install nothing
 #   -h, --help       show this help
 #
 # macOS: the app goes to /Applications (or ~/Applications if that is not writable).
-# Linux: GNOME gets the extension; other desktops get the .deb on Debian and
-# Ubuntu, and the AppImage elsewhere. sudo is used only for apt, and only if
+# Linux: the .deb on Debian and Ubuntu, and the AppImage elsewhere. The GNOME
+# extension is only installed with --extension. sudo is used only for apt, and only if
 # you are not root.
 set -eu
 
@@ -301,12 +301,7 @@ case ":${XDG_CURRENT_DESKTOP:-}:" in
 esac
 
 if [ -z "$mode" ]; then
-    if [ "$is_gnome" -eq 1 ]; then
-        mode="extension"
-        say "GNOME detected. Installing the GNOME extension, which is the best fit there. Use --app for the desktop app instead."
-    else
-        mode="app"
-    fi
+    mode="app"
 fi
 
 if [ "$mode" = "extension" ]; then
@@ -318,7 +313,10 @@ if [ "$mode" = "extension" ]; then
 fi
 
 if [ "$is_gnome" -eq 1 ]; then
-    warn "On GNOME the app cannot stay above other windows; the extension is the better choice. Continuing because of --app."
+    say "GNOME detected. Noti runs as an app through XWayland. Its tray icon needs the AppIndicator extension, which Ubuntu has on by default."
+    if have gnome-extensions && gnome-extensions list 2> /dev/null | grep -qx "$uuid"; then
+        warn "The older Noti GNOME extension is installed too, so you would see two widgets. Remove it with: gnome-extensions uninstall $uuid"
+    fi
 fi
 if have apt-get && [ -f /etc/debian_version ]; then
     install_deb

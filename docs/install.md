@@ -21,9 +21,8 @@ Both scripts read the latest release from the GitHub API, download the right fil
 | System | Result |
 |---|---|
 | macOS (Apple silicon or Intel) | Downloads the `.zip`, unzips it with `ditto`, puts `Noti.app` in `/Applications` (or `~/Applications` if that is not writable), removes the quarantine flag from that app only, and opens it. |
-| Linux with GNOME as the running desktop | Installs the GNOME extension with `gnome-extensions install --force` and enables it. On Wayland, log out and back in once. |
-| Linux, other desktops, on Debian or Ubuntu | Installs the `.deb` with `sudo apt-get install`. It says so first. It never uses sudo for anything else. |
-| Linux, other desktops, elsewhere | Puts the AppImage at `~/.local/bin/Noti.AppImage` and adds `~/.local/share/applications/noti.desktop`. |
+| Linux on Debian or Ubuntu, GNOME included | Installs the `.deb` with `sudo apt-get install`. It says so first. It never uses sudo for anything else. |
+| Linux, elsewhere | Puts the AppImage at `~/.local/bin/Noti.AppImage` and adds `~/.local/share/applications/noti.desktop`. |
 
 Options go after `sh -s --`:
 
@@ -31,8 +30,8 @@ Options go after `sh -s --`:
 curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh -s -- --app --dry-run
 ```
 
-- `--app`: install the desktop app, even on GNOME.
-- `--extension`: install the GNOME extension.
+- `--app`: install the desktop app. This is the default.
+- `--extension`: install the older GNOME extension instead (GNOME 46 to 48 are the versions it was tested on). On Wayland, log out and back in once.
 - `--version vX.Y.Z`: install that release instead of the latest.
 - `--dry-run`: print what would happen. It reads the release list but downloads and installs nothing.
 

@@ -64,7 +64,7 @@ The GitHub row lists your pull requests with their checks, reviews asked of you 
 
 ### Meetings
 
-The next meeting counts down and turns orange ten minutes before it starts, with a reminder and a Join button for Teams, Zoom, Google Meet and Webex links. Meetings come from Outlook, or from calendar links (ICS) such as Google Calendar.
+The next meeting counts down and turns orange ten minutes before it starts, with a reminder and a Join button for Teams, Zoom, Google Meet and Webex links. Meetings come from Outlook, or from calendar links (ICS) such as Google Calendar, or from `.ics` files and folders on your computer.
 
 <p align="center"><img src="docs/media/widget-list-meeting.png" alt="The meeting list, with a Join button" width="300"></p>
 

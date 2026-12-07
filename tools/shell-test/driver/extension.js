@@ -924,13 +924,36 @@ export default class ShotsDriver extends Extension {
         ext._onRowClick('jobs');
         ext._onRowClick('jobs');
         const cleared = !ext._jobs.has('run-9-1') && !ext._jobs.has('endpoint-test') && ext._openList === list;
-        const ok = hook === 204 && session?.status === 'blocked' && job === 200 && saved?.status === 'failed' &&
+        // A calendar kept in a local file and in a folder, read through the
+        // widget's own reader, joins the meetings; a missing one is reported.
+        const calDir = GLib.dir_make_tmp('noti-cal-XXXXXX');
+        const stamp = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+        const calendar = (title, ms) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', `UID:${title}@x`, `DTSTAMP:${stamp(Date.now())}`,
+            `DTSTART:${stamp(ms)}`, `DTEND:${stamp(ms + 1800000)}`, `SUMMARY:${title}`, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+        GLib.file_set_contents(`${calDir}/one.ics`, calendar('File meeting', Date.now() + 600000));
+        GLib.mkdir_with_parents(`${calDir}/folder`, 0o755);
+        GLib.file_set_contents(`${calDir}/folder/two.ics`, calendar('Folder meeting', Date.now() + 1200000));
+        GLib.file_set_contents(`${calDir}/folder/notes.txt`, 'not a calendar');
+        const calendarBefore = ext._config.calendar;
+        ext._config.calendar = {outlook: false, ics: [`${calDir}/one.ics`, `${calDir}/folder`, `${calDir}/missing.ics`]};
+        // Read directly, so a poll already running cannot make this return early.
+        let calendarError = '';
+        try {
+            await ext._readCalendars(true);
+        } catch (e) {
+            calendarError = String(e.message ?? e);
+        }
+        const titles = ext._upcoming().map(m => m.title);
+        const localCalendars = titles.includes('File meeting') && titles.includes('Folder meeting') && /not found/.test(calendarError);
+        ext._config.calendar = calendarBefore;
+        ext._icsEvents = new Map();
+        const ok = localCalendars && hook === 204 && session?.status === 'blocked' && job === 200 && saved?.status === 'failed' &&
             bad === 400 && refused === 403 && rebound === 403 && !ext._jobs.has('sneaky') && !ext._jobs.has('rebound') && build && cleared;
         ext._sessions.delete('claude|endpoint-test');
         ext._jobs.delete('endpoint-test');
         ext._refresh();
         return `${ok ? 'PASS' : 'FAIL'} (hook=${hook} ${session?.status}, job=${job} ${saved?.status}, bad id=${bad}, no header=${refused}, rebound host=${rebound}, ` +
-            `old hook report ignored and noti run kept=${build}, double click cleared=${cleared})`;
+            `old hook report ignored and noti run kept=${build}, double click cleared=${cleared}, local calendars=${localCalendars} [${titles.join('|')}; ${calendarError}])`;
     }
 
     // A Claude hook posted with the X-Hc-Terminal header of a terminal the fake

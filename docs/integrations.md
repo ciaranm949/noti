@@ -129,6 +129,8 @@ noti clear --finished                     # every done and failed job
 
 Noti for Chrome reads today's meetings from Outlook on the web while an Outlook tab is open, with nothing to set up. You can also add calendar links (ICS), for example from Outlook (Settings, Calendar, Shared calendars, Publish a calendar) or Google Calendar (Settings, Integrate calendar, Secret address in iCal format). Repeating meetings, time zones and cancellations are handled. Teams, Zoom, Google Meet and Webex links become the Join button.
 
+You can also use calendar files kept on this computer. In Settings, Calendar, **Add file** takes an exported `.ics` file and **Add folder** takes every `.ics` file in a folder (up to 50, each up to 5 MB), for example a folder a sync tool such as vdirsyncer or a cloud drive keeps filled. They go in the same list as the links; a path or a `file://` address works by hand, and `~/` means your home folder. Files are read again every minute, so a saved change shows quickly; links are read every 15 minutes.
+
 ## GitHub and Jenkins
 
 The GitHub row uses a personal access token (scopes `repo` and `read:user`), created from the link in Settings, GitHub, and checked every 2 minutes. Toggle your own PRs, drafts and review requests there; turn drafts off to show only open PRs. For Jenkins, set the server URL, your user name and an API token (your Jenkins user page, Configure, API Token), and optionally the jobs to watch as `folder/job` paths. Without jobs, every top level job is watched. Jenkins is checked every minute.

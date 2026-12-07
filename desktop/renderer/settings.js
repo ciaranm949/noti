@@ -767,12 +767,19 @@ const SECTIONS = {
             guide('Set up', [
                 'Outlook on the web needs nothing more than the Chrome extension: it reads your calendar while an Outlook tab is open.',
                 'For any other calendar, find its secret iCal link. In Google Calendar: Settings, your calendar, **Secret address in iCal format**. In Outlook: Calendar, Share, Publish, then copy the **ICS** link.',
-                'Paste the links below, one per line.',
+                'Or use calendar files: **Add file** takes an exported `.ics` file, **Add folder** takes every `.ics` file in a folder, for example one a sync tool fills. Noti reads them again every minute, so a saved change shows quickly.',
+                'Paste links below, one per line, or add files and folders.',
             ]),
             el('div', {class: 'card'},
                 configToggle('calendar', 'outlook', 'Outlook on the web', 'Use the meetings the Chrome extension reads from Outlook.'),
-                configList('calendar', 'ics', 'Calendar links', 'Treat these links like passwords: anyone with one can read your calendar.', 'https://calendar.google.com/calendar/ical/.../basic.ics'),
-                testButton('calendar', 'Check links')),
+                configList('calendar', 'ics', 'Calendar links, files and folders', 'Treat links like passwords: anyone with one can read your calendar. A path is read from this computer.', 'https://calendar.google.com/calendar/ical/.../basic.ics\n/Users/you/Calendars/work.ics'),
+                field('Add from this computer', 'A file or a folder of .ics files. It is added to the list above.',
+                    el('div', {class: 'row-actions', style: 'padding:0'},
+                        ...['file', 'folder'].map(kind => el('button', {class: 'action', textContent: `Add ${kind}…`, onclick: async () => {
+                            data = await act('add-calendar-source', kind);
+                            show('calendar');
+                        }})))),
+                testButton('calendar', 'Check calendars')),
         ],
     },
     ticktick: {

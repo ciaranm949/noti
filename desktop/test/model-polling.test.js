@@ -496,7 +496,7 @@ test('Calendar: one bad link does not freeze the others, but the error shows', a
         assert.equal(net.calls.length, 2);
         assert.ok(net.calls.some(c => c.url.startsWith('https://bad/')), 'webcal is fetched as https');
         assert.equal(model.icsEvents.size, 1);
-        assert.equal(model.integrationStatus('calendar')[0], 'link failed');
+        assert.equal(model.integrationStatus('calendar')[0], 'calendar failed');
     });
 });
 

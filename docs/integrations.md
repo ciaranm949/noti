@@ -154,31 +154,26 @@ Each of these has its own page in Settings with a setup guide, masked credential
 
 Noti for Chrome also reads the unread count from open Gmail, Slack, Discord, WhatsApp Web and Telegram Web tabs, with nothing to set up. The row appears while the tab is open, and clicking it brings the tab forward. The extension asks for access to those sites when it updates. The desktop apps of the same services show in the Apps row through their badges.
 
-## Jobs from the terminal
+## Jobs
 
-With the shell hook, builds, tests, installs and Python scripts you start in a terminal show in the Jobs list while they run, then turn done or failed, with how long they took. Setup adds the hook, or turn it on in Settings, Jobs. By hand:
+Jobs are things you start on purpose, so nothing shows up that you did not ask for. Put `noti run --` in front of any command and it shows in the Jobs row while it runs, then turns done or failed, with how long it took:
 
 ```sh
-eval "$(noti shell-hook zsh)"    # in ~/.zshrc; use bash in ~/.bashrc
-noti shell-hook fish | source    # in ~/.config/fish/config.fish
+noti run -- npm run build
+noti run build --title "Release build" -- make    # an ID and a title, if you want a nicer name
 ```
 
-Noti knows the common build, test and install commands of most languages: npm, pnpm, yarn and bun scripts such as `build`, `test` and `lint`, `tsc`, `vite build`, `next build`, `jest`, `vitest run`, `playwright test`; `pytest`, `pip install`, `uv sync`, `poetry install`, `tox`, `mypy`; `cargo build` and `test`, `go build` and `test`, `zig build`; `make`, `cmake --build`, `ninja`, `meson`, `bazel`; `gradle`, `mvn`, `dotnet build`; `swift build`, `xcodebuild`, `pod install`; `bundle install`, `rake`, `rspec`, `composer install`, `mix test`, `flutter build`; `docker build`, `terraform apply` and more. `python script.py` counts as a Python script. Wrappers such as `sudo`, `time`, `npx`, `uv run` and `cd app &&` are looked through.
+A script can report on its own too: `noti set deploy --status working`, then `--status done` or `--status failed` (see `noti --help`). Both need the `noti command`, which Settings, Setup turns on.
 
-Commands that run an app are never tracked: `npm run dev`, `npm start`, `cargo run`, `go run`, `docker compose up`, `rails server`, `manage.py runserver`, `uvicorn` and the like, and neither is anything else, such as `sleep` or `ssh`.
+Noti does not look at your terminal or at the programs you run. Versions 0.5.25 to 0.5.31 detected builds and Python scripts by themselves; that is gone, because too many things showed up that nobody cared about. A terminal opened before updating may keep reporting for a while, and Noti ignores those reports. To take the old terminal hook out of your shell startup file, run `noti setup no-shell`. The line is harmless if you leave it.
 
 Settings, Jobs (on GNOME, the Jobs page in the extension's settings) has:
 
-- **Builds, tests and installs** and **Python scripts**: turn either off.
-- **Show after**: how many seconds a command runs before it shows (5). Quicker ones are left out.
-- **Builds other programs start**: VS Code tasks, Qt Creator, an IDE's Gradle and the like. The hook only sees what you type in a terminal, so Noti also looks at the running programs every few seconds, and a known build that has run for the **Show after** time becomes a job, the outermost one only (not each `make` under a `make`). Noti cannot see how such a build ended, so it shows as "ended", not done or failed. Builds in a terminal with the hook are left to the hook, and Python scripts and watch mode (`--watch`) are never picked up this way.
-- **Always track** (allow list) and **Never track** (block list): your own commands, such as `deploy.sh`, or ones to leave out, such as `make clean`. Each is a name or the start of a command line, and Never track wins. Both apply to the terminal and to other programs' builds.
 - **Notify when a job finishes**: always, only when it fails, or never.
 - **Clear finished jobs after**: hours (24).
+- **Clear finished jobs now**.
 
 Double click the Jobs row, or click **Clear finished** at the end of its list, to clear every done and failed job. **Clear finished jobs** can have a keyboard shortcut too.
-
-The hook reports a command once it has run 2 seconds, and Noti decides the rest. `NOTI_SHELL_MIN` changes the 2 seconds, and `NOTI_SHELL_IGNORE` lists programs the hook never reports at all (editors, `ssh` and `less` by default).
 
 ## TickTick
 

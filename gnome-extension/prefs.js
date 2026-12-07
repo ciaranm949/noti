@@ -33,7 +33,6 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 // @include core/localrows.js
 // @include core/mstodo.js
 // @include core/weather.js
-// @include core/shelljobs.js
 // @include core/jobs.js
 // @include core/common.js
 // @include core/transfer.js
@@ -375,7 +374,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         if (key in AGENT_NAMES)
             return status[key === 'chatgpt' ? 'codex' : key]?.connected ? 'Connected' : '';
         if (key === 'terminal')
-            return status.shell?.installed ? 'Connected' : '';
+            return '';
         // Noti uses one multiplexer: the chosen one shows its state, the others are not used.
         if (MULTIPLEXER_CHOICES.includes(key)) {
             if (key !== this._chosenMux())
@@ -783,8 +782,6 @@ export default class NotiPreferences extends ExtensionPreferences {
             ['claude', 'Claude Code', 'Sessions report to Noti, so you see which need you.', status.claude, 'Claude Code is not installed.'],
             ['codex', 'Codex', 'Sessions report to Noti, also those of the ChatGPT app. Codex asks you to approve the hook once.', status.codex, 'Codex is not installed.'],
             ...others,
-            ['shell', 'Terminal commands', 'Builds, tests and Python scripts show in Jobs, then turn done or failed.',
-                status.shell?.shell ? {installed: true, connected: status.shell.installed} : null, 'Your shell is not zsh, bash or fish.'],
             ['github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
                 hasToken ? {installed: true, connected: true} : (status.gh?.available ? {installed: true, connected: false} : null),
                 'Install the GitHub CLI and run gh auth login, or add a token on the GitHub page.'],
@@ -818,8 +815,6 @@ export default class NotiPreferences extends ExtensionPreferences {
                     const on = !info.connected;
                     if (key in AGENT_NAMES)
                         this._cli(on ? 'connect' : 'disconnect', key);
-                    else if (key === 'shell')
-                        this._cli('setup', on ? 'shell' : 'no-shell');
                     else
                         this._cli('setup', 'github');
                     this._config = mergeConfig(readConfig());
@@ -955,48 +950,14 @@ export default class NotiPreferences extends ExtensionPreferences {
         return page;
     }
 
-    // The terminal hook's state from noti setup status: {shell, installed}, or null.
-    _shellStatus() {
-        try {
-            return JSON.parse(this._cli('setup', 'status') ?? '{}').shell ?? null;
-        } catch (_e) {
-            return null;
-        }
-    }
-
-    // The Jobs page: what the terminal hook tracks, notifications and clearing.
+    // The Jobs page: notifications and clearing, and how to start a job.
     _jobsPage() {
         const page = this._page('jobs', 'Jobs', 'system-run-symbolic');
-        const track = new Adw.PreferencesGroup({
+        const about = new Adw.PreferencesGroup({
             title: 'Jobs',
-            description: 'Builds, tests, installs and Python scripts you start in a terminal show in the Jobs row while they run, then turn done or failed. Commands that run an app, such as npm run dev, cargo run or a server, are never tracked.',
+            description: 'Jobs are things you start on purpose. Put noti run -- in front of any command, such as noti run -- npm run build, and it shows in the Jobs row while it runs, then turns done or failed. A script can also report with noti set. Noti never picks jobs by itself.',
         });
-        const hook = new Adw.ActionRow({title: 'Track terminal commands', subtitle: 'Adds a small hook to your shell (zsh, bash or fish). New terminals use it.'});
-        const hookButton = new Gtk.Button({valign: Gtk.Align.CENTER});
-        const fillHook = () => {
-            const on = Boolean(this._shellStatus()?.installed);
-            hookButton.label = on ? 'Turn off' : 'Set up';
-            hookButton.css_classes = on ? [] : ['suggested-action'];
-        };
-        hookButton.connect('clicked', () => {
-            this._cli('setup', this._shellStatus()?.installed ? 'no-shell' : 'shell');
-            fillHook();
-        });
-        fillHook();
-        hook.add_suffix(hookButton);
-        track.add(hook);
-        this._configSwitch(track, 'jobs', 'builds', 'Builds, tests and installs', 'npm, pnpm, yarn and bun scripts, make, cargo, go, gradle, mvn, dotnet, pytest, pip, docker build and more.');
-        this._configSwitch(track, 'jobs', 'python', 'Python scripts', 'python something.py, but not servers such as manage.py runserver.');
-        this._configSwitch(track, 'jobs', 'watch', 'Builds other programs start', 'VS Code tasks, Qt Creator and the like, found by looking at the running programs. They end as "ended", because only the program that ran them knows if they passed.');
-        this._spin(track, 'jobs', 'minSeconds', 'Show after', 'Seconds a command runs before it shows. Quicker ones are left out.', 0, 600);
-        page.add(track);
-        const lists = new Adw.PreferencesGroup({
-            title: 'Your commands',
-            description: 'Separate commands with spaces: a name or the start of a command line. Never track wins over Always track.',
-        });
-        this._entry(lists, 'jobs', 'also', 'Always track (allow list), such as deploy.sh ./release');
-        this._entry(lists, 'jobs', 'never', 'Never track (block list), such as make clean');
-        page.add(lists);
+        page.add(about);
         const finish = new Adw.PreferencesGroup({title: 'When a job finishes'});
         const notify = ['all', 'failed', 'off'];
         this._combo(finish, 'Notify', null, ['Always', 'Only when it fails', 'Never'], Math.max(0, notify.indexOf(this._config.jobs.notify)),

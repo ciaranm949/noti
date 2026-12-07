@@ -3,9 +3,9 @@ name: Desktop app
 on:
   push:
     branches: [main]
-    paths: ['desktop/**', 'core/**', 'chrome-extension/**', 'gnome-extension/icons/**', 'gnome-extension/shell/**', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'core/**', 'chrome-extension/**', 'gnome-extension/icons/**', '.github/workflows/desktop.yml']
   pull_request:
-    paths: ['desktop/**', 'core/**', 'chrome-extension/**', 'gnome-extension/icons/**', 'gnome-extension/shell/**', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'core/**', 'chrome-extension/**', 'gnome-extension/icons/**', '.github/workflows/desktop.yml']
   workflow_dispatch:
     inputs:
       screenshots:
@@ -77,7 +77,7 @@ jobs:
         run: |
           export ELECTRON_RUN_AS_NODE=1 HOME="$(mktemp -d)"
           cli=dist/linux-unpacked/resources/app.asar.unpacked/cli.js
-          dist/linux-unpacked/noti "$cli" shell-hook zsh | grep -q precmd
+          dist/linux-unpacked/noti "$cli" shell-hook zsh | grep -q "noti run"
           dist/linux-unpacked/noti "$cli" setup status
       - uses: actions/upload-artifact@v4
         if: always()

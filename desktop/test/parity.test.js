@@ -13,7 +13,7 @@ import {fileURLToPath} from 'node:url';
 import {hookFile, main as cliMain, setHooks} from '../cli.js';
 import {DEFAULT_SETTINGS} from '../lib/settings.js';
 import {HOOK_APPS, HOOK_APP_KEYS, HOOK_EVENTS, hookCommand} from '../shared/core/hooks.js';
-import {BLOCK_END, BLOCK_START, shellBlock, withBlock, withoutBlock} from '../shared/core/shellsetup.js';
+import {BLOCK_END, BLOCK_START, withoutBlock} from '../shared/core/shellsetup.js';
 import {SETTING_NAMES} from '../shared/core/transfer.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -213,10 +213,8 @@ test('the Python CLI offers the same agents to connect as the desktop CLI', {ski
     }
 });
 
-test('the Python CLI documents the same shells and setup words as the desktop usage', {skip: skipPython}, async () => {
+test('the Python CLI documents the same setup words as the desktop usage', {skip: skipPython}, async () => {
     const usage = await jsUsage();
-    const shells = /shell-hook ([a-z|]+)/.exec(usage)[1].split('|');
-    assert.deepEqual(/\{([a-z,]+)\}/.exec(pyHelp(['shell-hook']))[1].split(','), shells);
     const setup = /noti setup \[([a-z|-]+)\]/.exec(usage)[1].split('|');
     const pySetup = /\{([a-z,-]+)\}/.exec(pyHelp(['setup']))[1].split(',');
     for (const word of setup)
@@ -275,12 +273,6 @@ test('connecting writes the same hook files from the desktop CLI and the Python 
     }
 });
 
-test('the terminal hook block is the same text in the desktop app and the Python CLI', {skip: skipPython}, () => {
-    for (const shell of ['bash', 'zsh', 'fish']) {
-        assert.equal(pyCall(`m.shell_block(${JSON.stringify(shell)})`), shellBlock(shell), shell);
-    }
-});
-
 // What each side leaves in the zsh startup file after installing or removing.
 function shellRuns(before, steps) {
     const home = tmp();
@@ -290,7 +282,7 @@ function shellRuns(before, steps) {
     let js = before ?? '';
     const out = [];
     for (const step of steps) {
-        js = step === 'shell' ? withBlock(js, 'zsh') : withoutBlock(js);
+        js = withoutBlock(js);
         const run = noti(home, ['setup', step]);
         assert.equal(run.status, 0, run.stderr);
         out.push({js, py: fs.existsSync(rc) ? read(rc) : ''});
@@ -299,7 +291,7 @@ function shellRuns(before, steps) {
     return out;
 }
 
-test('installing and removing the terminal hook leaves the same startup file from both CLIs', {skip: skipHomes || skipPython}, () => {
+test('removing the terminal hook an older Noti added leaves the same startup file from both CLIs', {skip: skipHomes || skipPython}, () => {
     const block = `${BLOCK_START}\nold line\n${BLOCK_END}\n`;
     const cases = {
         'no file': null,
@@ -312,7 +304,7 @@ test('installing and removing the terminal hook leaves the same startup file fro
         'an opening marker with no end at all': `export A=1\n${BLOCK_START}\nstray\n`,
     };
     for (const [name, before] of Object.entries(cases)) {
-        const results = shellRuns(before, ['shell', 'no-shell', 'shell', 'shell', 'no-shell']);
+        const results = shellRuns(before, ['no-shell', 'no-shell']);
         results.forEach((r, i) => assert.equal(r.py, r.js, `${name}, step ${i + 1}`));
     }
 });

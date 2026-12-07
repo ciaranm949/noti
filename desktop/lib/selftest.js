@@ -199,60 +199,22 @@ export async function selfTest(noti, dir) {
     });
 
     await attempt('jobs', async () => {
-        // A terminal build shows, a dev server does not, and a double click
+        // A job from noti run shows, the old hook is ignored, and a double click
         // on the row clears the finished ones.
         const now = Math.floor(Date.now() / 1000);
         const saved = new Map(model.jobs);
-        model.onJobs('POST', {id: 'shell-0-1', title: 'npm run build', status: 'done', source: 'shell', started: now - 30, notify: false});
+        // An older terminal hook's report is ignored; a noti run job is kept.
         model.onJobs('POST', {id: 'shell-0-2', title: 'npm run dev', source: 'shell', started: now - 30, notify: false});
-        const kept = model.jobs.has('shell-0-1') && !model.jobs.has('shell-0-2');
+        model.onJobs('POST', {id: 'run-0-1', title: 'npm run build', status: 'working', notify: false});
+        model.onJobs('POST', {id: 'run-0-1', status: 'done', notify: false});
+        const kept = model.jobs.has('run-0-1') && !model.jobs.has('shell-0-2');
         model.clickRow('jobs');
         model.clickRow('jobs');
-        const cleared = !model.jobs.has('shell-0-1');
+        const cleared = !model.jobs.has('run-0-1');
         for (const [id, job] of saved)
             model.jobs.set(id, job);
         model.refresh();
-        report('jobs', kept && cleared, `build kept, dev server left out=${kept} double click cleared=${cleared}`);
-    });
-
-    await attempt('build from another program', async () => {
-        // A build another program starts, found in the real process list: a
-        // short Node program, allowed by name, outside any terminal hook.
-        const name = path.basename(process.execPath, '.exe').toLowerCase();
-        const before = model.config.jobs;
-        model.config.jobs = {...before, also: `${name} -e`, minSeconds: 3};
-        // Started from a program that exits at once, so nothing above it is a
-        // build: this run itself sits under npx or make.
-        const starter = spawn(process.execPath, ['-e',
-            "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 14000)'], {detached: true, stdio: 'ignore', windowsHide: true}); console.log(c.pid); c.unref();"],
-        {env: {...process.env, ELECTRON_RUN_AS_NODE: '1'}, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true});
-        let printed = '';
-        starter.stdout.on('data', chunk => (printed += chunk));
-        await sleep(1500);
-        const childPid = Number(printed.trim());
-        let job = null;
-        for (let i = 0; i < 20 && !job && childPid; i++) {
-            await sleep(1500);
-            await model.pollProcesses();
-            job = [...model.jobs.values()].find(j => j.id.startsWith(`proc-${childPid}-`));
-        }
-        const shown = job?.status === 'working';
-        try {
-            process.kill(childPid);
-        } catch (_e) {
-            // Already gone.
-        }
-        let ended = false;
-        for (let i = 0; i < 10 && !ended; i++) {
-            await sleep(1000);
-            await model.pollProcesses();
-            ended = model.jobs.get(job?.id)?.status === 'done';
-        }
-        model.config.jobs = before;
-        if (job)
-            model.jobs.delete(job.id);
-        model.refresh();
-        report('build from another program', shown && ended, `found in the process list=${shown} ended=${ended}`);
+        report('jobs', kept && cleared, `noti run job kept, old hook report left out=${kept} double click cleared=${cleared}`);
     });
 
     await attempt('hide with auto hide', async () => {

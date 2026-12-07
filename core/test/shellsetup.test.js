@@ -71,17 +71,3 @@ test('the PowerShell profile follows a Documents folder moved to OneDrive', () =
     assert.equal(shellPlan(undefined, home, 'win32', {documents}).file, `${documents}\\WindowsPowerShell\\Microsoft.PowerShell_profile.ps1`);
     assert.equal(shellPlan(undefined, home, 'win32', {documents, pwsh: true}).file, `${documents}\\PowerShell\\Microsoft.PowerShell_profile.ps1`);
 });
-
-test('the PowerShell prompt hook puts back the user NOTI_TITLE, even when noti fails', async () => {
-    // Regression: the hook overwrote and then cleared NOTI_TITLE, and a terminating error left the command line in it.
-    // PowerShell cannot run here; this guards the source, and a Windows run covers the behaviour.
-    const {readFileSync} = await import('node:fs');
-    const source = readFileSync(new URL('../../gnome-extension/shell/noti.ps1', import.meta.url), 'utf8');
-    const saved = source.indexOf('$notiSavedTitle = $env:NOTI_TITLE');
-    const set = source.indexOf('$env:NOTI_TITLE = $notiHistory.CommandLine');
-    const finallyAt = source.indexOf('finally {');
-    const restore = source.indexOf('$env:NOTI_TITLE = $notiSavedTitle');
-    assert.ok(saved > 0 && saved < source.indexOf('try {', saved) && source.indexOf('try {', saved) < set, 'saved before the try');
-    assert.ok(finallyAt > set && restore > finallyAt, 'restored in finally');
-    assert.doesNotMatch(source, /\$env:NOTI_TITLE = \$null/);
-});

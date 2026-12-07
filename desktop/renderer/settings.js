@@ -606,36 +606,12 @@ const SECTIONS = {
         },
         build: () => {
             const config = data.config.jobs;
-            const shell = data.setup.find(i => i.key === 'shell');
-            const result = el('span', {class: 'result'});
-            const hook = !shell || shell.state === 'unavailable'
-                ? el('span', {class: 'result'}, shell?.reason ?? '')
-                : el('div', {class: 'row-actions', style: 'padding:0'}, result,
-                    el('button', {class: `action${shell.state === 'done' ? '' : ' primary'}`, textContent: shell.state === 'done' ? 'Turn off' : 'Set up', onclick: async () => {
-                        if (takeSetupReply(await act('setup', {key: 'shell', on: shell.state !== 'done'}), result)) {
-                            setTimeout(async () => {
-                                data = await window.noti.invoke('settings:get');
-                                if (current === 'jobs')
-                                    show('jobs');
-                            }, 600);
-                        }
-                    }}));
             const number = (key, label, hint, min, max) => field(label, hint, el('input', {type: 'number', min, max, value: config[key], style: 'width:70px',
                 onchange: e => setConfig('jobs', {[key]: Math.min(max, Math.max(min, Number(e.target.value) || min))})}));
-            const text = (key, label, hint, placeholder) => field(label, hint, el('input', {type: 'text', value: config[key], placeholder, spellcheck: false, style: 'width:220px',
-                onchange: e => setConfig('jobs', {[key]: e.target.value})}));
             const cleared = el('span', {class: 'result'});
             return [
                 el('h1', {}, 'Jobs'),
-                el('p', {class: 'lead'}, 'Builds, tests, installs and Python scripts you start in a terminal show in the Jobs row while they run, then turn done or failed. Commands that run an app, such as npm run dev, cargo run or a server, are never tracked.'),
-                el('div', {class: 'card'},
-                    field('Track terminal commands', `Adds a small hook to your shell (${data.platform === 'win32' ? 'PowerShell' : 'zsh, bash or fish'}). New terminals use it.`, hook),
-                    configToggle('jobs', 'builds', 'Builds, tests and installs', 'npm, pnpm, yarn and bun scripts, make, cargo, go, gradle, mvn, dotnet, xcodebuild, pytest, pip, docker build and more.'),
-                    configToggle('jobs', 'python', 'Python scripts', 'python something.py, but not servers such as manage.py runserver.'),
-                    configToggle('jobs', 'watch', 'Builds other programs start', 'VS Code tasks, Qt Creator, an IDE\'s Gradle and the like, found by looking at the running programs every few seconds. They end as "ended", because only the program that ran them knows if they passed.'),
-                    number('minSeconds', 'Show after', 'Seconds a command runs before it shows. Quicker ones are left out.', 0, 600),
-                    text('also', 'Always track', 'Allow list: commands that are always jobs, such as your own scripts, even when they are not a known build. Separate them with spaces; a name or the start of a command line.', 'deploy.sh ./release'),
-                    text('never', 'Never track', 'Block list: commands that are never jobs, even when they look like builds. It wins over Always track.', 'make clean')),
+                el('p', {class: 'lead'}, rich('Jobs are things you start on purpose. Put `noti run --` in front of any command and it shows in the Jobs row while it runs, then turns done or failed. Noti never picks jobs by itself.')),
                 el('div', {class: 'card'},
                     field('Notify when a job finishes', null, select([['all', 'Always'], ['failed', 'Only when it fails'], ['off', 'Never']], config.notify,
                         value => setConfig('jobs', {notify: value}))),
@@ -646,7 +622,14 @@ const SECTIONS = {
                                 const n = await act('clear-jobs');
                                 cleared.textContent = n ? `Cleared ${n}` : 'Nothing to clear';
                             }})))),
-                el('p', {class: 'lead'}, rich('Scripts can report too: `noti run -- COMMAND` runs any command, such as `noti run -- npm run dev`, and follows it in Jobs while it runs, and `noti set deploy --status working` then `--status done` reports anything.')),
+                el('h2', {}, 'Try it'),
+                el('div', {class: 'card'},
+                    field('Run a command', 'Tracked for as long as it runs, with how long it took.', el('code', {}, 'noti run -- npm run build')),
+                    field('Name it', 'Give the job an ID and a title if you want a nicer name.', el('code', {}, 'noti run build --title "Release build" -- make')),
+                    field('Report from a script', 'Any script can report its own progress.', el('code', {}, 'noti set deploy --status working'))),
+                el('p', {class: 'lead'}, data.setup.find(i => i.key === 'command')?.state === 'done'
+                    ? 'The noti command is ready in your terminals.'
+                    : 'The noti command is not set up yet. Turn it on in Settings, Setup.'),
             ];
         },
     },

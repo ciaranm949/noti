@@ -16,7 +16,6 @@ fs.mkdirSync(path.join(shared, 'core'), {recursive: true});
 // Everything in core/ except its tests, including the providers folder.
 fs.cpSync(path.join(root, 'core'), path.join(shared, 'core'), {recursive: true, filter: source => !source.includes(`${path.sep}test`)});
 fs.cpSync(path.join(root, 'gnome-extension', 'icons'), path.join(shared, 'icons'), {recursive: true});
-fs.cpSync(path.join(root, 'gnome-extension', 'shell'), path.join(shared, 'shell'), {recursive: true});
 
 // On macOS, the helper that reports where the text cursor is, for both
 // kinds of Mac. Without the Xcode command line tools the app works the same,

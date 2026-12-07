@@ -429,41 +429,48 @@ class Jobs(Home):
 
 
 class Setup(Home):
-    def test_setup_status_lists_every_agent_the_shell_and_the_github_cli(self):
+    def test_setup_status_lists_every_agent_and_the_github_cli(self):
         self.home.joinpath('.codex').mkdir()
         status = json.loads(self.run_main('setup')[1])
-        self.assertEqual(set(status), set(cli.HOOK_APPS) | {'shell', 'gh'})
+        self.assertEqual(set(status), set(cli.HOOK_APPS) | {'gh'})
         self.assertEqual(status['codex'], {'installed': True, 'connected': False})
         self.assertEqual(status['claude'], {'installed': False, 'connected': False})
-        self.assertEqual(status['shell']['shell'], 'zsh')
         self.assertFalse(status['gh']['available'])
 
-    def test_setup_run_connects_installed_agents_adds_the_shell_hook_and_does_not_repeat(self):
+    def test_setup_run_connects_installed_agents_leaves_the_shell_alone_and_does_not_repeat(self):
         self.home.joinpath('.claude').mkdir()
         code, out, _ = self.run_main('setup', 'run')
         self.assertEqual(code, 0)
-        self.assertEqual(json.loads(out), ['connected claude', 'added the terminal hook'])
+        self.assertEqual(json.loads(out), ['connected claude'])
+        self.assertFalse((self.home / '.zshrc').exists())
         self.assertEqual(json.loads(self.run_main('setup', 'run')[1]), [])
 
-    def test_the_shell_hook_goes_to_the_right_file_for_each_shell(self):
+    def test_no_shell_takes_the_old_hook_out_of_the_right_file_for_each_shell(self):
         cases = {'/bin/zsh': '.zshrc', '/usr/bin/bash': '.bashrc' if sys.platform != 'darwin' else '.bash_profile',
                  '/usr/bin/fish': '.config/fish/conf.d/noti.fish'}
+        block = f'{cli.BLOCK_START}\nold\n{cli.BLOCK_END}\n'
         for shell, name in cases.items():
             with self.subTest(shell=shell):
                 os.environ['SHELL'] = shell
-                self.run_main('setup', 'shell')
-                self.assertIn(cli.BLOCK_START, (self.home / name).read_text())
+                path = self.home / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('export A=1\n\n' + block)
                 self.run_main('setup', 'no-shell')
+                self.assertEqual(path.read_text(), 'export A=1\n')
         os.environ['SHELL'] = '/bin/tcsh'
-        code, _, _ = self.run_main('setup', 'shell')
+        code, _, _ = self.run_main('setup', 'no-shell')
         self.assertIn('only zsh, bash and fish', str(code))
-        self.assertIsNone(json.loads(self.run_main('setup')[1])['shell']['shell'])
+
+    def test_setup_shell_is_no_longer_a_setup_step(self):
+        self.assertEqual(self.run_main('setup', 'shell')[0], 2)
 
     def test_zdotdir_moves_the_zsh_file(self):
         (self.home / 'zd').mkdir()
         os.environ['ZDOTDIR'] = str(self.home / 'zd')
-        self.run_main('setup', 'shell')
-        self.assertIn(cli.BLOCK_START, (self.home / 'zd' / '.zshrc').read_text())
+        rc = self.home / 'zd' / '.zshrc'
+        rc.write_text(f'{cli.BLOCK_START}\nold\n{cli.BLOCK_END}\n')
+        self.run_main('setup', 'no-shell')
+        self.assertNotIn(cli.BLOCK_START, rc.read_text())
 
     def test_removing_the_shell_hook_when_none_is_installed_changes_nothing(self):
         rc = self.home / '.zshrc'
@@ -472,12 +479,12 @@ class Setup(Home):
         self.assertEqual(rc.read_text(), 'export A=1\n')
         self.assertFalse((self.home / '.zshrc.noti-backup').exists())
 
-    def test_installing_the_shell_hook_backs_up_the_file_and_adds_a_blank_line_gap(self):
+    def test_removing_the_shell_hook_backs_up_the_file_first(self):
         rc = self.home / '.zshrc'
-        rc.write_text('export A=1')
-        self.run_main('setup', 'shell')
-        self.assertEqual((self.home / '.zshrc.noti-backup').read_text(), 'export A=1')
-        self.assertTrue(rc.read_text().startswith('export A=1\n\n' + cli.BLOCK_START))
+        rc.write_text(f'export A=1\n\n{cli.BLOCK_START}\nold\n{cli.BLOCK_END}\n')
+        self.run_main('setup', 'no-shell')
+        self.assertIn(cli.BLOCK_START, (self.home / '.zshrc.noti-backup').read_text())
+        self.assertEqual(rc.read_text(), 'export A=1\n')
 
     def test_find_block_ignores_an_end_marker_with_no_start_and_a_start_with_no_end(self):
         self.assertIsNone(cli.find_block(cli.BLOCK_END + '\n'))
@@ -486,12 +493,11 @@ class Setup(Home):
         start, _ = cli.find_block(text)
         self.assertEqual(start, text.rindex(cli.BLOCK_START))
 
-    def test_the_shell_hook_text_comes_from_the_shipped_scripts(self):
-        for shell, name in (('bash', 'noti.bash'), ('zsh', 'noti.zsh'), ('fish', 'noti.fish'), ('powershell', 'noti.ps1')):
+    def test_the_old_shell_hook_command_prints_only_a_comment_so_an_old_startup_line_does_no_harm(self):
+        for shell in ('bash', 'zsh', 'fish', 'powershell'):
             code, out, _ = self.run_main('shell-hook', shell)
             self.assertEqual(code, 0)
-            self.assertEqual(out, (root / 'gnome-extension' / 'shell' / name).read_text(), shell)
-        self.assertEqual(self.run_main('shell-hook', 'tcsh')[0], 2)
+            self.assertEqual(out, '# Noti no longer tracks terminal commands by itself. Use: noti run -- COMMAND\n', shell)
 
     def test_github_token_is_taken_from_the_cli_once_and_never_replaces_one_already_set(self):
         gh = self.home / 'bin' / 'gh'

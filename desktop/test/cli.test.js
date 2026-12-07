@@ -304,7 +304,7 @@ test('connect refuses a settings file that is not JSON instead of overwriting it
     });
 });
 
-test('noti setup status lists every agent and the terminal hook', posixOnly, async () => {
+test('noti setup status lists every agent', posixOnly, async () => {
     await withNoti({}, async ({run, box}) => {
         fs.mkdirSync(path.join(box.home, '.claude'), {recursive: true});
         await run(['connect', 'claude']);
@@ -312,44 +312,48 @@ test('noti setup status lists every agent and the terminal hook', posixOnly, asy
         assert.deepEqual(status.claude, {installed: true, connected: true});
         for (const app of HOOK_APP_KEYS.filter(a => a !== 'claude'))
             assert.deepEqual(status[app], {installed: false, connected: false}, app);
-        assert.equal(status.shell.shell, 'zsh');
-        assert.equal(status.shell.installed, false);
+        assert.equal(status.shell, undefined);
     });
 });
 
-test('noti setup run connects installed agents once and adds the terminal hook; running it again does nothing', posixOnly, async () => {
+test('noti setup run connects installed agents once and leaves the shell alone; running it again does nothing', posixOnly, async () => {
     await withNoti({}, async ({run, box}) => {
         fs.mkdirSync(path.join(box.home, '.claude'), {recursive: true});
         fs.mkdirSync(path.join(box.home, '.codex'), {recursive: true});
         const first = JSON.parse((await run(['setup', 'run'])).stdout);
-        assert.deepEqual(first.sort(), ['added the terminal hook', 'connected claude', 'connected codex'].sort());
-        assert.match(fs.readFileSync(path.join(box.home, '.zshrc'), 'utf8'), /noti shell hook/);
+        assert.deepEqual(first.sort(), ['connected claude', 'connected codex'].sort());
+        assert.equal(fs.existsSync(path.join(box.home, '.zshrc')), false);
         assert.deepEqual(JSON.parse((await run(['setup', 'run'])).stdout), []);
     });
 });
 
-test('noti setup shell and no-shell add and remove the terminal hook; anything else is an error', posixOnly, async () => {
+test('noti setup no-shell removes the terminal hook an older Noti added; shell is no longer a setup step', posixOnly, async () => {
     await withNoti({}, async ({run, box}) => {
-        await run(['setup', 'shell']);
-        assert.match(fs.readFileSync(path.join(box.home, '.zshrc'), 'utf8'), /noti shell-hook zsh/);
+        const file = path.join(box.home, '.zshrc');
+        fs.writeFileSync(file, 'export A=1\n\n# >>> noti shell hook >>>\neval "$(noti shell-hook zsh)"\n# <<< noti shell hook <<<\n');
         await run(['setup', 'no-shell']);
-        assert.doesNotMatch(fs.readFileSync(path.join(box.home, '.zshrc'), 'utf8'), /noti shell hook/);
-        const bad = await run(['setup', 'explode']);
-        assert.equal(bad.code, 2);
-        assert.match(bad.stderr, /setup takes status, run, shell or no-shell/);
+        assert.equal(fs.readFileSync(file, 'utf8'), 'export A=1\n');
+        const old = await run(['setup', 'shell']);
+        assert.equal(old.code, 2);
+        assert.match(old.stderr, /setup takes status, run or no-shell/);
     });
 });
 
-test('noti shell-hook prints the script for each shell and refuses others', async () => {
+test('noti shell-hook still runs, so an older Noti\'s line in a shell startup file does no harm, but prints only a comment', async () => {
     await withNoti({}, async ({run}) => {
         for (const shell of ['bash', 'zsh', 'fish', 'powershell']) {
             const result = await run(['shell-hook', shell]);
             assert.equal(result.code, 0, shell);
-            assert.ok(result.stdout.length > 100, shell);
+            assert.match(result.stdout, /^# Noti no longer tracks terminal commands by itself\. Use: noti run -- COMMAND\n$/, shell);
         }
-        const bad = await run(['shell-hook', 'tcsh']);
-        assert.equal(bad.code, 2);
-        assert.match(bad.stderr, /shell-hook needs bash, zsh, fish or powershell/);
+    });
+});
+
+test('an older terminal hook\'s report is ignored by noti set, so nothing it sees becomes a job', async () => {
+    await withNoti({}, async ({run, server}) => {
+        const result = await run(['set', 'shell-1-1', '--title', 'make', '--source', 'shell', '--started', '1']);
+        assert.equal(result.code, 0);
+        assert.deepEqual(server.requests, []);
     });
 });
 
@@ -362,7 +366,6 @@ test('noti uninstall-cleanup removes the hooks and terminal hook, and says what 
         assert.match(result.stdout, /Removed/);
         const status = JSON.parse((await run(['setup', 'status'])).stdout);
         assert.equal(status.claude.connected, false);
-        assert.equal(status.shell.installed, false);
     });
 });
 

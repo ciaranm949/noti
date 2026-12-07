@@ -8,8 +8,7 @@
   noti list
   noti connect claude|codex|gemini|copilot|cursor|opencode|grok
   noti disconnect claude|codex|gemini|copilot|cursor|opencode|grok
-  noti shell-hook bash|zsh|fish|powershell   (prints a script that reports builds and scripts)
-  noti setup [status|run|shell|no-shell]   (sets Noti up: hooks, terminal hook, GitHub token)
+  noti setup [status|run|no-shell|github]   (run connects the installed agents; no-shell removes the old terminal hook)
   noti hook APP [EVENT]           (used by the hooks; reads the event on stdin)
 
 Statuses: working, waiting, done, failed, idle. A done or failed job shows
@@ -315,14 +314,6 @@ def shell_plan():
     return None
 
 
-def shell_block(shell):
-    if shell == 'fish':
-        line = 'if command -q noti\n    noti shell-hook fish 2>/dev/null | source\nend'
-    else:
-        line = f'command -v noti >/dev/null 2>&1 && eval "$(noti shell-hook {shell} 2>/dev/null)"'
-    return f'{BLOCK_START}\n{line}\n{BLOCK_END}\n'
-
-
 def find_block(text):
     """The start and end of the first complete block, or None. Same rules as findBlock in core/shellsetup.js."""
     start_from = 0
@@ -341,32 +332,20 @@ def find_block(text):
         return start, end
 
 
-def shell_installed():
-    plan = shell_plan()
-    if not plan or not plan[1].exists():
-        return False
-    return find_block(plan[1].read_text()) is not None
-
-
-def set_shell(install):
+def remove_shell_hook():
+    """Takes the terminal hook that Noti 0.5.31 and earlier added out of the shell's startup file."""
     plan = shell_plan()
     if not plan:
         sys.exit('noti: only zsh, bash and fish are supported')
-    shell, path, _whole = plan
+    _shell, path, _whole = plan
     text = path.read_text() if path.exists() else ''
     found = find_block(text)
-    if install and not found:
-        # Drop a start line that lost its end, or removing the new block later would be confused by it.
-        text = '\n'.join(line for line in text.split('\n') if line.strip() != BLOCK_START)
-        gap = '' if text == '' or text.endswith('\n\n') else ('\n' if text.endswith('\n') else '\n\n')
-        text = text + gap + shell_block(shell)
-    elif not install and found:
-        start, end = found[0], found[1] + len(BLOCK_END)
-        if text[end:end + 1] == '\n':
-            end += 1
-        text = re.sub(r'\n\n$', '\n', text[:start]) + text[end:]
-    else:
+    if not found:
         return
+    start, end = found[0], found[1] + len(BLOCK_END)
+    if text[end:end + 1] == '\n':
+        end += 1
+    text = re.sub(r'\n\n$', '\n', text[:start]) + text[end:]
     path.parent.mkdir(parents=True, exist_ok=True)
     backup = path.with_name(path.name + '.noti-backup')
     if path.exists() and not backup.exists():
@@ -385,11 +364,9 @@ def hooks_connected(app):
 
 
 def setup_status():
-    plan = shell_plan()
     return {
         **{app: {'installed': pathlib.Path.home().joinpath(*spec['dir']).is_dir(), 'connected': hooks_connected(app)}
            for app, spec in HOOK_APPS.items()},
-        'shell': {'shell': plan[0] if plan else None, 'file': str(plan[1]) if plan else None, 'installed': shell_installed()},
         'gh': {'available': shutil.which('gh') is not None},
     }
 
@@ -452,8 +429,6 @@ def setup_run():
     for app in HOOK_APPS:
         if status[app]['installed'] and not status[app]['connected'] and step(f'connect {app}', lambda: set_hooks(app, True)):
             done.append(f'connected {app}')
-    if status['shell']['shell'] and not status['shell']['installed'] and step('terminal hook', lambda: set_shell(True)):
-        done.append('added the terminal hook')
     token = []
     if step('GitHub token', lambda: token.append(set_github_token())) and token[0]:
         done.append('took the GitHub token from the GitHub CLI')
@@ -476,7 +451,7 @@ def main():
             p.add_argument('--status', default='working', choices=['working', 'waiting', 'done', 'failed', 'idle'])
             p.add_argument('--ttl', type=int, help='seconds until the job clears itself')
             p.add_argument('--quiet', action='store_true', help='no desktop notification when it finishes')
-            # From the shell hooks: Noti decides which commands are jobs.
+            # Terminals opened before 0.5.32 still send these; a job is something you start on purpose now.
             p.add_argument('--source', help=argparse.SUPPRESS)
             p.add_argument('--started', type=int, help=argparse.SUPPRESS)
         else:
@@ -485,8 +460,8 @@ def main():
     clear.add_argument('id', nargs='?')
     clear.add_argument('--finished', action='store_true', help='clear every done and failed job')
     sub.add_parser('list')
-    sub.add_parser('shell-hook').add_argument('shell', choices=['bash', 'zsh', 'fish', 'powershell'])
-    sub.add_parser('setup').add_argument('what', nargs='?', default='status', choices=['status', 'run', 'shell', 'no-shell', 'github'])
+    sub.add_parser('shell-hook').add_argument('shell', nargs='?')
+    sub.add_parser('setup').add_argument('what', nargs='?', default='status', choices=['status', 'run', 'no-shell', 'github'])
     for name in ('connect', 'disconnect', 'hook'):
         p = sub.add_parser(name)
         p.add_argument('app', choices=list(HOOK_APPS))
@@ -516,9 +491,10 @@ def main():
     args = parser.parse_args(raw)
 
     if args.command == 'set':
+        if getattr(args, 'source', None) in ('shell', 'process'):
+            return 0
         job = {k: v for k, v in {'id': args.id, 'title': args.title, 'status': args.status, 'detail': args.detail,
-                                 'url': args.url, 'ttl': args.ttl, 'source': getattr(args, 'source', None),
-                                 'started': getattr(args, 'started', None)}.items() if v is not None}
+                                 'url': args.url, 'ttl': args.ttl}.items() if v is not None}
         if args.quiet:
             job['notify'] = False
         return 0 if send_job(job) else 1
@@ -554,7 +530,8 @@ def main():
             print(f"{job['status']:8} {job['id']:24} {job['title']}" + (f"  ({job['detail']})" if job.get('detail') else ''))
         return 0
     if args.command == 'shell-hook':
-        print((pathlib.Path(__file__).resolve().parent / 'shell' / ('noti.ps1' if args.shell == 'powershell' else f'noti.{args.shell}')).read_text(), end='')
+        # Kept so the line an older Noti added to a shell's startup file still runs.
+        print('# Noti no longer tracks terminal commands by itself. Use: noti run -- COMMAND')
         return 0
     if args.command == 'setup':
         if args.what == 'status':
@@ -564,7 +541,7 @@ def main():
         elif args.what == 'github':
             print(json.dumps(set_github_token()))
         else:
-            set_shell(args.what == 'shell')
+            remove_shell_hook()
         return 0
     if args.command in ('connect', 'disconnect'):
         set_hooks(args.app, args.command == 'connect')

@@ -68,16 +68,15 @@ test('the meeting reminder pulse follows do not disturb and the alert rule', () 
     assert.equal(run({...everyDay, on: true}, {}).sent.length, 1);
 });
 
-test('setup run connects installed agents and adds the terminal hook once', async () => {
+test('setup run connects installed agents once and adds no terminal hook', async () => {
     const home = tmp('noti-setup-');
     fs.mkdirSync(path.join(home, ...HOOK_APPS.claude.dir), {recursive: true});
-    const env = {SHELL: '/bin/bash'};
-    const done = await setupRun({home, env, platform: 'linux'});
+    const done = await setupRun({home, platform: 'linux'});
     assert.ok(done.includes('connected claude'), done.join());
-    assert.ok(done.includes('added the terminal hook'), done.join());
+    assert.ok(!done.some(line => /terminal hook/.test(line)), done.join());
     assert.ok(!done.includes('connected codex'));
     assert.ok(fs.existsSync(hookFile('claude', home)));
-    assert.deepEqual(await setupRun({home, env, platform: 'linux'}), []);
+    assert.deepEqual(await setupRun({home, platform: 'linux'}), []);
     fs.rmSync(home, {recursive: true});
 });
 

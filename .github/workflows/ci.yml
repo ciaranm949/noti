@@ -34,6 +34,20 @@ jobs:
           name: dist
           retention-days: 1
           path: dist/*
+      - uses: browser-actions/setup-firefox@v1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Selenium
+        run: python -m pip install --disable-pip-version-check selenium==4.54.0
+      - name: Test Firefox WebExtension in Firefox
+        run: |
+          echo '127.0.0.1 mail.google.com' | sudo tee -a /etc/hosts
+          certificate_dir="$(mktemp -d)"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout "$certificate_dir/key.pem" -out "$certificate_dir/certificate.pem" \
+            -subj '/CN=mail.google.com' -addext 'subjectAltName=DNS:mail.google.com'
+          make firefox-test CERTIFICATE="$certificate_dir/certificate.pem" KEY="$certificate_dir/key.pem"
 
   shell-test:
     # Runs the extension in a real headless GNOME Shell 46 and clicks it.

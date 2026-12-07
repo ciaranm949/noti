@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Privacy policy: Noti for Chrome</title>
+<title>Privacy policy: Noti browser add-ons</title>
 <meta name="description" content="What the Noti for Chrome extension reads, where it sends it and what it stores. It sends everything only to the Noti app on the same computer.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="noti.svg" type="image/svg+xml">
@@ -29,10 +29,10 @@
 
 <main id="main">
 <article class="prose wrap">
-  <h1>Privacy policy: Noti for Chrome</h1>
-  <p class="meta">Applies to Noti for Chrome and the Noti app it works with.</p>
+  <h1>Privacy policy: Noti browser add-ons</h1>
+  <p class="meta">Applies to Noti for Chrome, Noti for Firefox and the Noti app they work with.</p>
 
-  <p>Noti for Chrome sends everything it reads only to the Noti app on the same computer, at <code>127.0.0.1</code>. It sends nothing to any server, and the developer receives no data. It has no account, no analytics and no advertising.</p>
+  <p>Both add-ons send their readings to the Noti app on the same computer, at <code>127.0.0.1</code>. The developer receives no data. The add-ons have no account, analytics or advertising.</p>
 
   <h2>What the extension reads</h2>
   <ul>
@@ -46,10 +46,10 @@
   <p>The extension sends these readings only to the Noti app on the same computer, at <code>http://127.0.0.1:47821</code>. Noti keeps the latest reading of each service in memory and shows it in the widget. It may also show a meeting title and location, or a caller's name, in a desktop notification on your computer, which you can turn off in Noti's settings. The extension does not sell, share or transfer data to anyone.</p>
 
   <h2>What is stored</h2>
-  <p>The extension keeps each open tab's latest reading in Chrome's session storage, which Chrome clears when the browser closes, and removes a tab's reading when the tab closes. It stores one more value, the Noti version it last tried to update for, in local storage. It stores nothing else and keeps no history.</p>
+  <p>The add-on keeps each open tab's latest reading in session storage. The browser clears it when it closes, and the add-on removes a tab's reading when the tab closes. Noti for Chrome also stores the Noti version it last tried to update for. Noti for Firefox cannot run in private windows.</p>
 
   <h2>Permissions</h2>
-  <p>The extension asks for access to the Teams, Outlook, Gmail, Slack, Discord, WhatsApp Web and Telegram Web sites listed in its manifest, and to the Noti app on <code>127.0.0.1</code>, so it can read the counts above. It uses the <code>tabs</code> permission to find those tabs and bring one forward, <code>alarms</code> to keep reporting while Chrome suspends it, and <code>storage</code> for the readings above.</p>
+  <p>The extension asks for access to the Teams, Outlook, Gmail, Slack, Discord, WhatsApp Web and Telegram Web sites listed in its manifest, and to the Noti app on <code>127.0.0.1</code>, so it can read the counts above. It uses the <code>tabs</code> permission to find those tabs and bring one forward, <code>alarms</code> to keep reporting when the browser suspends its background script, and <code>storage</code> for the readings above.</p>
 
   <h2>The Noti app</h2>
   <p>The Noti app runs on your computer and talks directly to the services you connect in it. It also asks Open-Meteo for the weather, sending only the coordinates of the place you chose, and asks GitHub for new releases of itself. Credentials are kept in a file only you can read. The <a href="https://github.com/ciaranm949/noti/blob/main/SECURITY.md">security notes</a> have more.</p>

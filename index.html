@@ -105,6 +105,7 @@
     <button type="button" class="chip" role="tab" id="t-windows" data-panel="p-windows" aria-controls="p-windows" aria-selected="false" tabindex="-1">Windows</button>
     <button type="button" class="chip" role="tab" id="t-linux" data-panel="p-linux" aria-controls="p-linux" aria-selected="false" tabindex="-1">Linux</button>
     <button type="button" class="chip" role="tab" id="t-chrome" data-panel="p-chrome" aria-controls="p-chrome" aria-selected="false" tabindex="-1">Chrome</button>
+    <button type="button" class="chip" role="tab" id="t-firefox" data-panel="p-firefox" aria-controls="p-firefox" aria-selected="false" tabindex="-1">Firefox</button>
   </div>
 
   <div class="panel" id="p-macos" role="tabpanel" aria-labelledby="t-macos">
@@ -147,6 +148,22 @@
     <p>The extension lets Noti read Teams, Outlook, Gmail, Slack, Discord, WhatsApp Web and Telegram Web in Chrome. Without it Noti still reads the Teams and Outlook desktop apps. It sends what it reads only to Noti on 127.0.0.1.</p>
     <div class="guide"><h3>Load it</h3><p>The easy way is in Noti: open Settings, then Integrations, then the Chrome page. By hand:</p>
       <ol><li>Download the zip above and unzip it.</li><li>Open <code>chrome://extensions</code> and turn on Developer mode.</li><li>Choose Load unpacked and select the unzipped folder.</li><li>With Noti running, reload your Teams or Outlook tab.</li></ol></div>
+  </div>
+
+  <div class="panel" id="p-firefox" role="tabpanel" aria-labelledby="t-firefox">
+    <div class="card">
+      <div class="field"><div class="label">Noti for Firefox<small class="fname">noti-firefox-extension.zip</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest/download/noti-firefox-extension.zip" data-asset="noti-firefox-extension.zip">Download ZIP</a></div>
+    </div>
+    <div class="guide"><h3>Load the temporary add-on</h3>
+      <p>Use Firefox 140 or later on desktop and Noti 0.5.29 or later on the same computer. The Mozilla Add-ons listing is awaiting review.</p>
+      <ol>
+        <li>Download the ZIP and keep it zipped.</li>
+        <li>In Firefox, open <code>about:debugging#/runtime/this-firefox</code>.</li>
+        <li>Choose <strong>Load Temporary Add-on</strong> and select the ZIP.</li>
+        <li>With Noti running, reload your Teams, Outlook, or other supported web app tabs.</li>
+      </ol>
+      <p>Firefox removes temporary add-ons when it restarts. Repeat these steps to load it again.</p>
+    </div>
   </div>
 
   <p class="release" data-release>Every build is on the <a href="https://github.com/ciaranm949/noti/releases/latest">releases page</a>, with a SHA256SUMS file.</p>

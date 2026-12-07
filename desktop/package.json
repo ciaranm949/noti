@@ -39,7 +39,6 @@
       "shared/icons/**",
       "assets/**",
       "package.json",
-      "shared/shell/**",
       "native/caret.ps1",
       "native/caret.py",
       "native/fullscreen.ps1",
@@ -109,7 +108,6 @@
       "cli.js",
       "lib/**",
       "shared/core/**",
-      "shared/shell/**",
       "native/**"
     ],
     "linux": {

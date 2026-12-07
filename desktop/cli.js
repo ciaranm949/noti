@@ -20,9 +20,8 @@ const USAGE = `Usage:
   noti list
   noti connect ${APPS.join('|')}
   noti disconnect ${APPS.join('|')}
-  noti shell-hook bash|zsh|fish|powershell   (prints a script that reports builds and scripts)
-  noti setup [status|run|shell|no-shell]   (sets Noti up: hooks, terminal hook)
-  noti uninstall-cleanup   (removes the hooks and terminal hook; installers run it)
+  noti setup [status|run|no-shell]   (run connects the installed agents; no-shell removes the old terminal hook)
+  noti uninstall-cleanup   (removes the hooks and the old terminal hook; installers run it)
 
 Statuses: ${STATUSES.join(', ')}. A done or failed job shows in Noti until
 you click it, and clears itself after a day.`;
@@ -144,20 +143,14 @@ function compact(object) {
 }
 
 // Does every setup step that needs no question: connects the installed
-// agents that are not connected, and adds the terminal hook. Returns what it did.
-export async function setupRun({home = os.homedir(), env = process.env, platform = process.platform} = {}) {
-    const {currentShell, setShell, shellInstalled} = await import('./lib/setup.js');
+// agents that are not connected. Returns what it did.
+export async function setupRun({home = os.homedir(), platform = process.platform} = {}) {
     const done = [];
     for (const app of APPS) {
         if (fs.existsSync(path.join(home, ...HOOK_APPS[app].dir)) && !hooksConnected(app, home)) {
             setHooks(app, true, {home, platform});
             done.push(`connected ${app}`);
         }
-    }
-    const plan = currentShell(home, env, platform);
-    if (plan && !shellInstalled(plan)) {
-        setShell(true, plan);
-        done.push('added the terminal hook');
     }
     return done;
 }
@@ -172,6 +165,10 @@ export async function main(argv) {
         const {options, rest} = parseOptions(args, ['title', 'title-b64', 'status', 'detail', 'url', 'ttl', 'source', 'started']);
         if (rest.length !== 1)
             throw new Error('set needs one job ID');
+        // Terminals opened before 0.5.32 still run the old hook, which is no
+        // longer a way to make a job.
+        if (options.source === 'shell' || options.source === 'process')
+            return 0;
         // A title that quotes and cmd operators cannot garble: base64 in
         // --title-b64, or the NOTI_TITLE variable when --title is NOTI_TITLE_ENV.
         if (options['title-b64'] !== undefined)
@@ -182,9 +179,7 @@ export async function main(argv) {
         if (!STATUSES.includes(status))
             throw new Error(`status must be one of ${STATUSES.join(', ')}`);
         const job = compact({id: rest[0], title: options.title, status, detail: options.detail, url: options.url,
-            ttl: options.ttl === undefined ? undefined : Number(options.ttl),
-            // From the shell hooks: Noti decides which commands are jobs.
-            source: options.source, started: options.started === undefined ? undefined : Number(options.started)});
+            ttl: options.ttl === undefined ? undefined : Number(options.ttl)});
         if (options.quiet)
             job.notify = false;
         return await sendJob(job) ? 0 : 1;
@@ -254,21 +249,19 @@ export async function main(argv) {
     }
     if (command === 'setup') {
         const what = args[0] ?? 'status';
-        const {currentShell, setShell, shellInstalled} = await import('./lib/setup.js');
+        const {setShell} = await import('./lib/setup.js');
         if (what === 'status') {
-            const plan = currentShell();
             console.log(JSON.stringify({
                 ...Object.fromEntries(APPS.map(app => [app, {
                     installed: fs.existsSync(path.join(os.homedir(), ...HOOK_APPS[app].dir)), connected: hooksConnected(app),
                 }])),
-                shell: {shell: plan?.shell ?? null, file: plan?.file ?? null, installed: shellInstalled(plan)},
             }));
         } else if (what === 'run') {
             console.log(JSON.stringify(await setupRun()));
-        } else if (what === 'shell' || what === 'no-shell') {
-            setShell(what === 'shell');
+        } else if (what === 'no-shell') {
+            setShell(false);
         } else {
-            throw new Error('setup takes status, run, shell or no-shell');
+            throw new Error('setup takes status, run or no-shell');
         }
         return 0;
     }
@@ -283,11 +276,9 @@ export async function main(argv) {
         return problems.length ? 1 : 0;
     }
     if (command === 'shell-hook') {
-        if (!['bash', 'zsh', 'fish', 'powershell'].includes(args[0]))
-            throw new Error('shell-hook needs bash, zsh, fish or powershell');
-        const here = path.dirname(fileURLToPath(import.meta.url));
-        const file = args[0] === 'powershell' ? 'noti.ps1' : `noti.${args[0]}`;
-        process.stdout.write(fs.readFileSync(path.join(here, 'shared', 'shell', file), 'utf8'));
+        // Kept so the line an older Noti added to a shell's startup file still
+        // runs. Noti no longer watches your terminal: use `noti run -- COMMAND`.
+        console.log('# Noti no longer tracks terminal commands by itself. Use: noti run -- COMMAND');
         return 0;
     }
     if (command === 'hook') {

@@ -72,16 +72,6 @@ export async function readSystem() {
     return {battery: await battery(), disks: disks(), vpn: await vpns()};
 }
 
-// The process list as lines of "PID PPID AGE COMMAND", for the build watcher.
-export async function readProcesses() {
-    if (process.platform === 'win32') {
-        return run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-            '$now = Get-Date; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine } | ForEach-Object { ' +
-            '"$($_.ProcessId) $($_.ParentProcessId) $([int]($now - $_.CreationDate).TotalSeconds) $($_.CommandLine)" }'], {timeout: 20});
-    }
-    return run('ps', ['-axww', '-o', 'pid=,ppid=,etime=,command='], {timeout: 10});
-}
-
 export async function readReminders(script) {
     return run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', script], {timeout: 60});
 }

@@ -47,24 +47,15 @@ with tempfile.TemporaryDirectory() as home:
     codex = json.loads((home / '.codex' / 'hooks.json').read_text())
     assert len(codex['hooks']['PreToolUse']) == 1 and 'UserPromptSubmit' not in codex['hooks']
 
-# The terminal hook goes into the shell's startup file and comes out again.
+# The terminal hook an older Noti added comes out of the shell's startup file.
 with tempfile.TemporaryDirectory() as home:
     home = pathlib.Path(home)
     rc = home / '.zshrc'
-    rc.write_text('export A=1\n')
+    rc.write_text('export A=1\n\n# >>> noti shell hook >>>\neval "$(noti shell-hook zsh)"\n# <<< noti shell hook <<<\n')
     env = {**os.environ, 'HOME': str(home), 'SHELL': '/bin/zsh', 'ZDOTDIR': ''}
-
-    def setup(*args):
-        return subprocess.run([sys.executable, str(cli), 'setup', *args], env=env, check=True, capture_output=True, text=True).stdout
-
-    assert json.loads(setup('status'))['shell']['installed'] is False
-    setup('shell')
-    setup('shell')
-    text = rc.read_text()
-    assert text.count('noti shell hook >>>') == 1 and 'export A=1\n' in text, text
-    assert json.loads(setup('status'))['shell']['installed'] is True
-    setup('no-shell')
+    subprocess.run([sys.executable, str(cli), 'setup', 'no-shell'], env=env, check=True, capture_output=True, text=True)
     assert rc.read_text() == 'export A=1\n', repr(rc.read_text())
+    assert 'shell' not in json.loads(subprocess.run([sys.executable, str(cli), 'setup', 'status'], env=env, check=True, capture_output=True, text=True).stdout)
 
 # The tricky inputs below use the JS code (core/) as the reference behaviour.
 root = pathlib.Path(__file__).resolve().parent.parent
@@ -134,18 +125,19 @@ with tempfile.TemporaryDirectory() as home:
     out = run_cli(home, 'setup', 'run', check=False, extra_env={'PATH': '/usr/bin:/bin'})
     assert out.returncode == 1 and 'connect claude' in out.stderr, (out.returncode, out.stderr)
     done = json.loads(out.stdout)
-    assert 'connected codex' in done and 'added the terminal hook' in done and 'connected claude' not in done, done
+    assert 'connected codex' in done and 'connected claude' not in done, done
     assert (home / '.claude' / 'settings.json').read_text() == '[1]'
-    assert 'noti shell hook >>>' in (home / '.zshrc').read_text()
+    assert 'noti shell hook >>>' not in (home / '.zshrc').read_text()
     # Truly malformed JSON too.
     (home / '.claude' / 'settings.json').write_text('{oops')
     out = run_cli(home, 'setup', 'run', check=False)
     assert out.returncode == 1 and out.stdout.strip() == '[]' or 'connect claude' in out.stderr, out
 
-# The shell block is the one core/shellsetup.js writes, and orphan markers are handled the same way.
+# Removing the block follows core/shellsetup.js, orphan markers included.
 shell_cases = {
     'plain': 'export A=1\n',
     'orphan start': '# >>> noti shell hook >>>\nexport A=1\n',
+    'a block': 'export A=1\n\n# >>> noti shell hook >>>\nline\n# <<< noti shell hook <<<\ny\n',
     'orphan start before block': '# >>> noti shell hook >>>\nx\n# >>> noti shell hook >>>\nline\n# <<< noti shell hook <<<\ny\n',
     'end before start': '# <<< noti shell hook <<<\nexport A=1\n# >>> noti shell hook >>>\n',
     'empty': '',
@@ -157,14 +149,8 @@ for shell in ('zsh', 'bash', 'fish'):
             plan = {'zsh': home / '.zshrc', 'bash': home / ('.bash_profile' if sys.platform == 'darwin' else '.bashrc'), 'fish': home / '.config' / 'fish' / 'conf.d' / 'noti.fish'}[shell]
             plan.parent.mkdir(parents=True, exist_ok=True)
             plan.write_text(text)
-            extra = {'SHELL': f'/bin/{shell}'}
-            run_cli(home, 'setup', 'shell', extra_env=extra)
-            installed = plan.read_text()
-            want = js("console.log(JSON.stringify(s.withBlock(a[0], a[1])));", text, shell)
-            assert installed == want, (shell, name, installed, want)
-            assert '2>/dev/null' in installed or name == 'orphan start before block'
-            run_cli(home, 'setup', 'no-shell', extra_env=extra)
-            want = js("console.log(JSON.stringify(s.withoutBlock(a[0])));", installed)
+            run_cli(home, 'setup', 'no-shell', extra_env={'SHELL': f'/bin/{shell}'})
+            want = js("console.log(JSON.stringify(s.withoutBlock(a[0])));", text)
             assert plan.read_text() == want, (shell, name, plan.read_text(), want)
 
 # noti run keeps its options, and a title may start with a dash.

@@ -71,7 +71,7 @@ jobs:
         run: |
           export ELECTRON_RUN_AS_NODE=1 HOME="$(mktemp -d)"
           cli=dist/linux-unpacked/resources/app.asar.unpacked/cli.js
-          dist/linux-unpacked/noti "$cli" shell-hook zsh | grep -q precmd
+          dist/linux-unpacked/noti "$cli" shell-hook zsh | grep -q "noti run"
           dist/linux-unpacked/noti "$cli" setup status
       - name: Add to the release
         env:

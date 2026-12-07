@@ -84,7 +84,7 @@ export const CATALOG = [
     {key: 'rex', page: 'agents', name: 'Rex', icon: 'agents', category: 'agents', platforms: ['darwin', 'win32'],
         about: 'If you use Rex: the coding agents that report their status in its terminals.', words: 'agents rex superlogical terminal sessions ai multiplexer'},
     {key: 'terminal', page: 'jobs', name: 'Jobs', icon: 'jobs', category: 'agents',
-        about: 'Builds, tests and Python scripts from your terminal, then whether they passed, and anything you report with the noti command.', words: 'terminal commands shell zsh bash fish powershell jobs noti command scripts builds tests python make npm cargo'},
+        about: 'Commands you start on purpose with noti run, and anything a script reports with the noti command, then whether they passed.', words: 'terminal commands shell jobs noti run command scripts builds tests'},
     {key: 'ticktick', page: 'ticktick', name: 'TickTick', icon: 'tasks', category: 'tasks',
         about: 'Tasks due today, and overdue ones.', words: 'todo to do tasks lists'},
     {key: 'todoist', page: 'todoist', name: 'Todoist', icon: 'tasks', category: 'tasks',

@@ -74,7 +74,6 @@ for file in "$root/gnome-extension/noti-cli.py" "$root/tools/shell-test/gallery.
 done
 background "Python CLI tests" python3 -I "$root/scripts/test-cli.py"
 background "More Python CLI tests" python3 -I "$root/scripts/test-cli-more.py"
-background "Shell hook test" sh "$root/scripts/test-shell-hook.sh"
 
 echo "JSON"
 for file in "$root/gnome-extension/metadata.json" "$root/chrome-extension/manifest.json" "$root/desktop/package.json"; do

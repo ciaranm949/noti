@@ -296,7 +296,7 @@ test('jobs: a posted job shows in the Jobs row and listing, and finishing it not
     assert.equal(model.onJobs('GET')[1].length, 1);
     model.onJobs('POST', {id: 'build', status: 'done', detail: 'ok in 3s'});
     model.onJobs('POST', {id: 'build', status: 'done', detail: 'ok in 3s'});
-    assert.deepEqual(notes.map(n => [n.title, n.body]), [['Build finished', 'ok in 3s']]);
+    assert.deepEqual(notes.map(n => [n.title, n.body]), [['Build finished', 'ok in 3s · took 0s']]);
     assert.equal(model.jobs.get('build').title, 'Build');
 }));
 
@@ -321,51 +321,37 @@ test('{"clear": id} removes a job, and clearing an unknown one is fine', () => w
     assert.equal(model.jobs.size, 0);
 }));
 
-test('a terminal build shows, a dev server does not, and the Jobs settings are used', () => withModel({}, ({model, notes}) => {
+test('only jobs you start on purpose are kept: the old terminal hook and process watcher reports are ignored', () => withModel({}, ({model}) => {
     const now = Math.floor(Date.now() / 1000);
-    model.onJobs('POST', {id: 'shell-1-1', title: 'npm run dev', source: 'shell', started: now - 60, notify: false});
-    model.onJobs('POST', {id: 'shell-1-2', title: 'cargo build', source: 'shell', started: now - 60, notify: false});
+    // Terminals opened before 0.5.32 still run the old hook, which reported by itself.
+    assert.deepEqual(model.onJobs('POST', {id: 'shell-1-2', title: 'cargo build', source: 'shell', started: now - 60}), [200, {ok: true}]);
+    model.onJobs('POST', {id: 'shell-1-3', title: 'cargo build', status: 'done'});
+    model.onJobs('POST', {id: 'proc-9', title: 'make', source: 'process'});
     model.refresh();
-    assert.deepEqual([...model.jobs.keys()], ['shell-1-2']);
+    assert.deepEqual([...model.jobs.keys()], []);
+    assert.equal(model.rows.jobs.visible, false);
+    // A job from noti run or noti set is kept.
+    model.onJobs('POST', {id: 'run-1', title: 'cargo build', status: 'working'});
+    model.refresh();
+    assert.deepEqual([...model.jobs.keys()], ['run-1']);
     assert.equal(model.rows.jobs.visible, true);
-    model.config.jobs = {...model.config.jobs, notify: 'failed'};
-    model.onJobs('POST', {id: 'shell-1-2', title: 'cargo build', status: 'done', source: 'shell', started: now - 60});
-    assert.deepEqual(notes, []);
-    assert.match(model.jobs.get('shell-1-2').detail, /^took 1m/);
 }));
 
-let lines = '';
-test('a build another program runs shows while it runs and ends as ended; the hook shell keeps its own', async () => {
-    const ctx = makeModel({readers: {readProcesses: async () => lines}});
-    const {model, notes} = ctx;
-    try {
-        const t = Math.floor(Date.now() / 1000);
-        // Fake process lists: Qt Creator runs make; a shell with the hook runs cargo.
-        const list = age => [
-            '1 0 99999 /sbin/launchd', `10 1 900 /Applications/Qt Creator.app/qtcreator`, `11 10 ${age} /usr/bin/make -j8`,
-            '20 1 900 -zsh', `21 20 ${age} cargo build`,
-        ].join('\n');
-        lines = list(30);
-        model.onJobs('POST', {id: 'shell-20-1', title: 'cargo build', source: 'shell', started: t - 30, notify: false});
-        await model.pollProcesses();
-        const ids = [...model.jobs.keys()].filter(id => id.startsWith('proc-'));
-        assert.equal(ids.length, 1);
-        assert.equal(model.jobs.get(ids[0]).status, 'working');
-        assert.equal(model.jobs.get(ids[0]).title, '/usr/bin/make -j8');
-        lines = list(30).split('\n').filter(l => !/^(11|21) /.test(l)).join('\n');
-        await model.pollProcesses();
-        assert.equal(model.jobs.get(ids[0]).status, 'done');
-        assert.match(model.jobs.get(ids[0]).detail, /^ended · took/);
-        assert.deepEqual(notes.map(n => n.title), ['/usr/bin/make -j8 finished']);
-        model.config.jobs.watch = false;
-        lines = list(30);
-        await model.pollProcesses();
-        assert.equal([...model.jobs.keys()].filter(id => id.startsWith('proc-')).length, 1);
-    } finally {
-        dispose(model);
-    }
-}
-);
+test('a finished job says how long it took, and the notify setting decides which finishes notify', () => withModel({}, ({model, notes}) => {
+    model.config.jobs = {...model.config.jobs, notify: 'failed'};
+    model.onJobs('POST', {id: 'a', title: 'Build', status: 'working'});
+    model.jobs.get('a').started -= 75000;
+    model.onJobs('POST', {id: 'a', status: 'done'});
+    assert.deepEqual(notes, []);
+    assert.match(model.jobs.get('a').detail, /^took 1m 1[56]s$/);
+    model.onJobs('POST', {id: 'b', title: 'Deploy', status: 'working'});
+    model.onJobs('POST', {id: 'b', status: 'failed', detail: 'exit code 2'});
+    assert.deepEqual(notes.map(n => n.title), ['Deploy failed']);
+    model.config.jobs = {...model.config.jobs, notify: 'off'};
+    model.onJobs('POST', {id: 'c', status: 'working'});
+    model.onJobs('POST', {id: 'c', status: 'failed'});
+    assert.equal(notes.length, 1);
+}));
 
 test('a double click on Jobs clears finished jobs and leaves the list as it was; so does Clear finished', () => withModel({}, ({model}) => {
     model.onJobs('POST', {id: 'a', status: 'done'});

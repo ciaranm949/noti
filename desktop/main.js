@@ -19,7 +19,7 @@ import {Agents} from './lib/agents.js';
 import {Herdr} from './lib/herdr.js';
 import {Multiplexer} from './lib/multiplexers.js';
 import {MULTIPLEXER_CHOICES, chosenMultiplexer, effectiveMultiplexerSetting, multiplexersFor} from './shared/core/multiplexers.js';
-import {currentShell, ghToken, profileBlocked, setShell, shellInstalled} from './lib/setup.js';
+import {currentShell, ghToken, shellInstalled} from './lib/setup.js';
 import {Model, PORT} from './lib/model.js';
 import {Server} from './lib/server.js';
 import {DEFAULT_SETTINGS, SHORTCUTS, Settings} from './lib/settings.js';
@@ -1475,10 +1475,8 @@ class NotiApp {
             if (mux)
                 return mux.missing ? card(item, 'not installed', 'missing') : card(item, mux.running ? 'running' : 'installed', 'on');
             if (item.key === 'terminal') {
-                const state = this.setupItems().find(i => i.key === 'shell')?.state;
-                if (state === 'unavailable')
-                    return card(item, 'not available', 'missing');
-                return card(item, state === 'done' ? 'connected' : 'set up');
+                const state = this.setupItems().find(i => i.key === 'command')?.state;
+                return card(item, state === 'done' ? 'ready' : 'set up');
             }
             const [text] = this.model.integrationStatus(item.key);
             // The calendar is off until Outlook or a link is chosen.
@@ -1803,11 +1801,6 @@ class NotiApp {
             item('codex', 'Codex', 'Sessions report to Noti, also those of the ChatGPT app. Codex asks you to approve the hook once.',
                 !codex.installed ? 'unavailable' : (codex.connected ? 'done' : 'todo'), 'Codex is not installed.'),
             ...others,
-            this.profileBlocked
-                ? item('shell', 'Terminal commands', 'Builds, tests and Python scripts show in Jobs. PowerShell scripts are turned off on this computer, so setting this up allows them for your user (the RemoteSigned policy, as PowerShell 7 has) and adds the hook.',
-                    'todo', '', true)
-                : item('shell', 'Terminal commands', 'Builds, tests and Python scripts show in Jobs, then turn done or failed.',
-                    !plan ? 'unavailable' : (shellInstalled(plan) ? 'done' : 'todo'), 'Your shell is not zsh, bash, fish or PowerShell.'),
             item('command', 'The noti command', isMac ? 'Lets terminals and scripts report to Noti. macOS asks for your password to add it to /usr/local/bin.' : 'Lets terminals and scripts report to Noti.',
                 this.cliInstalled() || (isMac && shellInstalled(plan)) ? 'done' : 'todo', '', isMac),
             item('github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
@@ -1840,19 +1833,6 @@ class NotiApp {
                 this.model.changed();
             }
             return `${key} ${on ? 'connected' : 'disconnected'}`;
-        case 'shell':
-            // The launcher folder goes on the path inside the block, so no
-            // password is needed for /usr/local/bin.
-            if (on && this.profileBlocked) {
-                await allowPowerShellScripts();
-                this.profileBlocked = await profileBlocked();
-                if (this.profileBlocked)
-                    throw new Error('PowerShell scripts are still turned off, perhaps by your organisation');
-            }
-            if (on)
-                this.writeCliLauncher();
-            setShell(on, currentShell(), on && !isWindows && !this.cliInstalled() ? path.dirname(this.cliLauncher()) : '');
-            return on ? 'added the terminal hook' : 'removed the terminal hook';
         case 'command':
             if (on)
                 await this.installCli();
@@ -1884,14 +1864,10 @@ class NotiApp {
     }
 
     // Does every step that needs no decision from the user: connects
-    // Claude Code and Codex when installed, adds the terminal hook, and uses
+    // Claude Code and Codex when installed, and uses
     // the GitHub CLI's sign in. Runs once on a new install, and when asked.
     // Steps that need a password or a browser are left to the Setup page.
     async startSetup() {
-        this.profileBlocked = await profileBlocked();
-        // Earlier versions added the hook even where PowerShell cannot run it.
-        if (this.profileBlocked && shellInstalled())
-            setShell(false);
         this.updateHooks();
         if (!this.settings.get('autoSetup')) {
             this.settings.set('autoSetup', app.getVersion());
@@ -1926,11 +1902,10 @@ class NotiApp {
 
     async autoSetup({announce = false} = {}) {
         const done = [];
-        // Hooks, the terminal hook (its own folder goes on the path, so no
-        // password is needed) and the GitHub CLI's sign in. On Windows the
-        // command goes on the user's path instead, and on Linux it is linked
-        // into ~/.local/bin, so scripts and hooks outside a shell find it.
-        const quiet = isWindows ? [...HOOK_APP_KEYS, 'command', 'shell', 'github'] : [...HOOK_APP_KEYS, 'github', 'shell', ...(isLinux ? ['command'] : []), 'menu'];
+        // Hooks and the GitHub CLI's sign in. On Windows the noti command goes
+        // on the user's path, and on Linux it is linked into ~/.local/bin, so
+        // scripts and hooks outside a shell find it. On a Mac it needs a password.
+        const quiet = isWindows ? [...HOOK_APP_KEYS, 'command', 'github'] : [...HOOK_APP_KEYS, 'github', ...(isLinux ? ['command'] : []), 'menu'];
         for (const key of quiet) {
             const item = this.setupItems().find(i => i.key === key);
             if (item?.state !== 'todo' || item.ask)
@@ -2226,13 +2201,6 @@ function setMenuEntry(on) {
     }
     fs.mkdirSync(path.dirname(menuEntryFile()), {recursive: true});
     fs.writeFileSync(menuEntryFile(), `[Desktop Entry]\nType=Application\nName=Noti\nComment=A floating widget for what needs you\nExec=${startCommand()}\nIcon=${appIcon()}\nTerminal=false\nCategories=Utility;\n`);
-}
-
-// Windows PowerShell runs no scripts until allowed. RemoteSigned for the
-// user is what PowerShell 7 does by default.
-function allowPowerShellScripts() {
-    const exe = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    return run(exe, ['-NoProfile', '-NonInteractive', '-Command', 'Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force'], {timeout: 30});
 }
 
 // Linux has no login item API: an autostart entry does the same.

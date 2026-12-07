@@ -20,8 +20,6 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/sessions.js
 // @include core/multiplexers.js
 // @include core/ollama.js
-// @include core/shelljobs.js
-// @include core/processes.js
 // @include core/jobs.js
 // @include core/github.js
 // @include core/jenkins.js
@@ -328,8 +326,6 @@ export default class NotiWidget {
         this._chromeCommand = null;
         this._laters = {};
         // Builds other programs started, and the shells whose hook reports their own commands.
-        this._processJobs = new Map();
-        this._hookShells = new Set();
         this._agentPanes = [];
         this._subscribedSignature = null;
         // Before _loadConfig, which records a settings file it cannot read here.
@@ -338,8 +334,8 @@ export default class NotiWidget {
         this._http = new Soup.Session({timeout: 20});
         this._sessions = this._loadMap('sessions.json');
         this._jobs = this._loadMap('jobs.json');
-        // Terminal commands an older hook reported that are not jobs now.
-        if (dropUntrackedShellJobs(this._jobs, this._config.jobs))
+        // Jobs that 0.5.25 to 0.5.31 found by themselves are not jobs now.
+        if (dropAutoJobs(this._jobs))
             this._saveLater('jobs.json', this._jobs);
         this._hooks = Object.fromEntries(Object.keys(HOOK_PATHS).map(app => [app, false]));
         this._hooksOutdated = {...this._hooks};
@@ -2524,7 +2520,6 @@ export default class NotiWidget {
         this._every(WEATHER_POLL_SECONDS, () => this._pollWeather());
         this._every(300, () => this._pollMsTodo());
         this._every(ICS_POLL_SECONDS, () => this._pollCalendars());
-        this._every(5, () => this._pollProcesses());
         this._every(600, () => {
             const now = Date.now();
             if (forgetOldSessions(this._sessions, now))
@@ -2805,8 +2800,7 @@ export default class NotiWidget {
     }
 
     // The one time setup after an install: connects Claude Code and Codex
-    // when installed, adds the terminal hook to the shell's startup file and
-    // takes the GitHub token from the GitHub CLI. Then the welcome panel
+    // when installed and takes the GitHub token from the GitHub CLI. Then the welcome panel
     // shows what was done, with Undo, and offers the tour.
     async _autoSetup() {
         if (this._settings.get_string('auto-setup'))
@@ -2918,8 +2912,6 @@ export default class NotiWidget {
             item('codex', 'Codex', 'Sessions report to Noti, also those of the ChatGPT app. Codex asks you to approve the hook once.', hook(status.codex)),
             ...Object.keys(HOOK_PATHS).filter(app => app !== 'claude' && app !== 'codex').map(app =>
                 item(app, HOOK_NAMES[app], 'Sessions report to Noti, so you see which need you.', hook(status[app]))),
-            item('shell', 'Terminal commands', 'Builds, tests and Python scripts show in Jobs.',
-                !status.shell?.shell ? 'unavailable' : (status.shell.installed ? 'done' : 'todo')),
             item('github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
                 this._config.github.token ? 'done' : (status.gh?.available ? 'todo' : 'unavailable')),
             item('chrome', 'Chrome extension', 'Teams, Outlook, mail and chat tabs. Chrome takes it from a system policy, so this asks for your password.',
@@ -2932,8 +2924,6 @@ export default class NotiWidget {
         try {
             if (key in HOOK_PATHS)
                 await run(this._cliArgv(on ? 'connect' : 'disconnect', key), this._cancellable, 20);
-            else if (key === 'shell')
-                await run(this._cliArgv('setup', on ? 'shell' : 'no-shell'), this._cancellable, 20);
             else if (key === 'github')
                 await run(this._cliArgv('setup', 'github'), this._cancellable, 20);
             else if (key === 'chrome')
@@ -2996,7 +2986,7 @@ export default class NotiWidget {
                 for (const item of done) {
                     panel.add_child(row(new St.Label({text: '✓', style_class: 'noti-welcome-check', style: `color: ${t.ok};`, y_align: Clutter.ActorAlign.CENTER}),
                         label(item.name, 'noti-welcome-name'),
-                        [...Object.keys(HOOK_PATHS), 'shell'].includes(item.key) ? button('Undo', () => this._welcomeSetup(item.key, false)) : null));
+                        Object.keys(HOOK_PATHS).includes(item.key) ? button('Undo', () => this._welcomeSetup(item.key, false)) : null));
                 }
             }
             panel.add_child(label(todo.length > 0 ? 'A FEW THINGS NEED YOU' : 'NOTHING ELSE NEEDS YOU', 'noti-welcome-heading', t.dim));
@@ -3131,51 +3121,18 @@ export default class NotiWidget {
         this._reply(msg, 200, {ok: true});
     }
 
-    // Applies a job report from the endpoint or the process watcher. Returns
-    // an error text, or null.
+    // Applies a job report from the endpoint. Returns an error text, or null.
     _applyJob(input) {
-        const shell = /^shell-(\d+)-\d+$/.exec(input?.id ?? '');
-        if (shell) {
-            this._hookShells.add(Number(shell[1]));
-            if (this._hookShells.size > 500)
-                this._hookShells.delete(this._hookShells.values().next().value);
-        }
-        const {error, changed, notice, showIn} = reportJob(this._jobs, input, this._config.jobs, Date.now());
+        const {error, changed, notice} = reportJob(this._jobs, input, this._config.jobs, Date.now());
         if (error)
             return error;
         if (notice)
             this._notify(...notice);
-        // A terminal command shows once it has run long enough.
-        if (showIn > 0) {
-            this._later(`show-job-${input.id}`, showIn + 50, () => {
-                if (expireJobs(this._jobs, Date.now()))
-                    this._refresh();
-            });
-        }
         if (changed) {
             this._saveLater('jobs.json', this._jobs);
             this._refresh();
         }
         return null;
-    }
-
-    // Builds that other programs run, such as Qt Creator or VS Code tasks:
-    // read from the process list, and shown as jobs that end without a result.
-    async _pollProcesses() {
-        const options = {...JOBS_DEFAULTS, ...this._config?.jobs};
-        let list = [];
-        if (options.watch !== false) {
-            try {
-                list = parseProcesses(await run(['ps', '-axww', '-o', 'pid=,ppid=,etime=,command='], this._cancellable, 10));
-            } catch (_e) {
-                return;
-            }
-        }
-        const {started, ended} = watchProcesses(list, this._processJobs, options, this._hookShells, Date.now());
-        for (const job of started)
-            this._applyJob({...job, status: 'working', source: 'process', notify: false});
-        for (const job of ended)
-            this._applyJob({...job, status: 'done', detail: 'ended', source: 'process'});
     }
 
     // Clears done and failed jobs, from a double click on the Jobs row, its

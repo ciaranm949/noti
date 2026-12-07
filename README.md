@@ -223,7 +223,7 @@ Generated from `core/catalog.js`. Each one has its own page in Settings with a g
 - agent-deck (macOS, Linux): If you use agent-deck: the coding agents in its sessions.
 - cmux (macOS): If you use cmux: the coding agents its hooks report, and which need you.
 - Rex (macOS, Windows): If you use Rex: the coding agents that report their status in its terminals.
-- Jobs: Builds, tests and Python scripts from your terminal, then whether they passed, and anything you report with the noti command.
+- Jobs: Commands you start on purpose with `noti run`, and anything a script reports with the noti command, then whether they passed.
 
 **Tasks and projects**
 
@@ -296,7 +296,7 @@ To remove Noti, first run `noti disconnect APP` for each agent you connected (`c
 - **GNOME extension:** `./install.sh --uninstall` removes the extension, the Chrome policy and Noti's data, and keeps `~/.config/noti/config.json` until you delete it.
 - **Linux app:** `sudo apt remove noti` for the `.deb`, or delete the AppImage, `~/.config/autostart/noti.desktop`, `~/.local/share/applications/noti.desktop` and `~/.local/bin/noti`.
 
-On every system, remove the `# >>> noti shell hook >>>` block from your shell startup file, or run `noti setup no-shell` first.
+On every system, if an older Noti added a `# >>> noti shell hook >>>` block to your shell startup file, remove it, or run `noti setup no-shell` first.
 
 ## Licence
 

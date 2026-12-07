@@ -20,14 +20,13 @@ import {eventsBetween} from '../shared/core/ics.js';
 import {jenkinsUrls, parseJenkins} from '../shared/core/jenkins.js';
 import {WEB_APPS, parseWebAppEntry} from '../shared/core/webapps.js';
 import {PROVIDER_LIST, PROVIDERS, parseProvider, providerConfigured, providerError, runProvider} from '../shared/core/providers.js';
-import {JOBS_DEFAULTS, clearFinishedJobs, dropUntrackedShellJobs, expireJobs, reportJob, seeJob, summarizeJobs} from '../shared/core/jobs.js';
-import {parseProcesses, watchProcesses} from '../shared/core/processes.js';
+import {clearFinishedJobs, dropAutoJobs, expireJobs, reportJob, seeJob, summarizeJobs} from '../shared/core/jobs.js';
 import {MEETING_REMIND_MINUTES, MEETING_SOON_MINUTES, meetingWhen, upcomingMeetings} from '../shared/core/meetings.js';
 import {HOOK_ROUTES, SESSION_APPS, applyHookEvent, forgetOldSessions, herdrPanes, hookApp, hookPane, linkSessionsToHerdr, markSessionSeen, muxPanes, resolveCodexApp, seeSessionsInHerdr, summarizeApp} from '../shared/core/sessions.js';
 import {
     digestDue, digestText, dndActive, isSnoozed, mayAlert, mostUrgent, orderRows, pruneSnoozed, quietActive, snoozeEnd, waitingRows,
 } from '../shared/core/qol.js';
-import {readProcesses, readReminders, readSystem} from './localread.js';
+import {readReminders, readSystem} from './localread.js';
 import {REMINDERS_SCRIPT, droppedVpns, parseReminders, systemItems} from '../shared/core/localrows.js';
 import {
     MSTODO_DEVICE_URL, MSTODO_TOKEN_URL, mstodoDeviceBody, mstodoListsUrl, mstodoPollBody, mstodoRefreshBody, mstodoTasksUrl,
@@ -70,7 +69,7 @@ export class Model extends EventEmitter {
     // the Teams and Outlook desktop apps. host: notify, openUri, editConfig
     // and the other things only the Electron side can do.
     // offline skips the polled integrations, for the self-test.
-    constructor({settings, dir, version, desktop, herdr, agents, host, port = PORT, offline = false, readers = {readSystem, readReminders, readProcesses}}) {
+    constructor({settings, dir, version, desktop, herdr, agents, host, port = PORT, offline = false, readers = {readSystem, readReminders}}) {
         super();
         // How System and Reminders are read from this computer; tests give fakes.
         this.readers = readers;
@@ -85,10 +84,6 @@ export class Model extends EventEmitter {
         this.offline = offline;
         this.configPath = path.join(dir, 'config.json');
         this.timers = [];
-        // Builds other programs started, which the process watcher follows,
-        // and the shells whose hook reports their own commands.
-        this.processJobs = new Map();
-        this.hookShells = new Set();
         this.web = {teams: {open: false, count: 0, sections: [], call: null}, outlook: {open: false, count: 0, sections: [], call: null}};
         this.webSeen = 0;
         this.chromeVersion = null;
@@ -138,8 +133,8 @@ export class Model extends EventEmitter {
         this.glow = 0;
         this.actions = new Map();
         this.config = this.loadConfig();
-        // Terminal commands an older hook reported that are not jobs now.
-        if (dropUntrackedShellJobs(this.jobs, this.config.jobs))
+        // Jobs that 0.5.25 to 0.5.31 found by themselves are not jobs now.
+        if (dropAutoJobs(this.jobs))
             this.saveLater('jobs.json', this.jobs);
     }
 
@@ -166,7 +161,6 @@ export class Model extends EventEmitter {
                 this.every(120, () => this.pollReminders());
             this.every(POLLS.calendar, () => this.pollCalendars());
             this.every(UPDATE_CHECK_SECONDS, () => this.checkForUpdates());
-            this.every(process.platform === 'win32' ? 8 : 5, () => this.pollProcesses());
         }
         this.every(15, () => this.changed());
         this.every(60, () => this.dailyDigest());
@@ -486,48 +480,16 @@ export class Model extends EventEmitter {
     onJobs(method, input) {
         if (method === 'GET')
             return [200, summarizeJobs(this.jobs).jobs];
-        const shell = /^shell-(\d+)-\d+$/.exec(input?.id ?? '');
-        if (shell) {
-            this.hookShells.add(Number(shell[1]));
-            if (this.hookShells.size > 500)
-                this.hookShells.delete(this.hookShells.values().next().value);
-        }
-        const {error, changed, notice, showIn} = reportJob(this.jobs, input, this.config.jobs, Date.now());
+        const {error, changed, notice} = reportJob(this.jobs, input, this.config.jobs, Date.now());
         if (error)
             return [400, {error}];
         if (notice)
             this.host.notify(...notice);
-        // A terminal command shows once it has run long enough.
-        if (showIn > 0) {
-            this.timers.push(setTimeout(() => {
-                if (expireJobs(this.jobs, Date.now()))
-                    this.changed();
-            }, showIn + 50));
-        }
         if (changed) {
             this.saveLater('jobs.json', this.jobs);
             this.changed();
         }
         return [200, {ok: true}];
-    }
-
-    // Builds that other programs run, such as VS Code tasks or Qt Creator:
-    // read from the process list, and shown as jobs that end without a result.
-    async pollProcesses() {
-        const options = {...JOBS_DEFAULTS, ...this.config.jobs};
-        let list = [];
-        if (options.watch !== false) {
-            try {
-                list = parseProcesses(await this.readers.readProcesses());
-            } catch (_e) {
-                return;
-            }
-        }
-        const {started, ended} = watchProcesses(list, this.processJobs, options, this.hookShells, Date.now());
-        for (const job of started)
-            this.onJobs('POST', {...job, status: 'working', source: 'process', notify: false});
-        for (const job of ended)
-            this.onJobs('POST', {...job, status: 'done', detail: 'ended', source: 'process'});
     }
 
     // Clears done and failed jobs, from a double click on the Jobs row, its

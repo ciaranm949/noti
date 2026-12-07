@@ -1,3 +1,4 @@
+const extensionApi = globalThis.browser ?? chrome;
 // Reads unread counts from the page itself. The selectors are best effort
 // because Microsoft changes these pages often. Each reading logs how it was
 // found, so check the page console for "[noti]" when a count looks wrong.
@@ -121,7 +122,7 @@ function openSection(name) {
     console.debug(`[noti] open ${name}: ${button ? 'clicked' : 'not found'}`);
 }
 
-chrome.runtime.onMessage.addListener(message => {
+extensionApi.runtime.onMessage.addListener(message => {
     if (app === 'teams' && typeof message?.open === 'string')
         openSection(message.open);
 });
@@ -326,7 +327,7 @@ function tick() {
 // throws. Quietly do nothing then; the page needs a reload to read again.
 function report(message) {
     try {
-        chrome.runtime.sendMessage(message).catch(() => {});
+        extensionApi.runtime.sendMessage(message).catch(() => {});
     } catch (_e) {
         // Extension context invalidated.
     }

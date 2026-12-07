@@ -302,12 +302,14 @@ function wsOpen(port, {origin, host, path = '/events'} = {}) {
     });
 }
 
-test('WebSocket: only chrome-extension origins on /events with a local Host get in', async t => {
+test('WebSocket: only browser extension origins on /events with a local Host get in', async t => {
     const s = await boot();
     t.after(s.close);
-    const good = await wsOpen(s.port, {origin: 'chrome-extension://abcdef'});
-    assert.ok(good.ok);
-    good.ws.close();
+    for (const origin of ['chrome-extension://abcdef', 'moz-extension://9cc05d4d-a772-4eab-808e-484cd9aff674']) {
+        const good = await wsOpen(s.port, {origin});
+        assert.ok(good.ok, origin);
+        good.ws.close();
+    }
     for (const origin of ['https://evil.com', 'http://localhost:' + s.port, 'moz-extension://x', 'chrome-extension.evil.com', undefined]) {
         const r = await wsOpen(s.port, {origin});
         assert.equal(r.ok, false, `origin ${origin}`);

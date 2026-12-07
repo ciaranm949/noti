@@ -1,6 +1,6 @@
 // Noti's local server on 127.0.0.1, the same as the GNOME widget's:
-//   POST /state         reports from the Chrome extension
-//   GET  /events        a WebSocket the Chrome extension keeps open
+//   POST /state         reports from the browser extension
+//   GET  /events        a WebSocket the browser extension keeps open
 //   POST /hook/APP      hook events from Claude Code, Codex and the other agents
 //   POST /hook/APP/EVENT  the same, for agents whose payload does not name the event
 //   GET|POST /jobs      jobs from the noti command
@@ -13,6 +13,8 @@
 import http from 'node:http';
 
 import {WebSocketServer} from 'ws';
+
+import {isBrowserExtensionOrigin} from '../shared/core/webapps.js';
 
 const MAX_BODY = 1024 * 1024;
 const KEEPALIVE_MS = 20000;
@@ -48,7 +50,7 @@ export class Server {
                 } catch (_e) {
                     // Not a URL: refused below.
                 }
-                if (pathname !== '/events' || !origin.startsWith('chrome-extension://') || !this.hostOk(req)) {
+                if (pathname !== '/events' || !isBrowserExtensionOrigin(origin) || !this.hostOk(req)) {
                     socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
                     return;
                 }
@@ -83,7 +85,7 @@ export class Server {
             ws.send(JSON.stringify(command));
     }
 
-    // Sends text to every connected Chrome extension. Returns whether any got it.
+    // Sends text to every connected browser extension. Returns whether any got it.
     broadcast(text) {
         let sent = false;
         for (const ws of this.sockets) {

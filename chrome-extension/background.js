@@ -1,3 +1,5 @@
+const firefox = typeof globalThis.browser?.runtime.getBrowserInfo === 'function';
+const extensionApi = firefox ? globalThis.browser : chrome;
 const ENDPOINT = 'http://127.0.0.1:47821/state';
 const EVENTS = 'ws://127.0.0.1:47821/events';
 const PATTERNS = {
@@ -22,7 +24,7 @@ const PATTERNS = {
 
 // Service workers sleep, so per tab readings live in session storage.
 async function loadReadings() {
-    return (await chrome.storage.session.get('readings')).readings ?? {};
+    return (await extensionApi.storage.session.get('readings')).readings ?? {};
 }
 
 // A ringing tab reports every second, so an older call reading is stale,
@@ -49,7 +51,7 @@ async function report() {
     const readings = await loadReadings();
     const state = {};
     for (const [app, urls] of Object.entries(PATTERNS)) {
-        const tabs = await chrome.tabs.query({url: urls});
+        const tabs = await extensionApi.tabs.query({url: urls});
         let count = 0;
         let call = null;
         let sections = [];
@@ -70,7 +72,7 @@ async function report() {
         if (meetings)
             state[app].meetings = meetings;
     }
-    state.version = chrome.runtime.getManifest().version;
+    state.version = extensionApi.runtime.getManifest().version;
     let reply;
     try {
         // The custom header makes this request fail CORS preflight when a web
@@ -112,14 +114,14 @@ async function runCommand(command) {
             return;
         await focusTab(tab);
         if (command.openTeams)
-            chrome.tabs.sendMessage(tab.id, {open: command.openTeams}).catch(() => {});
+            extensionApi.tabs.sendMessage(tab.id, {open: command.openTeams}).catch(() => {});
     }
 }
 
 async function ringingTab() {
     const readings = await loadReadings();
     // Teams and WhatsApp Web can ring.
-    const tabs = await chrome.tabs.query({url: [...PATTERNS.teams, ...PATTERNS.whatsapp]});
+    const tabs = await extensionApi.tabs.query({url: [...PATTERNS.teams, ...PATTERNS.whatsapp]});
     return tabs.find(tab => typeof readings[tab.id]?.call === 'string' &&
         Date.now() - readings[tab.id].callAt < CALL_STALE_MS) ?? null;
 }
@@ -127,14 +129,14 @@ async function ringingTab() {
 // The open tab for Teams or Outlook with the most unread, or the first one.
 async function appTab(app) {
     const readings = await loadReadings();
-    const tabs = await chrome.tabs.query({url: PATTERNS[app]});
+    const tabs = await extensionApi.tabs.query({url: PATTERNS[app]});
     return [...tabs].sort((a, b) => (readings[b.id]?.count ?? 0) - (readings[a.id]?.count ?? 0))[0] ?? null;
 }
 
 // The Teams tab with the most unread, or the first one.
 async function teamsTab() {
     const readings = await loadReadings();
-    const tabs = await chrome.tabs.query({url: PATTERNS.teams});
+    const tabs = await extensionApi.tabs.query({url: PATTERNS.teams});
     return [...tabs].sort((a, b) => (readings[b.id]?.count ?? 0) - (readings[a.id]?.count ?? 0))[0] ?? null;
 }
 
@@ -166,8 +168,8 @@ function connect() {
 // The widget asks for this when its Teams row is clicked during a call, or a
 // Teams section is clicked in its list.
 async function focusTab(tab) {
-    await chrome.tabs.update(tab.id, {active: true});
-    await chrome.windows.update(tab.windowId, {focused: true});
+    await extensionApi.tabs.update(tab.id, {active: true});
+    await extensionApi.windows.update(tab.windowId, {focused: true});
 }
 
 // After Noti updates, the widget reports a newer version than this one.
@@ -177,20 +179,21 @@ async function focusTab(tab) {
 // version, so an extension loaded from a folder that never changes does not
 // reload forever.
 async function updateIfOutdated(widgetVersion) {
-    if (!widgetVersion || widgetVersion === chrome.runtime.getManifest().version)
+    if (firefox || !widgetVersion || widgetVersion === extensionApi.runtime.getManifest().version)
         return;
-    const {triedFor} = await chrome.storage.local.get('triedFor');
+    const {triedFor} = await extensionApi.storage.local.get('triedFor');
     if (triedFor === widgetVersion)
         return;
-    await chrome.storage.local.set({triedFor: widgetVersion});
-    if (chrome.runtime.getManifest().update_url)
-        chrome.runtime.requestUpdateCheck().catch(() => {});
+    await extensionApi.storage.local.set({triedFor: widgetVersion});
+    if (extensionApi.runtime.getManifest().update_url)
+        extensionApi.runtime.requestUpdateCheck().catch(() => {});
     else
-        chrome.runtime.reload();
+        extensionApi.runtime.reload();
 }
 
 // Chrome waits for an idle moment to apply an update unless told otherwise.
-chrome.runtime.onUpdateAvailable.addListener(() => chrome.runtime.reload());
+if (!firefox)
+    extensionApi.runtime.onUpdateAvailable.addListener(() => extensionApi.runtime.reload());
 
 // Changes to the stored readings run one after another, so two tabs
 // reporting together cannot overwrite each other.
@@ -199,12 +202,12 @@ function changeReadings(change) {
     writing = writing.then(async () => {
         const readings = await loadReadings();
         change(readings);
-        await chrome.storage.session.set({readings});
+        await extensionApi.storage.session.set({readings});
     }).catch(() => {});
     return writing;
 }
 
-chrome.runtime.onMessage.addListener((message, sender) => {
+extensionApi.runtime.onMessage.addListener((message, sender) => {
     // Only a content script in a supported page may report, and only what it should.
     if (!sender.tab || !message || !Object.hasOwn(PATTERNS, message.app))
         return;
@@ -217,7 +220,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 });
 
 // A closed tab's reading goes with it.
-chrome.tabs.onRemoved.addListener(id => {
+extensionApi.tabs.onRemoved.addListener(id => {
     changeReadings(readings => {
         delete readings[id];
     }).then(report);
@@ -228,13 +231,13 @@ async function reportForTab(tab) {
     if (isWatchedUrl(tab.url || tab.pendingUrl) || (await loadReadings())[tab.id])
         report();
 }
-chrome.tabs.onCreated.addListener(reportForTab);
-chrome.tabs.onUpdated.addListener((_id, change, tab) => {
+extensionApi.tabs.onCreated.addListener(reportForTab);
+extensionApi.tabs.onUpdated.addListener((_id, change, tab) => {
     if (change.url || change.status === 'complete')
         reportForTab(tab);
 });
-chrome.alarms.create('heartbeat', {periodInMinutes: 0.5});
-chrome.alarms.onAlarm.addListener(report);
-chrome.runtime.onStartup.addListener(report);
-chrome.runtime.onInstalled.addListener(report);
+extensionApi.alarms.create('heartbeat', {periodInMinutes: 0.5});
+extensionApi.alarms.onAlarm.addListener(report);
+extensionApi.runtime.onStartup.addListener(report);
+extensionApi.runtime.onInstalled.addListener(report);
 connect();

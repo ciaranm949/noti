@@ -98,7 +98,7 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" "$folder/SHA256SUMS" --clobber
           assets="$(gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name')"
           echo "$assets"
-          for pattern in 'shell-extension.zip$' 'noti-chrome-extension.zip$' 'win-x64.exe$' 'mac-arm64.dmg$' 'mac-x64.dmg$' 'mac-arm64.zip$' 'mac-x64.zip$' 'linux-x86_64.AppImage$' 'linux-arm64.AppImage$' 'linux-amd64.deb$' 'linux-arm64.deb$' '^SHA256SUMS$'; do
+          for pattern in 'shell-extension.zip$' 'noti-chrome-extension.zip$' 'noti-firefox-extension.zip$' 'win-x64.exe$' 'mac-arm64.dmg$' 'mac-x64.dmg$' 'mac-arm64.zip$' 'mac-x64.zip$' 'linux-x86_64.AppImage$' 'linux-arm64.AppImage$' 'linux-amd64.deb$' 'linux-arm64.deb$' '^SHA256SUMS$'; do
             echo "$assets" | grep -q "$pattern" || { echo "missing: $pattern" >&2; exit 1; }
           done
           gh release edit "$GITHUB_REF_NAME" --draft=false

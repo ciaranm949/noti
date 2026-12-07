@@ -67,3 +67,9 @@ test('App badges and Apple-only rows are offered only where they can be read', (
     assert.equal(rowAvailable('claude', 'linux'), true);
     assert.equal(rowAvailable('meeting', 'linux'), true);
 });
+
+test('Noti for Chrome opens from its Chrome Web Store page', async () => {
+    const {CHROME_EXTENSION_ID, CHROME_STORE_URL} = await import('../common.js');
+    assert.match(CHROME_EXTENSION_ID, /^[a-p]{32}$/);
+    assert.equal(CHROME_STORE_URL, `https://chromewebstore.google.com/detail/noti-for-chrome/${CHROME_EXTENSION_ID}`);
+});

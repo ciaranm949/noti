@@ -112,12 +112,6 @@
       "shared/shell/**",
       "native/**"
     ],
-    "extraResources": [
-      {
-        "from": "shared/chrome-extension",
-        "to": "chrome-extension"
-      }
-    ],
     "linux": {
       "target": [
         {

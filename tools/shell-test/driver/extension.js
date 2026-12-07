@@ -248,9 +248,7 @@ export default class ShotsDriver extends Extension {
         report(`typing test: ${await this._typingTest(ext, pointer, now)}`);
         report(`typing app test: ${await this._typingAppTest(ext)}`);
 
-        // Show a connected Chrome extension and a pending update in the menu.
-        ext._chromeVersion = ext._metadata['version-name'];
-        ext._chromePolicyOk = true;
+        // Show a pending update in the menu.
         ext._setUpdate('available', {latest: '9.9.9'});
         await shot('tray-icon', ext._indicator, 4);
         ext._indicator.menu.open(false);
@@ -268,11 +266,6 @@ export default class ShotsDriver extends Extension {
 
         await this._seenTest(ext);
         await this._trayTest(ext, shot);
-
-        // The widget packs a signed copy of the Chrome extension at start.
-        for (let i = 0; i < 50 && !/^[a-p]{32}$/.test(ext._chromeId ?? ''); i++)
-            await sleep(100);
-        report(`chrome pack test: ${/^[a-p]{32}$/.test(ext._chromeId ?? '') ? 'PASS' : 'FAIL'} (id=${ext._chromeId})`);
 
         await this._reloadTest();
     }

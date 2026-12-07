@@ -1099,7 +1099,7 @@ function addAppSections() {
                 }
                 if (spec.web) {
                     parts.push(el('h2', {}, desktop ? 'Or in Chrome' : 'Set up'), el('div', {class: 'card'},
-                        step('Connect Noti for Chrome', 'Reads the tab, so you need no account or token.', status.chrome,
+                        step('Connect Noti for Chrome', 'Reads the tab, so you need no account or token. Opens it in the Chrome Web Store.', status.chrome,
                             el('button', {class: 'action primary', textContent: 'Set up…', onclick: async () => {
                                 await act('chrome');
                                 refreshLater();

@@ -26,7 +26,7 @@ import {DEFAULT_SETTINGS, SHORTCUTS, Settings} from './lib/settings.js';
 import {PLACEMENT_SETTINGS, fetchText, run, which, widgetBounds, writePrivate} from './lib/util.js';
 import {windowColors} from './lib/windowcolors.js';
 import {brandColor, iconFor} from './shared/core/brands.js';
-import {DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
+import {CHROME_STORE_URL, DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
 import {HOOK_APPS, HOOK_APP_KEYS, hooksOutdated} from './shared/core/hooks.js';
 import {PROVIDER_LIST} from './shared/core/providers.js';
 import {ALERT_RULES, LAYOUTS, SNOOZES, assignShortcut, isSnoozed, moveRow, nextLayout, orderRows, rowShortcutName, shortcutRow} from './shared/core/qol.js';
@@ -77,9 +77,6 @@ const INTEGRATIONS = [
     ...PROVIDER_LIST.map(p => [p.key, p.name]),
     ['desktop', 'Teams and Outlook apps'],
 ];
-// The Chrome Web Store listing, once it is published. Until then the
-// extension is loaded from a folder in developer mode.
-const CHROME_STORE_URL = '';
 const selfTestDir = process.argv.find(a => a.startsWith('--self-test='))?.slice('--self-test='.length) ?? null;
 // --capture=FOLDER draws the README and store images from sample data (lib/capture.js).
 const captureDir = process.argv.find(a => a.startsWith('--capture='))?.slice('--capture='.length) ?? null;
@@ -224,7 +221,6 @@ class NotiApp {
             this.registerShortcuts();
             this.checkAccessibilityAfterUpdate();
             this.startSetup().catch(e => console.error(`noti: setup: ${e.message}`));
-            this.syncChromeFolder();
             this.refreshCliLauncher();
             // An update's old uninstaller on Windows can take the command away; put it back.
             if (isWindows && this.settings.get('cliWanted') && !fs.existsSync(this.cliLauncher()))
@@ -959,7 +955,6 @@ class NotiApp {
     menuTemplate() {
         const s = this.settings;
         const tray = this.isTray();
-        const chromeOutdated = this.model.webLive() && this.model.chromeVersion !== app.getVersion();
         const update = this.model.update;
         const notes = {
             idle: '', checking: ' · checking…', current: ' · up to date', available: ` · ${update.latest} available`,
@@ -984,7 +979,6 @@ class NotiApp {
                         : {label: source.name, submenu: Object.entries(SNOOZES).map(([kind, label]) => ({label, click: () => this.model.snooze(key, kind)}))})),
             },
             {type: 'separator'},
-            {label: 'Chrome extension is out of date: reload it in Chrome', enabled: false, visible: chromeOutdated},
             {label: `Version ${app.getVersion()}${notes[update.state] ?? ''}`, enabled: false},
             {
                 label: update.state === 'available' ? `Install update ${update.latest}` : 'Check for updates',
@@ -1668,7 +1662,7 @@ class NotiApp {
             item('github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
                 this.model.config.github.token ? 'done' : (which('gh') ? 'todo' : 'unavailable'),
                 'Install the GitHub CLI and run gh auth login, or add a token on the GitHub page.'),
-            item('chrome', 'Chrome extension', 'Teams, Outlook, mail and chat tabs.', this.model.webLive() ? 'done' : 'todo'),
+            item('chrome', 'Chrome extension', 'Teams, Outlook, mail and chat tabs. Opens the Chrome Web Store.', this.model.webLive() ? 'done' : 'todo'),
             item('login', 'Start at login', 'Noti starts with your computer.', openAtLogin() ? 'done' : 'todo'),
             ...(isMac ? [item('accessibility', 'Teams and Outlook counts', 'Noti reads their badges from the Dock, which macOS allows only once you turn Noti on under Accessibility.',
                 this.accessibilityTrusted() ? 'done' : 'todo', '', true)] : []),
@@ -1805,62 +1799,9 @@ class NotiApp {
         return done;
     }
 
-    // The Chrome extension, kept in the data folder so an update can refresh
-    // the files and the extension reloads itself from them.
-    chromeFolder() {
-        return path.join(this.dir, 'chrome-extension');
-    }
-
-    chromeSource() {
-        const packaged = path.join(process.resourcesPath, 'chrome-extension');
-        return app.isPackaged && fs.existsSync(packaged) ? packaged : path.join(here, 'shared', 'chrome-extension');
-    }
-
-    syncChromeFolder() {
-        const target = this.chromeFolder();
-        const version = file => {
-            try {
-                return JSON.parse(fs.readFileSync(path.join(file, 'manifest.json'), 'utf8')).version;
-            } catch (_e) {
-                return null;
-            }
-        };
-        if (version(target) === version(this.chromeSource()))
-            return;
-        fs.rmSync(target, {recursive: true, force: true});
-        fs.cpSync(this.chromeSource(), target, {recursive: true});
-    }
-
-    async setUpChrome() {
-        if (CHROME_STORE_URL) {
-            shell.openExternal(CHROME_STORE_URL);
-            return;
-        }
-        this.syncChromeFolder();
-        // The folder is in a hidden place (Library on a Mac, AppData on
-        // Windows), so its path goes on the clipboard to paste in Chrome's
-        // folder picker, and the folder itself is shown to drag instead.
-        const folder = this.chromeFolder();
-        clipboard.writeText(folder);
-        const pick = {
-            darwin: 'Click Load unpacked, press ⌘⇧G, paste and press Return, then click Select.',
-            win32: 'Click Load unpacked, paste into the address bar at the top of the window, press Enter, then click Select Folder.',
-        }[process.platform] ?? 'Click Load unpacked, press Ctrl+L, paste and press Enter, then click Select.';
-        const {response} = await dialog.showMessageBox({
-            type: 'info', title: 'Set up Noti for Chrome', message: 'Add Noti for Chrome',
-            detail: 'Noti reads Teams and Outlook in Chrome through its Chrome extension. Noti has copied the path of the extension\'s folder:\n\n' +
-                `${folder}\n\n` +
-                '1. In Chrome, open chrome://extensions and turn on Developer mode, at the top right.\n' +
-                `2. ${pick}\n\n` +
-                'Or drag the folder Noti shows you onto the extensions page. Leave the folder where it is: Chrome runs the extension from it, and Noti keeps it up to date.',
-            buttons: ['Open Chrome extensions', 'Show folder', 'Cancel'], defaultId: 0, cancelId: 2,
-        });
-        if (response === 0) {
-            openChromeExtensions();
-            shell.showItemInFolder(folder);
-        } else if (response === 1) {
-            shell.showItemInFolder(folder);
-        }
+    // Noti for Chrome comes from the Chrome Web Store, which keeps it up to date.
+    setUpChrome() {
+        shell.openExternal(CHROME_STORE_URL);
     }
 
     // The noti command. Noti runs cli.js with its own Node, so nothing else
@@ -2188,29 +2129,6 @@ function setOpenAtLogin(on) {
     }
     fs.mkdirSync(path.dirname(autostartFile()), {recursive: true});
     fs.writeFileSync(autostartFile(), `[Desktop Entry]\nType=Application\nName=Noti\nComment=A floating widget for what needs you\nExec=${startCommand()}\nIcon=${appIcon()}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`);
-}
-
-function openChromeExtensions() {
-    const url = 'chrome://extensions/';
-    if (isMac) {
-        run('/usr/bin/open', ['-a', 'Google Chrome', url]).catch(() => shell.openExternal('https://support.google.com/chrome_webstore/answer/2664769'));
-        return;
-    }
-    if (isLinux) {
-        for (const name of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {
-            const found = which(name);
-            if (found) {
-                spawn(found, [url], {detached: true, stdio: 'ignore'}).unref();
-                return;
-            }
-        }
-        return;
-    }
-    const candidates = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA]
-        .filter(Boolean).map(base => path.join(base, 'Google', 'Chrome', 'Application', 'chrome.exe'));
-    const chrome = candidates.find(file => fs.existsSync(file));
-    if (chrome)
-        spawn(chrome, [url], {detached: true, stdio: 'ignore'}).unref();
 }
 
 let noti = null;

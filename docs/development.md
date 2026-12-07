@@ -2,7 +2,7 @@
 
 ```
 gnome-extension/    GNOME Shell extension: extension.js (stable loader), widget.js (Noti itself),
-                    styles, icons, settings schema, Chrome packer and policy helper,
+                    styles, icons, settings schema, the old Chrome policy remover,
                     noti-cli.py (the noti command)
 core/               logic shared by the GNOME extension and the Windows and Mac app: rows,
                     sessions, jobs, GitHub, Jenkins, TickTick, calendars, themes and hooks,

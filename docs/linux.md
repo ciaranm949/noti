@@ -48,6 +48,6 @@ Use the `arm64` files on ARM computers. On Ubuntu 24.04 and later, AppArmor stop
 
 - **Start at login** writes `~/.config/autostart/noti.desktop`.
 - **Install noti command** links `noti` into `~/.local/bin`, with no password. The setup assistant adds that folder to your shell's path if needed.
-- **Chrome extension:** **Set up Chrome extension** opens `chrome://extensions` in Chrome or Chromium. Turn on Developer mode, choose **Load unpacked** and pick the folder Noti shows.
+- **Chrome extension:** **Set up Chrome extension** opens Noti for Chrome in the Chrome Web Store. Choose **Add to Chrome**; Chrome keeps it up to date.
 - **Wayland:** Noti runs through XWayland (when `DISPLAY` is set) so that it can place itself and stay on top. Without XWayland it starts on native Wayland, where compositors ignore a window's requested position and layer, so dragging, corner snapping, auto hide and the edge glow may not work, and global shortcuts may not register.
 - **No tray icon:** your desktop has no system tray. Install one (for example the AppIndicator extension on GNOME) or use the extension build.

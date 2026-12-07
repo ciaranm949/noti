@@ -171,11 +171,11 @@ async function focusTab(tab) {
 }
 
 // After Noti updates, the widget reports a newer version than this one.
-// Installed by Noti's Chrome policy, the extension asks Chrome to fetch the
-// new package from the widget now rather than hours later. Loaded by hand
-// from a folder, it reloads to pick up the new files in that folder. Each is
-// tried once per version, so an extension loaded from a folder that never
-// changes does not reload forever.
+// From the Chrome Web Store, the extension asks Chrome to look for the new
+// version now rather than hours later. Loaded by hand from a folder, it
+// reloads to pick up the new files in that folder. Each is tried once per
+// version, so an extension loaded from a folder that never changes does not
+// reload forever.
 async function updateIfOutdated(widgetVersion) {
     if (!widgetVersion || widgetVersion === chrome.runtime.getManifest().version)
         return;

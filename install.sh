@@ -14,8 +14,9 @@ herdr_install='curl -fsSL https://herdr.dev/install.sh | sh'
 old_uuid="ash-notify-widget@ash"
 old_target="$HOME/.local/share/gnome-shell/extensions/$old_uuid"
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/noti"
-chrome_out="$data_dir/chrome"
+# Versions before 0.5.27 installed Noti for Chrome through this policy.
 chrome_policy="/etc/opt/chrome/policies/managed/noti.json"
+chrome_store="https://chromewebstore.google.com/detail/noti-for-chrome/ollnjdlhjbpblgkdhgmbcjlnglibhpnj"
 
 assume_yes=false
 uninstall=false
@@ -126,11 +127,6 @@ hook_file() {
         opencode) echo "$HOME/.config/opencode/plugins/noti.js" ;;
         grok) echo "$HOME/.grok/hooks/noti.json" ;;
     esac
-}
-
-# Prints the extension ID, building the signed Chrome package if needed.
-chrome_id() {
-    python3 -I "$root/gnome-extension/chrome-pack.py" "$root/chrome-extension" "$chrome_out"
 }
 
 if $uninstall; then
@@ -311,16 +307,16 @@ elif ! $assume_yes && [ -t 0 ]; then
     fi
 fi
 
-if command -v google-chrome > /dev/null || command -v chromium > /dev/null || command -v chromium-browser > /dev/null; then
-    id="$(chrome_id)"
-    if [ -f "$chrome_policy" ] && grep -q "$id" "$chrome_policy"; then
-        say "Noti for Chrome is installed through Noti's Chrome policy"
-    elif ask "Install Noti for Chrome, for Teams and Outlook? It adds a Chrome policy, so it needs sudo."; then
-        sudo sh "$root/gnome-extension/chrome-policy.sh" install "$id"
-        say "Chrome installs Noti for Chrome from Noti within a minute of Noti running. Restart Chrome if it does not appear."
+if [ -f "$chrome_policy" ]; then
+    # The policy would keep installing the old copy, which Noti no longer serves.
+    if ask "An older Noti set up Chrome through a Chrome policy, which the Chrome Web Store version replaces. Remove it? It needs sudo."; then
+        sudo sh "$root/gnome-extension/chrome-policy.sh" remove
+        say "Removed. Add Noti for Chrome from the Chrome Web Store: $chrome_store"
     else
-        say "Skipped. Install it later from the tray menu: Install Chrome extension…"
+        say "Left in place. Remove it later with: sudo sh $root/gnome-extension/chrome-policy.sh remove"
     fi
+elif command -v google-chrome > /dev/null || command -v chromium > /dev/null || command -v chromium-browser > /dev/null; then
+    say "Noti for Chrome, for Teams and Outlook, is in the Chrome Web Store: $chrome_store"
 else
     warn "Chrome or Chromium not found, so the Teams and Outlook rows will use window titles only."
 fi

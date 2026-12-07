@@ -62,7 +62,7 @@ Everything is on the [releases page](https://github.com/ciaranm949/noti/releases
 | `Noti-VERSION-linux-x86_64.AppImage`, `Noti-VERSION-linux-arm64.AppImage` | Linux app, any distribution |
 | `Noti-VERSION-linux-amd64.deb`, `Noti-VERSION-linux-arm64.deb` | Linux app, Debian and Ubuntu |
 | `noti@ciaranm949.github.io.shell-extension.zip` | GNOME extension |
-| `noti-chrome-extension.zip` | Chrome extension, to load unpacked |
+| `noti-chrome-extension.zip` | Chrome extension, to load unpacked (Chrome users should add it from the Chrome Web Store) |
 | `SHA256SUMS` | Checksums for the files above |
 
 To verify a file by hand: `sha256sum -c --ignore-missing SHA256SUMS` on Linux, or `shasum -a 256 -c --ignore-missing SHA256SUMS` on macOS, in the folder with the download.

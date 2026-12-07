@@ -243,7 +243,6 @@ function firstProgram(names) {
 }
 
 const HERDR_INSTALL = 'curl -fsSL https://herdr.dev/install.sh | sh';
-const CHROME_POLICY = '/etc/opt/chrome/policies/managed/noti.json';
 // Each entry is a terminal and the arguments that make it run a command.
 const TERMINALS = [
     ['ptyxis', '--'],
@@ -375,7 +374,6 @@ export default class NotiWidget {
         this._buildIndicator();
         this._watchNotifications();
         this._startServer();
-        this._packChrome().catch(e => console.error(`noti: cannot pack the Chrome extension: ${e.message}`));
 
         // An old settings file with both on keeps click through.
         if (this._settings.get_boolean('ghost') && this._settings.get_boolean('auto-hide'))
@@ -2362,11 +2360,6 @@ export default class NotiWidget {
         this._shortcutMenu = keys;
 
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        // Shown only when the Chrome extension needs something.
-        this._statusItem = new PopupMenu.PopupMenuItem('', {reactive: false});
-        menu.addMenuItem(this._statusItem);
-
-        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this._versionItem = new PopupMenu.PopupMenuItem('', {reactive: false});
         menu.addMenuItem(this._versionItem);
         this._updateItem = new PopupMenu.PopupMenuItem('');
@@ -2388,9 +2381,6 @@ export default class NotiWidget {
             switches.ghost.setToggleState(this._settings.get_boolean('ghost'));
             switches.autohide.setToggleState(this._settings.get_boolean('auto-hide'));
             switches.dnd.setToggleState(this._settings.get_boolean('dnd'));
-            const outdated = this._webMode() === 'live' && this._chromeVersion !== this._metadata['version-name'];
-            this._statusItem.label.text = 'Chrome extension is out of date: reload it in Chrome';
-            this._statusItem.visible = outdated;
             for (const {name, keysLabel} of this._shortcutItems) {
                 keysLabel.text = this._recording === name
                     ? 'Press keys…' : acceleratorLabel(this._shortcutKeys(name));
@@ -2905,12 +2895,12 @@ export default class NotiWidget {
             item('codex', 'Codex', 'Sessions report to Noti, also those of the ChatGPT app. Codex asks you to approve the hook once.', hook(status.codex)),
             ...Object.keys(HOOK_PATHS).filter(app => app !== 'claude' && app !== 'codex').map(app =>
                 item(app, HOOK_NAMES[app], 'Sessions report to Noti, so you see which need you.', hook(status[app]))),
-            item('shell', 'Terminal commands', 'Commands that run longer than ten seconds show in Jobs.',
+            item('shell', 'Terminal commands', 'Builds, tests and Python scripts show in Jobs.',
                 !status.shell?.shell ? 'unavailable' : (status.shell.installed ? 'done' : 'todo')),
             item('github', 'GitHub sign in', 'Uses the sign in of the GitHub CLI, so you do not make a token.',
                 this._config.github.token ? 'done' : (status.gh?.available ? 'todo' : 'unavailable')),
             item('chrome', 'Chrome extension', 'Teams, Outlook, mail and chat tabs. Chrome takes it from a system policy, so this asks for your password.',
-                this._chromePolicyOk || this._webMode() === 'live' ? 'done' : 'todo', true),
+                this._webMode() === 'live' ? 'done' : 'todo', true),
         ].filter(i => i.state !== 'unavailable');
     }
 
@@ -3841,79 +3831,12 @@ export default class NotiWidget {
 
     // Setup
 
-    // Chrome installs extensions that are not in its store only when a policy
-    // lists them. Noti packs and signs its Chrome extension with a key kept on
-    // this computer, serves it from its local server, and adds that policy.
-
-    _chromeDir() {
-        return GLib.build_filenamev([GLib.get_user_data_dir(), 'noti', 'chrome']);
-    }
-
-    // Builds or refreshes the signed package, and returns its extension ID.
-    async _packChrome() {
-        const packer = this.dir.get_child('chrome-pack.py').get_path();
-        const source = this.dir.get_child('chrome-extension').get_path();
-        const out = await run(['python3', '-I', packer, source, this._chromeDir()], this._cancellable, 60);
-        this._chromeId = out.trim();
-        this._checkChromePolicy();
-        return this._chromeId;
-    }
-
-    _checkChromePolicy() {
+    // Noti for Chrome comes from the Chrome Web Store, which keeps it up to date.
+    _installChrome() {
         try {
-            const [, bytes] = GLib.file_get_contents(CHROME_POLICY);
-            this._chromePolicyOk = Boolean(this._chromeId) && new TextDecoder().decode(bytes).includes(this._chromeId);
-        } catch (_e) {
-            this._chromePolicyOk = false;
-        }
-        this._syncMenu?.();
-    }
-
-    async _installChrome() {
-        const pkexec = firstProgram(['pkexec']);
-        if (!pkexec) {
-            Main.notify('Noti', 'Cannot install the Chrome extension: pkexec is missing. Run install.sh instead.');
-            return;
-        }
-        let id;
-        try {
-            id = await this._packChrome();
+            Gio.AppInfo.launch_default_for_uri(CHROME_STORE_URL, global.create_app_launch_context(0, -1));
         } catch (e) {
-            console.error(`noti: cannot pack the Chrome extension: ${e.message}`);
-            Main.notify('Noti', 'Could not prepare the Chrome extension. Check that python3 and openssl are installed.');
-            return;
-        }
-        const helper = this.dir.get_child('chrome-policy.sh').get_path();
-        try {
-            // pkexec shows the system password prompt, because the policy lives in /etc.
-            await run([pkexec, '/bin/sh', helper, 'install', id], this._cancellable);
-        } catch (e) {
-            if (!this._cancellable.is_cancelled())
-                Main.notify('Noti', 'The Chrome extension was not installed, because authentication was cancelled or failed.');
-            return;
-        }
-        this._checkChromePolicy();
-        Main.notify('Installing Noti for Chrome',
-            'Chrome adds it within a minute; restart Chrome if it does not. ' +
-            'Chrome then says it is managed by your organisation, because Noti installs it through a Chrome policy.');
-    }
-
-    _serveChrome(msg, path) {
-        const files = {
-            '/chrome/updates.xml': ['updates.xml', 'application/xml'],
-            '/chrome/noti.crx': ['noti.crx', 'application/x-chrome-extension'],
-        };
-        const file = files[path];
-        if (msg.get_method() !== 'GET' || !file) {
-            msg.set_status(404, null);
-            return;
-        }
-        try {
-            const [, bytes] = GLib.file_get_contents(GLib.build_filenamev([this._chromeDir(), file[0]]));
-            msg.set_status(200, null);
-            msg.set_response(file[1], Soup.MemoryUse.COPY, bytes);
-        } catch (_e) {
-            msg.set_status(404, null);
+            Main.notify('Noti', `Could not open the Chrome Web Store: ${e.message}`);
         }
     }
 
@@ -4502,7 +4425,6 @@ export default class NotiWidget {
         // cannot reach Noti through a DNS name that points at 127.0.0.1.
         const guard = handler => (_server, msg, ...rest) => (this._hostOk(msg) ? handler(msg, ...rest) : this._reply(msg, 403));
         this._server.add_handler('/state', guard(msg => this._onState(msg)));
-        this._server.add_handler('/chrome', guard((msg, path) => this._serveChrome(msg, path)));
         this._server.add_handler('/hook', guard((msg, path) => this._onHook(msg, path)));
         this._server.add_handler('/jobs', guard(msg => this._onJobs(msg)));
         this._server.add_handler('/ticktick', guard((msg, path, query) => this._onTickTick(msg, path, query)));

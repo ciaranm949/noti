@@ -67,7 +67,7 @@ node --check "$root/site/app.js"
 node "$root/scripts/site-data.mjs" --check
 
 echo "Python"
-for file in "$root/gnome-extension/chrome-pack.py" "$root/gnome-extension/noti-cli.py" "$root/tools/shell-test/gallery.py" \
+for file in "$root/gnome-extension/noti-cli.py" "$root/tools/shell-test/gallery.py" \
     "$root/scripts/inline-core.py" "$root/scripts/test-cli.py" "$root/scripts/test-cli-more.py" "$root/scripts/render-icons.py"; do
     python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$file"
 done

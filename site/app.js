@@ -453,7 +453,7 @@
           if (n === suffix || (n.length > suffix.length && n.slice(-suffix.length) === suffix && n.indexOf('Noti-') === 0)) {
             a.href = urls[n];
             a.title = n;
-            var field = a.closest('.field'), fn = field.querySelector('.fname'), fs = field.querySelector('.fsize');
+            var field = a.closest('.field'), fn = field && field.querySelector('.fname'), fs = field && field.querySelector('.fsize');
             if (fn) fn.textContent = n;
             if (fs && sizes[n]) fs.textContent = (sizes[n] / 1048576).toFixed(sizes[n] < 10485760 ? 1 : 0) + ' MB';
             return;

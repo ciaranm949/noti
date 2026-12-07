@@ -159,13 +159,8 @@ More detail is in [Install](docs/install.md) and [Linux](docs/linux.md).
 
 The extension reads Teams and Outlook on the web, and Gmail, Slack, Discord, WhatsApp Web and Telegram Web, and passes unread counts, calls and meetings to Noti. Without it, Noti still reads the Teams and Outlook desktop apps.
 
-- **Chrome Web Store:** coming soon.
-- **Load it yourself:**
-  1. Start Noti. Open **Settings**, then **Integrations**, then the Chrome extension page, or choose **Set up Chrome extension** in the welcome window. Noti opens `chrome://extensions` and shows the folder to use.
-  2. Turn on **Developer mode** in Chrome.
-  3. Choose **Load unpacked** and pick that folder.
-
-  Or download `noti-chrome-extension.zip` from the releases page, unzip it, and load the folder the same way. On GNOME, `./install.sh` in a clone of this repository installs it through a Chrome policy instead.
+- **Chrome Web Store:** [Noti for Chrome](https://chromewebstore.google.com/detail/noti-for-chrome/ollnjdlhjbpblgkdhgmbcjlnglibhpnj). Choose **Add to Chrome**; Chrome keeps it up to date. In Noti, **Settings**, **Integrations**, the Chrome page, or **Set up Chrome extension** in the welcome window, opens the same page.
+- **Load it yourself:** download `noti-chrome-extension.zip` from the releases page, unzip it, open `chrome://extensions`, turn on **Developer mode** and choose **Load unpacked**. A copy loaded this way does not update by itself.
 
 ## Platforms
 

@@ -61,6 +61,10 @@ export const CHIP_ROWS = new Set(['agents', 'claude', 'codex', 'chatgpt', 'gemin
 export const WEB_KEYS = ['teams', 'outlook'];
 export const WEB_APP_KEYS = Object.keys(WEB_APPS);
 
+// Noti for Chrome in the Chrome Web Store, which Chrome updates by itself.
+export const CHROME_EXTENSION_ID = 'ollnjdlhjbpblgkdhgmbcjlnglibhpnj';
+export const CHROME_STORE_URL = `https://chromewebstore.google.com/detail/noti-for-chrome/${CHROME_EXTENSION_ID}`;
+
 // Integration settings, in config.json. The settings window writes it, so
 // nobody needs to edit it by hand.
 export const DEFAULT_CONFIG = {

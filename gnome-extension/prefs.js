@@ -926,7 +926,7 @@ export default class NotiPreferences extends ExtensionPreferences {
             title: 'Set up',
             description: teamsOrOutlook ? 'GNOME reads the Teams and Outlook web apps through Noti for Chrome.' : 'GNOME reads the web app through Noti for Chrome.',
         });
-        this._shellButton(group, 'Noti for Chrome', 'Adds the extension through a Chrome policy, so Chrome installs it.', 'Install…', 'chrome');
+        this._shellButton(group, 'Noti for Chrome', 'Opens the Chrome Web Store, where Chrome adds it and keeps it up to date.', 'Open the Web Store…', 'chrome');
         const uri = SOURCES[item.key]?.uri ?? WEB_APPS[item.key]?.uri;
         if (uri) {
             const row = new Adw.ActionRow({title: `Open ${item.name} in Chrome`, subtitle: 'Its row fills in once the tab is open.'});

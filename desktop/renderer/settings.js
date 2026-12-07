@@ -580,7 +580,7 @@ const SECTIONS = {
             el('h1', {}, 'Media'),
             guide('How it works', [
                 'Turn on **Show Media** and start a track. The row follows the player that is playing or was active most recently.',
-                'Open the row for artwork, playback progress and controls when the player supplies them.',
+                'Open the row for artwork, playback progress and controls when the player supplies them. The Rows page controls alerts when a new track starts.',
                 'Linux reads MPRIS players. Windows reads system media sessions. On macOS, allow automation for Music or Spotify when asked.',
                 'The Noti browser extension reads Media Session on YouTube, YouTube Music and Spotify Web. Click the extension icon to allow it on another site.',
             ]),

@@ -1033,7 +1033,8 @@ export class Model extends EventEmitter {
     rowState(key, call) {
         if (key === 'media') {
             const player = this.mediaPlayer();
-            return player ? {available: true, count: 0, kind: 'info', noCount: true, name: mediaTitle(player)} :
+            return player ? {available: true, count: 0, kind: 'info', noCount: true, hasContent: true, name: mediaTitle(player),
+                mediaTrack: player.playing ? JSON.stringify([player.id, player.title, player.artist]) : null} :
                 {available: false, count: 0, kind: 'idle'};
         }
         // A ringing call takes over its row, with the caller's name.
@@ -1314,6 +1315,13 @@ export class Model extends EventEmitter {
                 this.tally[key] = (this.tally[key] ?? 0) + state.count - (this.prevCounts[key] ?? 0);
                 if (!this.dndNow() && mayAlert(this.settings.get('alertRules'), key, state.kind === 'urgent' || state.kind === 'ringing'))
                     this.pulse(key);
+            }
+            if (key === 'media') {
+                if (this.pulseArmed && visible && state.mediaTrack && state.mediaTrack !== this.mediaTrack &&
+                    !this.dndNow() && mayAlert(this.settings.get('alertRules'), key, false))
+                    this.pulse(key);
+                if (state.mediaTrack || !state.available)
+                    this.mediaTrack = state.mediaTrack;
             }
             this.prevCounts[key] = state.count;
         }

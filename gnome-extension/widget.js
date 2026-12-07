@@ -752,7 +752,8 @@ export default class NotiWidget {
     _rowState(key, call) {
         if (key === 'media') {
             const player = this._mediaPlayer();
-            return player ? {available: true, count: 0, kind: 'info', noCount: true, name: mediaTitle(player)} :
+            return player ? {available: true, count: 0, kind: 'info', noCount: true, hasContent: true, name: mediaTitle(player),
+                mediaTrack: player.playing ? JSON.stringify([player.id, player.title, player.artist]) : null} :
                 {available: false, count: 0, kind: 'idle'};
         }
         // A ringing call takes over its row, with the caller's name.
@@ -1888,6 +1889,12 @@ export default class NotiWidget {
             if (this._pulseArmed && visible && n > (this._prevCounts[key] ?? 0)) {
                 this._tally[key] = (this._tally[key] ?? 0) + n - (this._prevCounts[key] ?? 0);
                 this._pulse(key, state.kind === 'urgent' || state.kind === 'ringing');
+            }
+            if (key === 'media') {
+                if (this._pulseArmed && visible && state.mediaTrack && state.mediaTrack !== this._mediaTrack)
+                    this._pulse(key);
+                if (state.mediaTrack || !state.available)
+                    this._mediaTrack = state.mediaTrack;
             }
             this._prevCounts[key] = n;
         }

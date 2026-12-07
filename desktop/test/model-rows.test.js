@@ -837,10 +837,39 @@ test('Media shows track text on the row, keeps playback controls in its list and
         model.refresh();
         row = model.view().rows.find(row => row.key === 'media');
         assert.equal(row.name, 'Web Track');
+        settings.set('hideEmpty', ['media']);
+        assert.equal(viewOf(model).rows.some(row => row.key === 'media'), true);
         model.clickItem('now-playing:PlayPause');
         assert.deepEqual(model.takeChromeCommand(), {media: {client, tab: 12, command: 'PlayPause'}});
         settings.set('hiddenRows', ['media']);
         assert.equal(viewOf(model).rows.some(row => row.key === 'media'), false);
+    } finally {
+        dispose(model);
+    }
+});
+
+test('Media track changes respect row alert rules without changing the unread total', async () => {
+    let title = 'First';
+    const {model, settings} = makeModel({config: {media: {enabled: true}}, readers: {
+        readMedia: async () => [{id: 'native', title, playing: true}],
+    }});
+    const pulses = [];
+    model.pulseArmed = true;
+    model.pulse = key => pulses.push(key);
+    try {
+        settings.set('alertRules', {media: 'off'});
+        await model.pollMedia();
+        model.refresh();
+        settings.set('alertRules', {media: 'all'});
+        await model.pollMedia();
+        model.refresh();
+        assert.deepEqual(pulses, []);
+        title = 'Second';
+        await model.pollMedia();
+        model.refresh();
+        assert.deepEqual(pulses, ['media']);
+        assert.equal(model.rows.media.count, 0);
+        assert.equal(model.total, 0);
     } finally {
         dispose(model);
     }

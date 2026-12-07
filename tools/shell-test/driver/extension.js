@@ -300,8 +300,12 @@ export default class ShotsDriver extends Extension {
             ext._config.media.enabled = true;
             ext._nativeMedia = new Map([[name, {...player, sampledAt: Date.now(), activeAt: Date.now()}]]);
             ext._refresh();
-            const shown = ext._rows.media.row.visible;
-            await click(ext._rows.media.row);
+            const row = ext._rows.media.row;
+            // A newly visible row is picked only after Clutter allocates it.
+            await sleep(250);
+            const shown = row.visible;
+            const bounds = [row.get_transformed_position(), row.get_transformed_size()];
+            await click(row);
             const card = ext._dropdown.get_child_at_index(1);
             const controls = card?.get_child_at_index(3);
             const progress = card?.get_child_at_index(2);
@@ -312,7 +316,7 @@ export default class ShotsDriver extends Extension {
             const later = progress?.text;
             const ok = shown && ext._openList === 'media' && presses === 1 && initial && later !== initial &&
                 player.title === 'Sample Track' && player.artist === 'Sample Artist';
-            return `${ok ? 'PASS' : 'FAIL'} (row=${shown} open=${ext._openList} presses=${presses} time=${initial}/${later} player=${JSON.stringify(player)})`;
+            return `${ok ? 'PASS' : 'FAIL'} (row=${shown} bounds=${JSON.stringify(bounds)} open=${ext._openList} presses=${presses} time=${initial}/${later} player=${JSON.stringify(player)})`;
         } finally {
             ext._openList = null;
             ext._config.media.enabled = false;

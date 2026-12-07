@@ -459,6 +459,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         const scroll = new Gtk.ScrolledWindow({min_content_height: 90, child: view, css_classes: ['card']});
         group.add(scroll);
         page.add(group);
+        return view;
     }
 
     // A colour that can also be "the theme's own".
@@ -1411,12 +1412,40 @@ export default class NotiPreferences extends ExtensionPreferences {
         this._guide(page, 'Set up', [
             'Outlook on the web needs nothing more than the Chrome extension: it reads your calendar while an Outlook tab is open.',
             'For any other calendar, find its secret iCal link. In Google Calendar: Settings, your calendar, <b>Secret address in iCal format</b>. In Outlook: Calendar, Share, Publish, then copy the <b>ICS</b> link.',
-            'Paste the links below, one per line.',
+            'Or use calendar files: <b>Add file</b> takes an exported .ics file, <b>Add folder</b> takes every .ics file in a folder, for example one a sync tool fills. Noti reads them again every minute, so a saved change shows quickly.',
+            'Paste links below, one per line, or add files and folders.',
         ]);
         const group = new Adw.PreferencesGroup({title: 'Sources'});
         this._configSwitch(group, 'calendar', 'outlook', 'Outlook on the web', 'Use the meetings the Chrome extension reads from Outlook.');
         page.add(group);
-        this._lines(page, 'calendar', 'ics', 'Calendar links', 'Treat these like passwords: anyone with a link can read your calendar.');
+        const view = this._lines(page, 'calendar', 'ics', 'Calendar links, files and folders', 'Treat links like passwords: anyone with one can read your calendar. A path is read from this computer.');
+        const add = new Adw.PreferencesGroup({title: 'Add from this computer'});
+        const row = new Adw.ActionRow({title: 'A calendar file, or a folder of them', subtitle: 'It is added to the list above.'});
+        for (const [label, folder] of [['Add file…', false], ['Add folder…', true]]) {
+            const button = new Gtk.Button({label, valign: Gtk.Align.CENTER});
+            button.connect('clicked', () => {
+                const dialog = new Gtk.FileDialog({title: folder ? 'Choose a folder of calendar files' : 'Choose a calendar file'});
+                const done = (_d, result) => {
+                    try {
+                        const path = (folder ? dialog.select_folder_finish(result) : dialog.open_finish(result)).get_path();
+                        const buffer = view.get_buffer();
+                        const text = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), false).trim();
+                        if (path && !text.split('\n').map(l => l.trim()).includes(path))
+                            buffer.set_text(text ? `${text}\n${path}` : path, -1);
+                    } catch (e) {
+                        if (!e.matches?.(Gtk.DialogError, Gtk.DialogError.DISMISSED))
+                            console.error(`noti: ${e.message}`);
+                    }
+                };
+                if (folder)
+                    dialog.select_folder(this._window, null, done);
+                else
+                    dialog.open(this._window, null, done);
+            });
+            row.add_suffix(button);
+        }
+        add.add(row);
+        page.add(add);
         return page;
     }
 

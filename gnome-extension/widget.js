@@ -21,6 +21,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/multiplexers.js
 // @include core/ollama.js
 // @include core/jobs.js
+// @include core/icssources.js
 // @include core/github.js
 // @include core/jenkins.js
 // @include core/query.js
@@ -93,6 +94,8 @@ const GITHUB_POLL_SECONDS = 120;
 const JENKINS_POLL_SECONDS = 60;
 const TICKTICK_POLL_SECONDS = 300;
 const ICS_POLL_SECONDS = 900;
+// Calendar files on this computer are read more often than links.
+const ICS_LOCAL_POLL_SECONDS = 60;
 // Outlook meetings from the Chrome extension older than this are dropped.
 const WEB_MEETINGS_STALE_SECONDS = 3 * 3600;
 const HOOK_MARK = '127.0.0.1:47821/hook/';
@@ -2520,6 +2523,7 @@ export default class NotiWidget {
         this._every(WEATHER_POLL_SECONDS, () => this._pollWeather());
         this._every(300, () => this._pollMsTodo());
         this._every(ICS_POLL_SECONDS, () => this._pollCalendars());
+        this._every(ICS_LOCAL_POLL_SECONDS, () => this._pollLocalCalendars());
         this._every(600, () => {
             const now = Date.now();
             if (forgetOldSessions(this._sessions, now))
@@ -3558,21 +3562,92 @@ export default class NotiWidget {
     // Calendars: ICS links from the settings file, and Outlook on the web
     // through the Chrome extension.
 
+    // The calendars in the settings: links, and local files and folders. Links
+    // are read every 15 minutes, local ones every minute.
     _pollCalendars() {
-        return this._poll('calendar', async () => {
-            const links = (this._config.calendar.ics ?? []).filter(l => typeof l === 'string' && /^(https?|webcal):\/\//.test(l));
-            const now = Date.now();
-            // One bad link must not freeze the others.
-            const results = await Promise.allSettled(links.map(async link => {
-                const text = await this._fetch(link.replace(/^webcal:/, 'https:'));
-                return [link, eventsBetween(text, now - 86400000, now + 2 * 86400000)];
-            }));
-            const good = results.filter(r => r.status === 'fulfilled').map(r => r.value);
-            this._icsEvents = new Map(good);
-            const bad = results.find(r => r.status === 'rejected');
-            if (bad)
-                throw bad.reason;
-        });
+        return this._poll('calendar', () => this._readCalendars(true));
+    }
+
+    _pollLocalCalendars() {
+        const home = GLib.get_home_dir();
+        const entries = this._config.calendar.ics ?? [];
+        if (!entries.some(entry => localIcsPath(entry, home)) && ![...this._icsEvents.keys()].some(key => localIcsPath(key, home)))
+            return Promise.resolve();
+        return this._poll('calendar', () => this._readCalendars(false));
+    }
+
+    async _readCalendars(remote) {
+        const home = GLib.get_home_dir();
+        const entries = [...new Set((this._config.calendar.ics ?? []).filter(e => typeof e === 'string' && e.trim()).map(e => e.trim()))];
+        const now = Date.now();
+        const window = text => eventsBetween(text, now - 86400000, now + 2 * 86400000);
+        const wanted = entries.filter(entry => isIcsLink(entry) ? remote : localIcsPath(entry, home));
+        // One bad entry must not freeze the others.
+        const results = await Promise.allSettled(wanted.map(async entry => {
+            if (isIcsLink(entry))
+                return [entry, window(await this._fetch(entry.replace(/^webcal:/i, 'https:')))];
+            return [entry, (await this._readIcsPath(entry)).flatMap(text => window(text))];
+        }));
+        const read = new Map(results.filter(r => r.status === 'fulfilled').map(r => r.value));
+        // Keep what the other kind read last time, and drop entries taken out of the list.
+        const next = new Map();
+        for (const entry of entries) {
+            if (read.has(entry))
+                next.set(entry, read.get(entry));
+            else if (this._icsEvents.has(entry) && !wanted.includes(entry))
+                next.set(entry, this._icsEvents.get(entry));
+        }
+        this._icsEvents = next;
+        const bad = results.find(r => r.status === 'rejected');
+        // A failed link stays reported until the next read of the links, not cleared by the local reads in between.
+        if (remote)
+            this._calendarLinkError = results.some((r, i) => r.status === 'rejected' && isIcsLink(wanted[i])) ? bad.reason : null;
+        const failure = bad?.reason ?? (!remote ? this._calendarLinkError : null);
+        if (failure)
+            throw failure;
+    }
+
+    // The texts of the calendars a file or folder entry names.
+    async _readIcsPath(entry) {
+        const place = localIcsPath(entry, GLib.get_home_dir());
+        if (!place)
+            throw new Error(`not a file or folder: ${entry}`);
+        const file = Gio.File.new_for_path(place);
+        const async = (call, finish) => new Promise((resolve, reject) => call((source, result) => {
+            try {
+                resolve(finish(source, result));
+            } catch (e) {
+                reject(e);
+            }
+        }));
+        let type;
+        try {
+            const info = await async(done => file.query_info_async('standard::type', Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, this._cancellable, done),
+                (f, result) => f.query_info_finish(result));
+            type = info.get_file_type();
+        } catch (e) {
+            throw new Error(`cannot read ${place}: ${e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND) ? 'not found' : e.message}`);
+        }
+        let files = [file];
+        if (type === Gio.FileType.DIRECTORY) {
+            const names = [];
+            const enumerator = await async(done => file.enumerate_children_async('standard::name', Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, this._cancellable, done),
+                (f, result) => f.enumerate_children_finish(result));
+            for (;;) {
+                const batch = await async(done => enumerator.next_files_async(100, GLib.PRIORITY_DEFAULT, this._cancellable, done), (e, result) => e.next_files_finish(result));
+                if (batch.length === 0)
+                    break;
+                names.push(...batch.map(info => info.get_name()));
+            }
+            files = icsFilesIn(names).map(name => file.get_child(name));
+        }
+        const texts = [];
+        for (const f of files) {
+            const [, bytes] = await async(done => f.load_contents_async(this._cancellable, done), (source, result) => source.load_contents_finish(result));
+            if (bytes.length <= ICS_MAX_BYTES)
+                texts.push(new TextDecoder().decode(bytes));
+        }
+        return texts;
     }
 
     _upcoming() {

@@ -1746,6 +1746,22 @@ class NotiApp {
             this.settings.set('rowOrder', moveRow(keys, this.settings.get('rowOrder'), arg.key, arg.delta, shown));
             return this.settingsData();
         }
+        case 'add-calendar-source': {
+            // arg: 'file' or 'folder'. The choice joins the Calendar list, which
+            // takes links, .ics files and folders of them.
+            const folder = arg === 'folder';
+            const {canceled, filePaths} = await dialog.showOpenDialog(this.settingsWindow, {
+                title: folder ? 'Choose a folder of calendar files' : 'Choose calendar files',
+                properties: folder ? ['openDirectory'] : ['openFile', 'multiSelections'],
+                filters: folder ? [] : [{name: 'Calendar', extensions: ['ics']}],
+            });
+            if (!canceled && filePaths.length > 0) {
+                const have = this.model.config.calendar.ics ?? [];
+                this.saveConfig('calendar', {ics: [...have, ...filePaths.filter(p => !have.includes(p))]});
+                this.model.pollCalendars();
+            }
+            return this.settingsData();
+        }
         case 'clear-jobs': {
             const before = this.model.jobs.size;
             this.model.clearFinishedJobs();

@@ -4,6 +4,7 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {EventEmitter} from 'node:events';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import {
@@ -17,6 +18,7 @@ import {parseSums} from '../shared/core/checksums.js';
 import {HOOK_APPS, hasHooks} from '../shared/core/hooks.js';
 import {OLLAMA_POLL_SECONDS, OLLAMA_URL, modelSize, parseOllama, summarizeOllama} from '../shared/core/ollama.js';
 import {eventsBetween} from '../shared/core/ics.js';
+import {isIcsLink, localIcsPath} from '../shared/core/icssources.js';
 import {jenkinsUrls, parseJenkins} from '../shared/core/jenkins.js';
 import {WEB_APPS, parseWebAppEntry} from '../shared/core/webapps.js';
 import {PROVIDER_LIST, PROVIDERS, parseProvider, providerConfigured, providerError, runProvider} from '../shared/core/providers.js';
@@ -39,6 +41,7 @@ import {TICKTICK_API, TICKTICK_AUTHORIZE, TICKTICK_TOKEN, dueTasks} from '../sha
 import {TOUR_LISTS, TOUR_ROWS} from '../shared/core/tour.js';
 import {countsNew, newOnly, seenMarks} from '../shared/core/unseen.js';
 import {readCodexMeta} from './codexmeta.js';
+import {readIcsPath} from './icsfiles.js';
 import {clock, endOfToday, fetchText, readJson, run, which, writePrivate} from './util.js';
 
 export const PORT = 47821;
@@ -160,6 +163,7 @@ export class Model extends EventEmitter {
             if (process.platform === 'darwin')
                 this.every(120, () => this.pollReminders());
             this.every(POLLS.calendar, () => this.pollCalendars());
+            this.every(60, () => this.pollLocalCalendars());
             this.every(UPDATE_CHECK_SECONDS, () => this.checkForUpdates());
         }
         this.every(15, () => this.changed());
@@ -850,20 +854,50 @@ export class Model extends EventEmitter {
         });
     }
 
+    // The calendars in Settings: links, and local files and folders. Links are
+    // read every 15 minutes; local ones every minute (pollLocalCalendars).
     pollCalendars() {
-        return this.poll('calendar', async () => {
-            const links = (this.config.calendar.ics ?? []).filter(l => typeof l === 'string' && /^(https?|webcal):\/\//.test(l));
-            const now = Date.now();
-            // One bad link must not freeze the others.
-            const results = await Promise.allSettled(links.map(async link => {
-                const text = await fetchText(link.replace(/^webcal:/, 'https:'));
-                return [link, eventsBetween(text, now - 86400000, now + 2 * 86400000)];
-            }));
-            this.icsEvents = new Map(results.filter(r => r.status === 'fulfilled').map(r => r.value));
-            const bad = results.find(r => r.status === 'rejected');
-            if (bad)
-                throw bad.reason;
-        });
+        return this.poll('calendar', () => this.readCalendars(true));
+    }
+
+    // Local files change when you save them, so they are read more often. Only
+    // the local ones are read, and the row changes only when they differ.
+    pollLocalCalendars() {
+        const entries = this.config.calendar.ics ?? [];
+        if (!entries.some(entry => localIcsPath(entry, os.homedir())) && ![...this.icsEvents.keys()].some(key => localIcsPath(key, os.homedir())))
+            return Promise.resolve();
+        return this.poll('calendar', () => this.readCalendars(false));
+    }
+
+    async readCalendars(remote) {
+        const entries = [...new Set((this.config.calendar.ics ?? []).filter(e => typeof e === 'string' && e.trim()).map(e => e.trim()))];
+        const now = Date.now();
+        const window = text => eventsBetween(text, now - 86400000, now + 2 * 86400000);
+        const wanted = entries.filter(entry => isIcsLink(entry) ? remote : localIcsPath(entry, os.homedir()));
+        // One bad entry must not freeze the others.
+        const results = await Promise.allSettled(wanted.map(async entry => {
+            if (isIcsLink(entry))
+                return [entry, window(await fetchText(entry.replace(/^webcal:/i, 'https:')))];
+            const texts = await readIcsPath(entry);
+            return [entry, texts.flatMap(text => window(text))];
+        }));
+        const read = new Map(results.filter(r => r.status === 'fulfilled').map(r => r.value));
+        // Keep what the other kind read last time, and drop entries taken out of the list.
+        const next = new Map();
+        for (const entry of entries) {
+            if (read.has(entry))
+                next.set(entry, read.get(entry));
+            else if (this.icsEvents.has(entry) && !wanted.includes(entry))
+                next.set(entry, this.icsEvents.get(entry));
+        }
+        this.icsEvents = next;
+        const bad = results.find(r => r.status === 'rejected');
+        // A failed link stays reported until the next read of the links, not cleared by the local reads in between.
+        if (remote)
+            this.calendarLinkError = results.some(r => r.status === 'rejected' && !localIcsPath(wanted[results.indexOf(r)], os.homedir())) ? bad.reason : null;
+        const failure = bad?.reason ?? (!remote ? this.calendarLinkError : null);
+        if (failure)
+            throw failure;
     }
 
     upcoming() {
@@ -1624,14 +1658,18 @@ export class Model extends EventEmitter {
                 return ['cannot connect', () => this.host.openSettings('jenkins')];
             return [this.jenkins ? `${this.jenkins.items.length} job${this.jenkins.items.length === 1 ? '' : 's'}` : 'checking…', null];
         case 'calendar': {
-            const links = (this.config.calendar.ics ?? []).length;
+            const entries = this.config.calendar.ics ?? [];
+            const links = entries.filter(isIcsLink).length;
+            const files = entries.filter(entry => localIcsPath(entry, os.homedir())).length;
             const parts = [];
             if (this.config.calendar.outlook !== false)
                 parts.push('Outlook');
             if (links)
                 parts.push(`${links} link${links > 1 ? 's' : ''}`);
+            if (files)
+                parts.push(`${files} file${files > 1 ? 's' : ''}`);
             if (error.calendar)
-                return ['link failed', () => this.host.openSettings('calendar')];
+                return ['calendar failed', () => this.host.openSettings('calendar')];
             return [parts.join(' + ') || 'off', () => this.host.openSettings('calendar')];
         }
         case 'ticktick':

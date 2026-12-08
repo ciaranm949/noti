@@ -65,6 +65,11 @@ export const TOUR_STEPS = [
         text: 'Click {tray} for what you change often: do not disturb, snooze and updates, and, unless you use the System tray layout, show or hide the widget and click through. Everything else, from themes to integrations, is in Settings, at the top of that menu.',
     },
     {
+        title: 'Add the browser extension',
+        text: 'To show unread counts, calls and meetings from Teams, Outlook, Gmail, Slack, Discord, WhatsApp and Telegram in the browser, Noti needs its browser extension. It comes from the Chrome Web Store and keeps itself up to date. You can skip this and add it later in Settings, under Integrations.',
+        action: 'browser',
+    },
+    {
         title: 'You are set',
         text: 'Connect more in Settings, under Integrations: search for what you use. Each one opens a page that shows how to set it up and whether it works. You can take this tour again {again}.',
         action: 'settings',

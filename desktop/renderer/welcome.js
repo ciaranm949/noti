@@ -31,7 +31,7 @@ function button(text, onclick, primary = false) {
 }
 
 // What Noti did, and what is left that needs a click or a decision.
-function drawSetup() {
+function setupSections() {
     const done = data.setup.filter(i => i.state === 'done');
     const todo = data.setup.filter(i => i.state === 'todo');
     const undoable = ['claude', 'codex', 'gemini', 'copilot', 'cursor', 'opencode', 'grok', 'shell', 'menu'];
@@ -57,9 +57,7 @@ function drawSetup() {
             }, true));
         return el('div', {class: 'field'}, el('div', {class: 'label'}, item.name, el('small', {}, item.hint)), control);
     });
-    page.replaceChildren(
-        el('h1', {}, 'Welcome to Noti'),
-        el('p', {class: 'lead'}, 'A small widget that shows what needs you, from your apps, agents, builds and tasks.'),
+    return [
         ...(done.length > 0 ? [
             el('h2', {}, 'Noti set itself up'),
             el('ul', {class: 'done-list'}, done.map(item => el('li', {}, el('span', {}, item.name),
@@ -70,6 +68,14 @@ function drawSetup() {
         ] : []),
         el('h2', {}, todo.length > 0 ? 'A few things need you' : 'Nothing else needs you'),
         todo.length > 0 ? el('div', {class: 'card'}, ...rows) : el('p', {class: 'dim'}, 'Connect services such as Jira, Linear or your calendar any time in Settings.'),
+    ];
+}
+
+function drawSetup() {
+    page.replaceChildren(
+        el('h1', {}, 'Welcome to Noti'),
+        el('p', {class: 'lead'}, 'A small widget that shows what needs you, from your apps, agents, builds and tasks.'),
+        ...setupSections(),
     );
     footer.replaceChildren(
         el('button', {class: 'action', textContent: 'Skip the tour', onclick: () => finish()}),
@@ -140,8 +146,21 @@ function drawStep() {
         });
         parts.push(el('div', {class: 'row-actions'}, toggle));
     }
+    if (s.action === 'browser') {
+        const result = el('span', {class: 'result'});
+        parts.push(el('div', {class: 'row-actions'}, result, button('Add Noti for Chrome…', async event => {
+            event.target.disabled = true;
+            const reply = await act('setup', {key: 'chrome', on: true});
+            result.className = reply.error ? 'result bad' : 'result';
+            result.textContent = reply.error ?? 'Opened the Chrome Web Store. Choose Add to Chrome there.';
+            event.target.disabled = false;
+        }, true)));
+    }
     if (s.action === 'settings')
         parts.push(el('div', {class: 'row-actions'}, button('Open Settings…', () => act('settings'))));
+    // The tour ends with what Noti set up and what is left.
+    if (last)
+        parts.push(...setupSections());
     page.replaceChildren(...parts);
     // replaceChildren would write a missing button as the text null.
     footer.replaceChildren(...[

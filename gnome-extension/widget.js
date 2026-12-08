@@ -287,6 +287,10 @@ export default class NotiWidget {
     enable() {
         this._metadata = readMetadata(this.dir);
         this._settings = loadSettings(this.dir, this._metadata['settings-schema']);
+        // Whether Noti has been used here before, read before this run saves anything.
+        // An update from a version that did not record the setup has it; a new install does not.
+        this._usedBefore = GLib.file_test(this._configPath(), GLib.FileTest.EXISTS) ||
+            this._settings.settings_schema.list_keys().some(key => key !== 'auto-setup' && this._settings.get_user_value(key) !== null);
         this._cancellable = new Gio.Cancellable();
         this._timers = [];
         this._rows = {};
@@ -2919,13 +2923,15 @@ export default class NotiWidget {
         this._refresh();
     }
 
-    // After an install the welcome panel opens once. It offers each setup
-    // step, and no file outside Noti's own changes until one is chosen.
+    // After a new install the tour opens once. It ends by offering each setup
+    // step, and no file outside Noti's own changes until one is chosen. An
+    // update has nothing to show.
     _autoSetup() {
         if (this._settings.get_string('auto-setup'))
             return;
         this._settings.set_string('auto-setup', this._metadata['version-name']);
-        this._openWelcome();
+        if (!this._usedBefore)
+            this._openWelcome('tour');
     }
 
     // Welcome and tour
@@ -3156,6 +3162,8 @@ export default class NotiWidget {
                 widget.label = text();
             }), spacer()));
         }
+        if (step.action === 'browser')
+            panel.add_child(row(button('Add Noti for Chrome', () => this._installChrome(), true), spacer()));
         if (step.action === 'settings')
             panel.add_child(row(button('Open Settings', () => this._openSettings('setup')), spacer()));
         if (!last)

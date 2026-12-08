@@ -72,6 +72,8 @@ export class Settings extends EventEmitter {
         super();
         this.path = path.join(dir, 'settings.json');
         let saved = {};
+        // True on the very first start, when there is no settings file yet. An update has one.
+        this.isNew = !fs.existsSync(this.path);
         try {
             saved = JSON.parse(fs.readFileSync(this.path, 'utf8'));
             if (saved === null || typeof saved !== 'object' || Array.isArray(saved))

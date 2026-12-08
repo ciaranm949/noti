@@ -551,21 +551,12 @@ export default class ShotsDriver extends Extension {
         const claudeSettings = GLib.build_filenamev([GLib.get_home_dir(), '.claude', 'settings.json']);
         if (GLib.file_test(claudeSettings, GLib.FileTest.EXISTS))
             return 'FAIL (the first run changed the Claude Code settings)';
-        if (!find(ext._welcome, 'Set up'))
-            return 'FAIL (the welcome panel offers no setup step)';
-        await shot('welcome-setup', ext._welcome, 4);
-        const realRows = visibleRows();
-        const take = find(ext._welcome, 'Take the tour');
-        const [bx, by] = take.get_transformed_position();
-        const [bw, bh] = take.get_transformed_size();
-        const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, bx + bw / 2, by + bh / 2);
-        const [px, py] = ext._welcome.get_transformed_position();
-        await click(take);
-        if (ext._welcomeStep !== 0) {
-            return `FAIL (the click on Take the tour did nothing: button at ${Math.round(bx)},${Math.round(by)} ${Math.round(bw)}x${Math.round(bh)}, ` +
-                `panel at ${Math.round(px)},${Math.round(py)}, picked ${picked?.constructor?.name} ${picked?.style_class ?? ''} ${picked?.text ?? ''}, ` +
-                `widget at ${ext._actor.get_transformed_position().map(Math.round)})`;
-        }
+        // A new install goes straight into the tour, which ends with the setup steps.
+        if (ext._welcomeStep !== 0)
+            return `FAIL (the first run did not start the tour: step ${ext._welcomeStep})`;
+        if (ext._usedBefore)
+            return 'FAIL (a clean home counted as used before)';
+        await sleep(300);
         const tourRows = visibleRows();
         await sleep(300);
         // The panel sits wholly on the screen, beside the widget rather than over it.
@@ -598,8 +589,8 @@ export default class ShotsDriver extends Extension {
         await click(find(ext._welcome, 'End tour'));
         await sleep(300);
         const back = visibleRows();
-        const ok = tourRows === 'teams meeting claude jobs prs' && onScreen && apart && fits && listed && ticked && back === realRows && !ext._tour && !ext._welcome;
-        return `${ok ? 'PASS' : 'FAIL'} (tour rows=${tourRows}, ${placed}, listed=${listed}, ticked=${ticked}, restored=${back === realRows})`;
+        const ok = tourRows === 'teams meeting claude jobs prs' && onScreen && apart && fits && listed && ticked && back !== tourRows && !ext._tour && !ext._welcome;
+        return `${ok ? 'PASS' : 'FAIL'} (tour rows=${tourRows}, ${placed}, listed=${listed}, ticked=${ticked}, restored=${back !== tourRows})`;
     }
 
     // Layouts, do not disturb, snooze, alert rules, row order and the quick

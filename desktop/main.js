@@ -1899,9 +1899,13 @@ class NotiApp {
         this.updateHooks();
         if (!this.settings.get('autoSetup')) {
             this.settings.set('autoSetup', app.getVersion());
-            // The welcome window says what was done, so no notification.
+            // An update from a version that did not record this has nothing to
+            // set up and no tour to show: only a new install does.
+            if (!this.settings.isNew)
+                return;
+            // The tour ends with what was done, so no notification.
             await this.autoSetup({announce: true});
-            this.openWelcome();
+            this.openWelcome('tour');
         }
     }
 

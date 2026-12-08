@@ -135,11 +135,16 @@ test('the PowerShell script policy is not checked off Windows', async () => {
 test('the GitHub token comes from gh when signed in, and is empty when gh is missing or signed out', posix, async () => {
     const box = sandbox();
     try {
-        assert.equal(await ghToken(), '');
+        // Only the sandbox's bin folder is searched, never the real gh.
+        const find = name => {
+            const file = path.join(box.bin, name);
+            return fs.existsSync(file) ? file : null;
+        };
+        assert.equal(await ghToken(find), '');
         fakeBin(box.bin, 'gh', 'echo "gho_abc123"');
-        assert.equal(await ghToken(), 'gho_abc123');
+        assert.equal(await ghToken(find), 'gho_abc123');
         fakeBin(box.bin, 'gh', 'echo "not logged in" >&2; exit 1');
-        assert.equal(await ghToken(), '');
+        assert.equal(await ghToken(find), '');
     } finally {
         box.restore();
     }

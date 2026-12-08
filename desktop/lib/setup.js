@@ -63,9 +63,10 @@ export function setShell(install, plan = currentShell(), binDir = '') {
     fs.writeFileSync(plan.file, after);
 }
 
-// The token the GitHub CLI is signed in with, or ''.
-export async function ghToken() {
-    const gh = which('gh');
+// The token the GitHub CLI is signed in with, or ''. Tests pass their own
+// lookup so a real gh that is signed in can never be found.
+export async function ghToken(find = which) {
+    const gh = find('gh');
     if (!gh)
         return '';
     try {

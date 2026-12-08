@@ -46,6 +46,9 @@ test('entries are sanitised', () => {
     assert.deepEqual(parseWebAppEntry({open: 'yes', count: -1}), {open: false, count: 0, call: null});
     assert.deepEqual(parseWebAppEntry(undefined), {open: false, count: 0, call: null});
     assert.deepEqual(parseWebAppEntry({open: true, count: 0, call: {caller: 'Sam'}}).call, {caller: 'Sam'});
+    // An open tab with no fresh reading has an unknown count; a closed one has none.
+    assert.equal(parseWebAppEntry({open: true, count: null}).count, null);
+    assert.equal(parseWebAppEntry({open: false, count: null}).count, 0);
 });
 
 test('the extension repeats the hosts in core/webapps.js', () => {

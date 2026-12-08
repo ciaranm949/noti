@@ -145,6 +145,10 @@ extensionApi.runtime.onMessage.addListener(message => {
 const CALENDAR_EVERY_MS = 10 * 60 * 1000;
 let meetings = null;
 let meetingsText = 'null';
+// After this many failed fetches in a row, such as after signing out, the
+// old meetings are dropped rather than shown as if they were current.
+const CALENDAR_FAILURES = 3;
+let calendarFailures = 0;
 
 // Outlook's service answers 401 to cookies alone: it wants the bearer token
 // the page itself holds, kept in the page's sign-in cache (MSAL) in local
@@ -235,9 +239,12 @@ async function outlookMeetings() {
 async function refreshMeetings() {
     try {
         meetings = await outlookMeetings();
+        calendarFailures = 0;
         console.debug(`[noti] calendar: ${meetings.length} events today and tomorrow`);
     } catch (e) {
         console.debug(`[noti] calendar: ${e.message}`);
+        if (++calendarFailures >= CALENDAR_FAILURES)
+            meetings = null;
     }
     meetingsText = JSON.stringify(meetings);
     tick();

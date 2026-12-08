@@ -30,6 +30,15 @@ test('Teams shows the count from the Chrome tab and caps big numbers at 99+', ()
     assert.equal(row.count, '99+');
 }));
 
+test('an open tab with no fresh count shows ? rather than 0', () => withModel({settingValues: {hiddenRows: []}}, ({model}) => {
+    model.onState({teams: {open: true, count: null}, outlook: {open: true, count: 2}, gmail: {open: true, count: null}});
+    const view = viewOf(model);
+    assert.equal(view.rows.find(r => r.key === 'teams').count, '?');
+    assert.equal(view.rows.find(r => r.key === 'outlook').count, '2');
+    assert.equal(model.rows.gmail.badge, '?');
+    assert.equal(model.total, 2);
+}));
+
 test('a closed Teams has no row, and its count is left out of the total', () => withModel({}, ({model}) => {
     model.onState({teams: {open: false, count: 7}, outlook: {open: true, count: 2}});
     const view = viewOf(model);

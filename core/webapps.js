@@ -32,12 +32,13 @@ export function titleCount(title) {
 }
 
 // One app's entry in a Chrome extension report. WhatsApp also reports an
-// incoming call.
+// incoming call. An open tab's count is null when it is not known.
 export function parseWebAppEntry(entry) {
     const caller = entry?.call?.caller;
+    const open = entry?.open === true;
     return {
-        open: entry?.open === true,
-        count: Number.isInteger(entry?.count) && entry.count > 0 ? entry.count : 0,
+        open,
+        count: open && entry.count === null ? null : (Number.isInteger(entry?.count) && entry.count > 0 ? entry.count : 0),
         call: typeof caller === 'string' ? {caller: caller.slice(0, 80)} : null,
     };
 }

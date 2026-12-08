@@ -179,12 +179,14 @@ export function parseSections(value) {
     })).filter(s => s.count > 0 || s.dot);
 }
 
-// One app's entry in a Chrome extension report.
+// One app's entry in a Chrome extension report. An open tab's count is
+// null when the extension has no fresh reading of it.
 export function parseWebEntry(entry) {
     const caller = entry?.call?.caller;
+    const open = entry?.open === true;
     return {
-        open: entry?.open === true,
-        count: Number.isInteger(entry?.count) && entry.count > 0 ? entry.count : 0,
+        open,
+        count: open && entry.count === null ? null : (Number.isInteger(entry?.count) && entry.count > 0 ? entry.count : 0),
         call: typeof caller === 'string' ? {caller: caller.slice(0, 80)} : null,
         sections: parseSections(entry?.sections),
     };

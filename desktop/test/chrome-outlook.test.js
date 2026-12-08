@@ -110,3 +110,18 @@ test('A page with no inbox and no title count reports an unknown count, not 0', 
     }});
     assert.equal(page.reports.at(-1).count, null);
 });
+
+test('Meetings are dropped after the calendar fails three times in a row', async () => {
+    const tokens = [msal(calendar, 'calendar-token', 60)];
+    const page = runOutlookPage({tokens});
+    const refresh = page.timers.find(t => t.ms === 5000).fn;
+    await refresh();
+    assert.equal(page.reports.at(-1).meetings.length, 1);
+    // Signed out: the token is gone and Outlook answers 401.
+    tokens.length = 0;
+    await refresh();
+    await refresh();
+    assert.equal(page.reports.at(-1).meetings.length, 1);
+    await refresh();
+    assert.equal(page.reports.at(-1).meetings, null);
+});

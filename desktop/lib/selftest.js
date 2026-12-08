@@ -957,8 +957,8 @@ export async function selfTest(noti, dir) {
             const before = copies();
             try {
                 await reader.pollProcesses();
-                const rows = reader.readDatabase();
-                reader.poll();
+                const rows = await reader.readDatabase();
+                await reader.poll();
                 const left = copies().filter(n => !before.includes(n));
                 const types = {};
                 for (const row of rows)

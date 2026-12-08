@@ -93,13 +93,12 @@
 </section>
 
 <section class="section wrap" id="install" aria-labelledby="install-h">
-  <div class="section-head">
-    <h2 id="install-h">Install Noti</h2>
-    <p class="lead">One command downloads the latest release, checks it against the published checksums and installs it. The first time Noti starts, a welcome window helps you connect your agents and apps.</p>
-  </div>
-
   <div class="cols">
   <div class="col" id="app-col">
+    <div class="section-head">
+      <h2 id="install-h">Install Noti</h2>
+      <p class="lead">One command downloads the latest release, checks it against the published checksums and installs it. The first time Noti starts, a welcome window helps you connect your agents and apps.</p>
+    </div>
   <div class="chips" id="app-tabs" role="tablist" aria-label="System">
     <button type="button" class="chip" role="tab" id="t-macos" data-panel="p-macos" aria-controls="p-macos" aria-selected="true">macOS</button>
     <button type="button" class="chip" role="tab" id="t-windows" data-panel="p-windows" aria-controls="p-windows" aria-selected="false" tabindex="-1">Windows</button>
@@ -141,8 +140,10 @@
   <p class="release" data-release>Every build is on the <a href="https://github.com/ciaranm949/noti/releases/latest">releases page</a>, with a SHA256SUMS file.</p>
   </div>
   <div class="col" id="browser-addons" aria-labelledby="browser-addons-h">
-    <h3 id="browser-addons-h">Browser add-ons</h3>
-    <p class="col-lead">Noti needs a browser add-on to show unread counts, calls and meetings from supported web apps. Install it for Chrome or Firefox separately from Noti.</p>
+    <div class="section-head">
+      <h2 id="browser-addons-h">Browser add-ons</h2>
+      <p class="lead">Noti needs a browser add-on to show unread counts, calls and meetings from supported web apps. Install it for Chrome or Firefox separately from Noti.</p>
+    </div>
   <div class="chips" id="browser-tabs" role="tablist" aria-label="Browser">
     <button type="button" class="chip" role="tab" id="t-chrome" data-panel="p-chrome" aria-controls="p-chrome" aria-selected="true">Chrome</button>
     <button type="button" class="chip" role="tab" id="t-firefox" data-panel="p-firefox" aria-controls="p-firefox" aria-selected="false" tabindex="-1">Firefox</button>
@@ -153,13 +154,13 @@
       <div class="field"><div class="label">Noti for Chrome<small class="fname">Chrome Web Store</small></div><span class="fsize"></span><a class="button" href="https://chromewebstore.google.com/detail/noti-for-chrome/ollnjdlhjbpblgkdhgmbcjlnglibhpnj">Add to Chrome</a></div>
     </div>
     <p>The extension lets Noti read Teams, Outlook, Gmail, Slack, Discord, WhatsApp Web and Telegram Web in Chrome. Without it Noti still reads the Teams and Outlook desktop apps. It sends what it reads only to Noti on 127.0.0.1.</p>
-    <div class="guide"><h3>Add it</h3><p>The easy way is in Noti: open Settings, then Integrations, then the Chrome page, and choose the button that opens the Web Store. Or:</p>
-      <ol><li>Open the <a href="https://chromewebstore.google.com/detail/noti-for-chrome/ollnjdlhjbpblgkdhgmbcjlnglibhpnj">Noti for Chrome page</a> in Chrome and choose Add to Chrome.</li><li>With Noti running, reload your Teams or Outlook tab.</li></ol>
-      <p>Chrome keeps it up to date.</p></div>
   </div>
 
   <div class="panel" id="p-firefox" role="tabpanel" aria-labelledby="t-firefox">
-    <p>Noti for Firefox is on Mozilla Add-ons, and Firefox keeps it up to date. The listing is awaiting review, so it is not there yet. Use Noti with Chrome in the meantime.</p>
+    <div class="card">
+      <div class="field"><div class="label">Noti for Firefox<small class="fname">noti-firefox-extension.zip</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="noti-firefox-extension.zip">Download</a></div>
+    </div>
+    <p>The Mozilla Add-ons listing is awaiting review, so for now this is a direct download from the latest release.</p>
   </div>
   </div>
   </div>

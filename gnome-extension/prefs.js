@@ -891,7 +891,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         const todo = items.filter(([, , , info]) => info?.installed && !info.connected).length;
         const head = new Adw.PreferencesGroup({
             title: 'Setup',
-            description: 'Noti sets itself up the first time it runs, wherever it needs no decision from you. Here is what is done, and what you can still do with one click.',
+            description: 'Noti changes another app\'s settings only when you choose it here. Here is what is done, and what you can still do with one click.',
         });
         const all = new Adw.ActionRow({title: 'Set up everything', subtitle: todo > 0 ? `${todo} thing${todo === 1 ? '' : 's'} left that Noti can do.` : 'Nothing left to do.'});
         const allButton = new Gtk.Button({label: 'Set up everything', valign: Gtk.Align.CENTER, css_classes: ['suggested-action'], sensitive: todo > 0});

@@ -19,6 +19,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -146,7 +147,10 @@ def hook_command(app, event=''):
                 f'-H "X-Rex-Block: $REX_BLOCK" '
                 f"--data-binary @- http://{HOOK_MARK}{target} >/dev/null 2>&1 || true")
     else:
-        post = f"python3 {pathlib.Path(__file__).resolve()} hook {app} {event} >/dev/null 2>&1 || true"
+        # The folder is quoted on its own, so a path with a space works and the
+        # command still holds "noti-cli.py hook", which marks it as Noti's.
+        script = pathlib.Path(__file__).resolve()
+        post = f"python3 {shlex.quote(str(script.parent) + '/')}{shlex.quote(script.name)} hook {app} {event} >/dev/null 2>&1 || true"
     # Cursor reads a JSON answer from the hook, so it gets an empty one.
     return f"{post}; echo '{{}}'" if app == 'cursor' else post
 
@@ -233,13 +237,22 @@ def set_hooks(app, connect):
         elif path.exists():
             path.unlink()
         return
-    data = json.loads(path.read_text()) if path.exists() and path.read_text().strip() else {}
+    try:
+        data = json.loads(path.read_text()) if path.exists() and path.read_text().strip() else {}
+    except ValueError as e:
+        sys.exit(f'noti: {path} is not valid JSON ({e}); fix it by hand first')
     if not isinstance(data, dict) or not isinstance(data.get('hooks', {}), dict) or \
             not all(isinstance(v, list) for v in data.get('hooks', {}).values()):
         sys.exit(f'noti: {path} does not look like {app} settings; fix it by hand first')
     write_json(path, hooks_data(data, app, connect))
-    if app == 'codex' and connect:
-        enable_codex_hooks()
+    if not connect:
+        # The backup is a stale copy of a file that may hold secrets.
+        path.with_name(path.name + '.noti-backup').unlink(missing_ok=True)
+    if app == 'codex':
+        if connect:
+            enable_codex_hooks()
+        else:
+            disable_codex_hooks()
 
 
 # Also written ["features"], 'features' or indented; the table ends at the next header, indented or not.
@@ -279,14 +292,46 @@ def with_codex_hooks_feature(text):
     return text.rstrip('\n') + ('\n\n' if text else '') + '[features]\nhooks = true\n'
 
 
+def without_codex_hooks_feature(text):
+    """Turns the hooks feature off again, undoing with_codex_hooks_feature. A
+    [features] table left with nothing in it is removed, as Noti adds it whole."""
+    if codex_features_inline(text):
+        return re.sub(r'^(\s*features\.hooks\s*=\s*)true\b', r'\g<1>false', text, count=1, flags=re.M)
+    section = re.search(FEATURES_TABLE, text, re.M | re.S)
+    if not section:
+        return text
+    body = re.sub(r'^[ \t]*hooks[ \t]*=[ \t]*true\b[^\n]*\n?', '', section.group(1), count=1, flags=re.M)
+    if body.strip():
+        return text[:section.start(1)] + body + text[section.end(1):]
+    head = text[:section.start(0)].rstrip('\n')
+    tail = text[section.end(0):].lstrip('\n')
+    if not tail:
+        return head + '\n' if head else ''
+    return (head + '\n\n' if head else '') + tail
+
+
+def codex_config():
+    return pathlib.Path.home() / '.codex' / 'config.toml'
+
+
+def codex_added_mark():
+    """Present while the hooks feature in config.toml is on because Noti turned it on."""
+    return config_path().with_name('codex-hooks-added')
+
+
+def read_codex_config():
+    config = codex_config()
+    if not config.exists():
+        return ''
+    # newline='' keeps a CRLF file as it is.
+    with open(config, newline='') as f:
+        return f.read()
+
+
 def enable_codex_hooks():
     """Codex runs hooks only with the hooks feature on in config.toml."""
-    config = pathlib.Path.home() / '.codex' / 'config.toml'
-    # newline='' keeps a CRLF file as it is.
-    text = ''
-    if config.exists():
-        with open(config, newline='') as f:
-            text = f.read()
+    config = codex_config()
+    text = read_codex_config()
     after = with_codex_hooks_feature(text)
     if after == text:
         return
@@ -295,6 +340,27 @@ def enable_codex_hooks():
         shutil.copy2(config, backup)
     with open(config, 'w', newline='') as f:
         f.write(after)
+    if codex_hooks_on(after):
+        mark = codex_added_mark()
+        mark.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        mark.touch()
+
+
+def disable_codex_hooks():
+    """Turns the hooks feature off again on disconnect, only when Noti turned it on."""
+    config = codex_config()
+    mark = codex_added_mark()
+    if mark.exists() and config.exists():
+        text = read_codex_config()
+        after = without_codex_hooks_feature(text)
+        if after != text:
+            if after:
+                with open(config, 'w', newline='') as f:
+                    f.write(after)
+            else:
+                config.unlink()
+    mark.unlink(missing_ok=True)
+    config.with_name('config.toml.noti-backup').unlink(missing_ok=True)
 
 
 BLOCK_START = '# >>> noti shell hook >>>'

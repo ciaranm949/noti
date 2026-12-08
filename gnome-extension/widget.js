@@ -156,8 +156,9 @@ const CALL_KEYS = ['teams', 'whatsapp'];
 
 // Runs a command and returns its output. With a timeout, the process is
 // killed if it runs longer, for example an SSH call to a machine that is off.
+// A failure's message ends with the last line the command wrote to stderr.
 async function run(argv, cancellable, timeoutSeconds = 0, input = null) {
-    const flags = Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE;
+    const flags = Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE;
     const proc = Gio.Subprocess.new(argv, input === null ? flags : flags | Gio.SubprocessFlags.STDIN_PIPE);
     let timer = 0;
     if (timeoutSeconds > 0) {
@@ -168,10 +169,11 @@ async function run(argv, cancellable, timeoutSeconds = 0, input = null) {
         });
     }
     try {
-        const [stdout] = await proc.communicate_utf8_async(input, cancellable);
+        const [stdout, stderr] = await proc.communicate_utf8_async(input, cancellable);
         if (!proc.get_successful()) {
             const how = proc.get_if_exited() ? `exited with ${proc.get_exit_status()}` : 'was stopped';
-            throw new Error(`${argv[0]} ${how}`);
+            const said = (stderr ?? '').trim().split('\n').pop().slice(0, 300);
+            throw new Error(`${argv[0]} ${how}${said ? `: ${said}` : ''}`);
         }
         return stdout ?? '';
     } finally {
@@ -2884,28 +2886,19 @@ export default class NotiWidget {
         this._refresh();
     }
 
-    // The one time setup after an install: connects Claude Code and Codex
-    // when installed and takes the GitHub token from the GitHub CLI. Then the welcome panel
-    // shows what was done, with Undo, and offers the tour.
-    async _autoSetup() {
+    // After an install the welcome panel opens once. It offers each setup
+    // step, and no file outside Noti's own changes until one is chosen.
+    _autoSetup() {
         if (this._settings.get_string('auto-setup'))
             return;
         this._settings.set_string('auto-setup', this._metadata['version-name']);
-        try {
-            await run(this._cliArgv('setup', 'run'), this._cancellable, 30);
-            this._checkHooks();
-        } catch (e) {
-            console.error(`noti: setup: ${e.message}`);
-        }
-        // The welcome panel says what was done, so there is no notification.
-        if (this._actor)
-            this._openWelcome();
+        this._openWelcome();
     }
 
     // Welcome and tour
 
-    // A panel beside the widget: after the first run it shows what Noti set
-    // up and what is left, then offers the tour. From the menu it starts at
+    // A panel beside the widget: on the first run it shows what is set
+    // up and offers the rest, then offers the tour. From the menu it starts at
     // the tour. It sits in the shell rather than the settings window, so
     // the widget can be tried while it shows.
     async _openWelcome(start = null) {
@@ -3067,11 +3060,11 @@ export default class NotiWidget {
             panel.add_child(label('Welcome to Noti', 'noti-welcome-title'));
             panel.add_child(label('A small widget that shows what needs you, from your apps, agents, builds and tasks.', 'noti-welcome-text', t.dim));
             if (done.length > 0) {
-                panel.add_child(label('NOTI SET ITSELF UP', 'noti-welcome-heading', t.dim));
+                panel.add_child(label('ALREADY SET UP', 'noti-welcome-heading', t.dim));
                 for (const item of done) {
                     panel.add_child(row(new St.Label({text: '✓', style_class: 'noti-welcome-check', style: `color: ${t.ok};`, y_align: Clutter.ActorAlign.CENTER}),
                         label(item.name, 'noti-welcome-name'),
-                        Object.keys(HOOK_PATHS).includes(item.key) ? button('Undo', () => this._welcomeSetup(item.key, false)) : null));
+                        Object.keys(HOOK_PATHS).includes(item.key) ? button('Disconnect', () => this._welcomeSetup(item.key, false)) : null));
                 }
             }
             panel.add_child(label(todo.length > 0 ? 'A FEW THINGS NEED YOU' : 'NOTHING ELSE NEEDS YOU', 'noti-welcome-heading', t.dim));

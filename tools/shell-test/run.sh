@@ -25,6 +25,9 @@ cp "$here/fake-herdr-app" "$home/.local/bin/herdr-app"
 # 0.5.20 read it before it could record errors and never loaded with one.
 mkdir -p "$home/.config/noti"
 printf '{"_about": "shell test"}\n' > "$home/.config/noti/config.json"
+# Claude Code is installed, so the welcome test can check the first run
+# offers to connect it instead of editing its settings.
+mkdir -p "$home/.claude"
 # Two sample apps for the app badges row.
 mkdir -p "$home/.local/share/applications"
 printf '[Desktop Entry]\nType=Application\nName=Chat\nExec=true\nIcon=user-available\n' > "$home/.local/share/applications/noti-sample-chat.desktop"

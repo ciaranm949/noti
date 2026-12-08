@@ -290,6 +290,7 @@ test('connect keeps the user\'s own hooks and a backup, and a settings file with
         const restored = JSON.parse(fs.readFileSync(file, 'utf8'));
         assert.equal(restored.theme, 'dark');
         assert.ok(!hasHooks(JSON.stringify(restored), 'claude'));
+        assert.ok(!fs.existsSync(`${file}.noti-backup`), 'disconnect removes the backup');
     });
 });
 

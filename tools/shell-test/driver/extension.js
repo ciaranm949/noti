@@ -505,6 +505,12 @@ export default class ShotsDriver extends Extension {
         };
         const visibleRows = () => Object.keys(ext._state).filter(k => ext._state[k].visible).join(' ');
         await sleep(800);
+        // Setup is offered, not done: Claude Code's settings stay untouched.
+        const claudeSettings = GLib.build_filenamev([GLib.get_home_dir(), '.claude', 'settings.json']);
+        if (GLib.file_test(claudeSettings, GLib.FileTest.EXISTS))
+            return 'FAIL (the first run changed the Claude Code settings)';
+        if (!find(ext._welcome, 'Set up'))
+            return 'FAIL (the welcome panel offers no setup step)';
         await shot('welcome-setup', ext._welcome, 4);
         const realRows = visibleRows();
         const take = find(ext._welcome, 'Take the tour');

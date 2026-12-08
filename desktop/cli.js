@@ -81,6 +81,9 @@ export function setHooks(app, connect, {home = os.homedir(), platform = process.
     const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
     const data = withHooks(text.trim() ? parseJson(text) : {}, app, connect, platform);
     writeKeepingBackup(file, `${JSON.stringify(data, null, 2)}\n`);
+    // The backup is a stale copy of a file that may hold secrets.
+    if (!connect)
+        fs.rmSync(`${file}.noti-backup`, {force: true});
     if (app === 'codex' && connect) {
         const config = path.join(home, '.codex', 'config.toml');
         const before = fs.existsSync(config) ? fs.readFileSync(config, 'utf8') : '';

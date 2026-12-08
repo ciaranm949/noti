@@ -2417,6 +2417,24 @@ export default class NotiWidget {
         menu.addMenuItem(tourItem);
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
+        // The layout is the choice most often changed, so it is here, not only in Settings.
+        const layoutMenu = new PopupMenu.PopupSubMenuMenuItem('Layout');
+        this._layoutItems = {};
+        for (const [key, label] of Object.entries(LAYOUTS)) {
+            const item = new PopupMenu.PopupMenuItem(label);
+            item.connect('activate', () => this._settings.set_string('layout', key));
+            layoutMenu.menu.addMenuItem(item);
+            this._layoutItems[key] = item;
+        }
+        menu.addMenuItem(layoutMenu);
+        const showLayout = () => {
+            const current = this._settings.get_string('layout');
+            for (const [key, item] of Object.entries(this._layoutItems))
+                item.setOrnament(key === current ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NONE);
+        };
+        this._settings.connectObject('changed::layout', showLayout, this);
+        showLayout();
+
         // Only what is used often. Everything else, integrations included,
         // is in Settings. Shortcuts stay, as only the shell can record them.
         addSwitch(menu, 'Show widget', 'show', state => this._settings.set_boolean('hidden', !state));
@@ -2593,7 +2611,7 @@ export default class NotiWidget {
             this._every(provider.poll, () => this._pollProvider(provider.key));
         this._every(TICKTICK_POLL_SECONDS, () => this._pollTickTick());
         this._every(60, () => this._pollSystem());
-        this._every(MEDIA_POLL_SECONDS, () => this._pollMedia());
+        this._every(mediaPollSeconds('linux'), () => this._pollMedia());
         this._every(OLLAMA_POLL_SECONDS, () => this._pollOllama());
         this._every(WEATHER_POLL_SECONDS, () => this._pollWeather());
         this._every(300, () => this._pollMsTodo());

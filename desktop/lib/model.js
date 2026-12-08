@@ -29,7 +29,7 @@ import {
     digestDue, digestText, dndActive, isSnoozed, mayAlert, mostUrgent, orderRows, pruneSnoozed, quietActive, snoozeEnd, waitingRows,
 } from '../shared/core/qol.js';
 import {controlMedia, mediaArtwork, readMedia} from './mediaread.js';
-import {MEDIA_COMMANDS, MEDIA_POLL_SECONDS, browserMediaCommand, currentMedia, mediaTitle, updateBrowserMedia, updateMedia} from '../shared/core/media.js';
+import {MEDIA_COMMANDS, browserMediaCommand, currentMedia, mediaPollSeconds, mediaTitle, updateBrowserMedia, updateMedia} from '../shared/core/media.js';
 import {readReminders, readSystem} from './localread.js';
 import {REMINDERS_SCRIPT, droppedVpns, parseReminders, systemItems} from '../shared/core/localrows.js';
 import {
@@ -166,7 +166,7 @@ export class Model extends EventEmitter {
                 this.every(provider.poll, () => this.pollProvider(provider.key));
             this.every(POLLS.ticktick, () => this.pollTickTick());
             this.every(60, () => this.pollSystem());
-            this.every(MEDIA_POLL_SECONDS, () => this.pollMedia());
+            this.every(mediaPollSeconds(process.platform), () => this.pollMedia());
             this.every(OLLAMA_POLL_SECONDS, () => this.pollOllama());
             this.every(WEATHER_POLL_SECONDS, () => this.pollWeather());
             this.every(300, () => this.pollMsTodo());

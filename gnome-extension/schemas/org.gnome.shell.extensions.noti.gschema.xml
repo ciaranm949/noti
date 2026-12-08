@@ -133,7 +133,7 @@
       <summary>Turn do not disturb on or off</summary>
     </key>
     <key name="more-shortcuts" type="a{ss}">
-      <default>{}</default>
+      <default>{'next-layout': '&lt;Super&gt;&lt;Shift&gt;l'}</default>
       <summary>Shortcuts without a key of their own: Next layout, Colour icons, Open Settings and each row's list (row-KEY), as accelerators</summary>
     </key>
     <key name="toggle-auto-hide" type="as">

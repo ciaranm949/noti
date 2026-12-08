@@ -1,4 +1,8 @@
-export const MEDIA_POLL_SECONDS = 8;
+// Reading the players is cheap on Linux and macOS. On Windows each read starts
+// PowerShell, so it is polled less often.
+export function mediaPollSeconds(platform) {
+    return platform === 'win32' ? 8 : 2;
+}
 export const MEDIA_ART_LIMIT = 5 * 1024 * 1024;
 export const MEDIA_COMMANDS = {Previous: 'Previous', PlayPause: 'Play or pause', Next: 'Next'};
 

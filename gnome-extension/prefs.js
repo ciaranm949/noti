@@ -1038,11 +1038,6 @@ export default class NotiPreferences extends ExtensionPreferences {
 
     _mediaPage() {
         const page = this._page('media', 'Media', 'audio-x-generic-symbolic');
-        this._guide(page, 'How it works', [
-            'Turn on <b>Show Media</b> and start playback in an MPRIS player.',
-            'The Noti browser extension reads Media Session on YouTube, YouTube Music and Spotify Web. Click the extension icon to allow it on another site.',
-            'Open the row for artwork, playback progress and controls when the player supplies them. The Rows page controls alerts when a new track starts.',
-        ]);
         const group = new Adw.PreferencesGroup();
         this._configSwitch(group, 'media', 'enabled', 'Show Media', null);
         page.add(group);

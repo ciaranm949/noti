@@ -63,6 +63,7 @@ export const DEFAULT_SETTINGS = {
         quick: 'Control+Alt+Q',
         'toggle-dnd': 'Control+Alt+D',
         'toggle-auto-hide': 'Control+Alt+S',
+        'next-layout': 'Control+Alt+L',
     },
 };
 

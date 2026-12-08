@@ -75,7 +75,7 @@ export const DEFAULT_CONFIG = {
     calendar: {outlook: true, ics: []},
     ticktick: {clientId: '', clientSecret: ''},
     appBadges: {enabled: true, ignore: []},
-    media: {enabled: false},
+    media: {enabled: true},
     system: {...SYSTEM_DEFAULTS},
     reminders: {...REMINDERS_DEFAULTS},
     mstodo: {...MSTODO_DEFAULTS},

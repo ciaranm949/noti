@@ -14,8 +14,11 @@ const app = APPS[location.hostname];
 
 function titleCount(title) {
     // The number must start the title, after a bullet or Gmail's "Inbox", so
-    // "Q3 (2024) - Slack" is not a count.
+    // "Q3 (2024) - Slack" is not a count. Gmail names the inbox in the
+    // account's language, as in "Posteingang (12) - me@example.com - Gmail",
+    // so any label of letters counts when an email address follows.
     const number = title.match(/^\s*(?:[•*!]\s*)?(?:Inbox\s*)?\((\d[\d,]{0,6})\+?\)/i) ??
+        title.match(/^\s*(?:[•*!]\s*)?\p{L}[\p{L}\s]{0,40}\((\d[\d,]{0,6})\+?\)\s+-\s+[^\s@]+@[^\s@]+/u) ??
         title.match(/^\s*(?:[•*!]\s*)?(?:Inbox\s*)?\[(\d[\d,]{0,6})\+?\]/i) ??
         title.match(/^\s*(?:[•*!]\s*)?(\d[\d,]{0,6})\+?\s+(?:new|unread)\b/i);
     if (number)
@@ -24,16 +27,23 @@ function titleCount(title) {
 }
 
 // Gmail's inbox link says "Inbox 12 unread" whichever view is open, and the
-// title only shows the count in the inbox itself.
+// title only shows the count in the inbox itself. The link is found by its
+// address, and its number read, so this works in any language.
 function gmailCount() {
-    for (const link of document.querySelectorAll('a[href$="#inbox"][aria-label], a[aria-label^="Inbox"]')) {
-        const match = (link.getAttribute('aria-label') ?? '').match(/(\d[\d,]*)\+?\s+unread/i);
-        if (match)
-            return parseInt(match[1].replace(/,/g, ''), 10);
-        if (/^inbox$/i.test((link.getAttribute('aria-label') ?? '').trim()))
-            return 0;
-    }
-    return null;
+    const link = document.querySelector('a[href$="#inbox"][aria-label]');
+    if (!link)
+        return null;
+    const match = (link.getAttribute('aria-label') ?? '').match(/\d[\d,.]*/);
+    return match ? parseInt(match[0].replace(/[,.]/g, ''), 10) : 0;
+}
+
+// Without its inbox link, a Gmail title with no number may be another view,
+// so the count is unknown rather than 0.
+function readCount() {
+    const fromTitle = titleCount(document.title);
+    if (app !== 'gmail')
+        return fromTitle;
+    return gmailCount() ?? (fromTitle > 0 ? fromTitle : null);
 }
 
 // An incoming WhatsApp Web call: the nearest panel holding both an Accept and
@@ -103,7 +113,7 @@ let lastCall = null;
 // scan, or while a call is ringing so its end is noticed.
 let pageChanged = true;
 function tick() {
-    const count = (app === 'gmail' ? gmailCount() : null) ?? titleCount(document.title);
+    const count = readCount();
     let call = lastCall;
     if (app !== 'whatsapp') {
         call = null;

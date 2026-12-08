@@ -2,7 +2,7 @@
 // Pure functions, shared by the GNOME widget and the desktop app. Times are
 // passed in, so they are easy to test.
 
-export const LAYOUTS = {standard: 'Standard', compact: 'Compact', strip: 'Strip', dot: 'Dot', tray: 'System tray'};
+export const LAYOUTS = {standard: 'Standard', compact: 'Compact', strip: 'Strip', tray: 'System tray'};
 export const SNOOZES = {hour: 'For an hour', tomorrow: 'Until tomorrow'};
 // What a row may alert about: everything new, only urgent things (a call, a
 // blocked agent, a failed build, an overdue task), or nothing.
@@ -114,7 +114,7 @@ export function widgetShown({hidden, fullscreen, ringing, showForCalls}) {
     return (!hidden && !fullscreen) || Boolean(ringing && showForCalls);
 }
 
-// The most urgent look among rows, for the dot layout: 'ringing',
+// The most urgent look among rows: 'ringing',
 // 'urgent', 'active' or 'idle'.
 export function mostUrgent(rows) {
     for (const kind of ['ringing', 'urgent', 'active']) {
@@ -178,7 +178,7 @@ export function shortcutRow(name) {
 // The layout after this one, for the Next layout shortcut. It steps through
 // the layouts on screen; from System tray it goes back to Standard.
 export function nextLayout(layout) {
-    const order = ['standard', 'compact', 'strip', 'dot'];
+    const order = ['standard', 'compact', 'strip'];
     return order[(order.indexOf(layout) + 1) % order.length];
 }
 

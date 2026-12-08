@@ -50,7 +50,7 @@
     </key>
     <key name="layout" type="s">
       <default>'standard'</default>
-      <summary>Widget layout: standard, compact, strip or dot</summary>
+      <summary>Widget layout: standard, compact, strip or tray</summary>
     </key>
     <key name="dodge-typing" type="b">
       <default>false</default>

@@ -111,7 +111,7 @@ if (isWindows)
 // Windows enforces a 32-pixel minimum width for the frameless window.
 const SLIVER = process.platform === 'win32' ? 32 : 4;
 const AUTO_HIDE_DELAY_MS = 1200;
-// How long the pointer is away before an opened dot or compact widget goes
+// How long the pointer is away before an opened compact or strip widget goes
 // back to its small look.
 // Chat apps with a settings page of their own.
 const CHAT_APPS = ['teams', 'outlook', 'gmail', 'slack', 'discord', 'whatsapp', 'telegram', 'imessage', 'facetime'];
@@ -518,15 +518,13 @@ class NotiApp {
         }, 100);
     }
 
-    // A dot opened into rows, or a list opened from the compact or strip
-    // look, closes once the pointer has been away for a moment. A list
-    // opened from the keyboard stays until it is closed.
+    // A list opened from the compact or strip look closes once the pointer
+    // has been away for a moment. A list opened from the keyboard stays
+    // until it is closed.
     openedSmall() {
         const layout = this.settings.get('layout');
         if (layout === 'tray')
             return this.model.trayOpen;
-        if (layout === 'dot')
-            return this.model.expanded || Boolean(this.model.openList);
         return (layout === 'compact' || layout === 'strip') && Boolean(this.model.openList);
     }
 
@@ -554,7 +552,6 @@ class NotiApp {
             if (waiting || near || onIcon || keyList || this.press?.dragging || this.model.openList === 'quick' || this.model.tour || (this.isTray() && this.model.ringing))
                 this.collapseLeftAt = Date.now();
             if (Date.now() - this.collapseLeftAt > COLLAPSE_DELAY_MS) {
-                this.model.expanded = false;
                 this.model.trayOpen = false;
                 this.model.openList = null;
                 this.model.refresh();
@@ -602,7 +599,7 @@ class NotiApp {
         const b = this.shownBounds();
         const {area, right} = this.hideEdge(b);
         const t = this.model.view().theme;
-        const kind = this.model.view().dot.kind;
+        const kind = this.model.view().urgency;
         const color = {ringing: t.ok, urgent: t.urgent}[kind] ?? t.accent;
         const height = Math.min(area.height, b.height + 260);
         const bounds = {
@@ -1123,7 +1120,6 @@ class NotiApp {
                     {label: 'Standard widget', type: 'radio', checked: s.get('layout') === 'standard', click: () => s.set('layout', 'standard')},
                     {label: 'Compact', type: 'radio', checked: s.get('layout') === 'compact', click: () => s.set('layout', 'compact')},
                     {label: 'Strip', type: 'radio', checked: s.get('layout') === 'strip', click: () => s.set('layout', 'strip')},
-                    {label: 'Dot', type: 'radio', checked: s.get('layout') === 'dot', click: () => s.set('layout', 'dot')},
                     {label: 'System tray', type: 'radio', checked: s.get('layout') === 'tray', click: () => s.set('layout', 'tray')},
                     {label: 'Docked column', type: 'radio', checked: s.get('layout') === 'docked', click: () => s.set('layout', 'docked')},
                 ],

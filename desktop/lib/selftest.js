@@ -257,7 +257,7 @@ export async function selfTest(noti, dir) {
     model.clickRow('agents');
     await shot('widget-agents');
     model.clickRow('agents');
-    for (const layout of ['compact', 'strip', 'dot']) {
+    for (const layout of ['compact', 'strip']) {
         settings.set('layout', layout);
         await shot(`widget-${layout}`);
     }
@@ -976,24 +976,16 @@ export async function selfTest(noti, dir) {
 
     await attempt('layouts', async () => {
         const seen = {};
-        for (const layout of ['standard', 'compact', 'strip', 'dot']) {
+        for (const layout of ['standard', 'compact', 'strip']) {
             settings.set('layout', layout);
             seen[layout] = model.view().layout;
         }
-        const dot = model.view();
-        model.clickRow('dot');
-        const open = model.view();
-        model.clickRow('dot');
-        // An opened dot closes once the pointer has been away a moment.
-        // The widget moves away from the pointer first.
+        // A list opened from the compact look closes once the pointer has
+        // been away a moment. The widget moves away from the pointer first.
         const point = screen.getCursorScreenPoint();
         const area = screen.getDisplayNearestPoint(point).workArea;
         const before = noti.win.getBounds();
         noti.moveTo(point.x < area.x + area.width / 2 ? area.x + area.width - 300 : area.x + 20, point.y < area.y + area.height / 2 ? area.y + area.height - 300 : area.y + 20);
-        model.clickRow('dot');
-        const opened = model.expanded;
-        await sleep(2500);
-        const closed = !model.expanded;
         settings.set('layout', 'compact');
         const prs = model.prs;
         model.openList = 'prs';
@@ -1010,11 +1002,13 @@ export async function selfTest(noti, dir) {
         noti.moveTo(before.x, before.y);
         model.prs = prs;
         settings.set('layout', 'standard');
+        // A saved Dot layout, which was removed, starts as Standard.
         const migratedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-mig-'));
+        fs.writeFileSync(path.join(migratedDir, 'settings.json'), JSON.stringify({layout: 'dot'}));
         const migrated = new Settings(migratedDir);
-        const ok = seen.dot === 'dot' && dot.dot.total > 0 && open.layout === 'standard' && open.expanded && migrated.get('layout') === 'standard' && opened && closed && listClosed;
+        const ok = Object.entries(seen).every(([layout, shown]) => layout === shown) && migrated.get('layout') === 'standard' && listClosed;
         fs.rmSync(migratedDir, {recursive: true, force: true});
-        report('layouts', ok, `layouts=${JSON.stringify(seen)} dot total=${dot.dot.total} kind=${dot.dot.kind} expands=${open.expanded} closes=${opened && closed} compact list closes=${listClosed}`);
+        report('layouts', ok, `layouts=${JSON.stringify(seen)} migrated=${migrated.get('layout')} compact list closes=${listClosed}`);
     });
 
     await attempt('alerts', async () => {

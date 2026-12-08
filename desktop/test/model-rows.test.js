@@ -152,27 +152,19 @@ test('hover is ignored when click through is off', () => withModel({}, ({model})
     assert.equal(viewOf(model).hover, false);
 }));
 
-test('the layout the window gets: tray always shows rows in full, dot only when expanded', () => withModel({}, ({model, settings}) => {
+test('the layout the window gets: tray shows the rows in full, the others their own look', () => withModel({}, ({model, settings}) => {
     settings.set('layout', 'tray');
     assert.equal(viewOf(model).layout, 'standard');
-    settings.set('layout', 'dot');
-    assert.equal(viewOf(model).layout, 'dot');
-    model.clickRow('dot');
-    const view = viewOf(model);
-    assert.equal(view.layout, 'standard');
-    assert.equal(view.expanded, true);
-    model.clickRow('dot');
-    assert.equal(viewOf(model).layout, 'dot');
+    for (const layout of ['standard', 'compact', 'strip', 'docked']) {
+        settings.set('layout', layout);
+        assert.equal(viewOf(model).layout, layout);
+    }
 }));
 
-test('the dot takes the colour of the most urgent row', () => withModel({}, ({model}) => {
-    let view = viewOf(model);
-    assert.equal(view.dot.color, view.theme.ghost);
+test('the view reports the most urgent kind among the rows', () => withModel({}, ({model}) => {
+    assert.equal(viewOf(model).urgency, 'idle');
     model.onState({teams: {open: true, count: 1}});
-    view = viewOf(model);
-    assert.equal(view.dot.kind, 'active');
-    assert.equal(view.dot.color, view.theme.accent);
-    assert.equal(view.dot.total, 1);
+    assert.equal(viewOf(model).urgency, 'active');
 }));
 
 test('colour icons tint a row but not while it is ringing', () => withModel({settingValues: {colorIcons: true}}, ({model}) => {

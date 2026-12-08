@@ -321,13 +321,12 @@ test('a summary that was already sent today stays sent after a restart', () => {
 
 // Ringing and pulse state in the view
 
-test('the dot layout colours by the most urgent kind: ringing beats urgent beats active', () => withModel({}, ctx => {
+test('the most urgent kind wins: ringing beats urgent beats active', () => withModel({}, ctx => {
     ctx.model.prs = {items: [{id: 'a', repo: 'o/r', number: 1, title: 'A', note: '', status: 'failed', url: 'u'}], attention: 1, working: 0, overdue: 1};
     ctx.model.onState({teams: {open: true, count: 0, call: {caller: 'X'}}});
     ctx.model.refresh();
     const view = ctx.model.view();
-    assert.equal(view.dot.kind, 'ringing');
-    assert.equal(view.dot.color, view.theme.ok);
+    assert.equal(view.urgency, 'ringing');
 }));
 
 test('do not disturb is reported to the window', () => withModel({settingValues: {dnd: ALWAYS_DND}}, ctx => {

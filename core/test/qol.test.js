@@ -105,8 +105,7 @@ test('row shortcuts: Teams and Agents keep their old names, other rows are row-<
 test('next layout steps through the layouts on screen, and leaves the tray for Standard', () => {
     assert.equal(q.nextLayout('standard'), 'compact');
     assert.equal(q.nextLayout('compact'), 'strip');
-    assert.equal(q.nextLayout('strip'), 'dot');
-    assert.equal(q.nextLayout('dot'), 'standard');
+    assert.equal(q.nextLayout('strip'), 'standard');
     assert.equal(q.nextLayout('tray'), 'standard');
 });
 

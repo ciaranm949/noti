@@ -139,6 +139,16 @@ test('the old Size setting becomes the layout, and a saved layout wins over it',
     }
 });
 
+test('a saved Dot layout, which was removed, becomes Standard', () => {
+    const box = sandbox();
+    try {
+        fs.writeFileSync(path.join(box.data, 'settings.json'), JSON.stringify({layout: 'dot'}));
+        assert.equal(new Settings(box.data).get('layout'), 'standard');
+    } finally {
+        box.restore();
+    }
+});
+
 test('the retired fade-on-hover settings are dropped', () => {
     const box = sandbox();
     try {

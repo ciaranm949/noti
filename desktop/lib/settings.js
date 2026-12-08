@@ -100,6 +100,9 @@ export class Settings extends EventEmitter {
         } else if (saved.size !== undefined && typeof saved.size !== 'number') {
             delete saved.size;
         }
+        // The Dot layout was removed; it becomes Standard.
+        if (saved.layout === 'dot')
+            saved.layout = 'standard';
         // Fading under the pointer is part of click through now.
         delete saved.fadeOnHover;
         delete saved.fadeOnHoverDefault;

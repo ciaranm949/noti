@@ -354,7 +354,7 @@ const SECTIONS = {
             el('div', {class: 'card'},
                 field('Theme', 'Point at a theme to preview it. Click to keep it.', themePicker(), true),
                 settingToggle('Colour icons', 'Show each app in its own brand colour. Off keeps the icons in the theme\'s text colour.', 'colorIcons'),
-                field('Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle in the colour of the most urgent thing, and a click opens the rows. Docked opens a full height, normal resizable window that can be snapped to the side of the display. System tray keeps Noti in the tray: its icon blinks when something new arrives, a click opens the rows under it, and a call opens them by itself.',
+                field('Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Docked opens a full height, normal resizable window that can be snapped to the side of the display. System tray keeps Noti in the tray: its icon blinks when something new arrives, a click opens the rows under it, and a call opens them by itself.',
                     select(data.layouts, data.settings.layout, v => setSetting('layout', v))),
                 field('Widget size', 'Scale the widget. 100% is the current size.',
                     (() => {

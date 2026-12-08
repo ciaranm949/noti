@@ -115,7 +115,7 @@ export async function capture(noti, dir) {
     settings.set('theme', 'light');
     await still('widget-light');
     settings.set('theme', 'dark');
-    for (const layout of ['compact', 'strip', 'dot']) {
+    for (const layout of ['compact', 'strip']) {
         settings.set('layout', layout);
         await still(`widget-${layout}`);
     }
@@ -282,7 +282,7 @@ export async function capture(noti, dir) {
         await sleep(1300);
         checks('failed');
         await sleep(1800);
-        for (const layout of ['strip', 'compact', 'dot']) {
+        for (const layout of ['strip', 'compact']) {
             settings.set('layout', layout);
             await sleep(2200);
         }

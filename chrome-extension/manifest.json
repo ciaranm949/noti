@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Noti for Chrome",
-  "version": "0.5.34",
+  "version": "0.5.35",
   "description": "Shows unread counts, calls, meetings and now playing in the Noti desktop widget on this computer.",
   "icons": {
     "16": "icons/noti-16.png",

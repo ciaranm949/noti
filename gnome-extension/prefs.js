@@ -617,7 +617,81 @@ export default class NotiPreferences extends ExtensionPreferences {
             this._settings.set_int('corner', i);
         });
         page.add(position);
+        page.add(this._hideAboveGroup());
         return page;
+    }
+
+    // The apps the widget hides above: it steps aside while it sits on top of
+    // a window of one of them. This is only in the GNOME extension, because
+    // only the shell can see other apps' windows.
+    _hideAboveGroup() {
+        const group = new Adw.PreferencesGroup({
+            title: 'Hide above apps',
+            description: 'The widget hides while it sits on top of a window of one of these apps, and comes back when it does not. A ringing call still shows it.',
+        });
+        const add = new Adw.ActionRow({title: 'Add an app…', activatable: true});
+        add.add_prefix(new Gtk.Image({icon_name: 'list-add-symbolic'}));
+        add.connect('activated', () => this._pickApp(id => {
+            const ids = this._settings.get_strv('hide-above-apps');
+            if (!ids.includes(id))
+                this._settings.set_strv('hide-above-apps', [...ids, id]);
+        }));
+        group.add(add);
+        const rows = [];
+        const fill = () => {
+            for (const row of rows.splice(0))
+                group.remove(row);
+            for (const id of this._settings.get_strv('hide-above-apps')) {
+                const info = Gio.DesktopAppInfo.new(id);
+                const row = new Adw.ActionRow({title: GLib.markup_escape_text(info?.get_display_name() ?? id, -1)});
+                if (info?.get_icon())
+                    row.add_prefix(new Gtk.Image({gicon: info.get_icon(), pixel_size: 32}));
+                const remove = new Gtk.Button({icon_name: 'user-trash-symbolic', valign: Gtk.Align.CENTER, css_classes: ['flat'], tooltip_text: 'Remove'});
+                remove.connect('clicked', () => this._settings.set_strv('hide-above-apps', this._settings.get_strv('hide-above-apps').filter(other => other !== id)));
+                row.add_suffix(remove);
+                group.add(row);
+                rows.push(row);
+            }
+        };
+        this._settings.connect('changed::hide-above-apps', fill);
+        fill();
+        return group;
+    }
+
+    // A window with every installed app and a search, calling onPick with the
+    // desktop file ID of the one chosen.
+    _pickApp(onPick) {
+        const dialog = new Adw.Window({title: 'Choose an app', modal: true, transient_for: this._window, default_width: 380, default_height: 520});
+        const view = new Adw.ToolbarView();
+        view.add_top_bar(new Adw.HeaderBar());
+        const search = new Gtk.SearchEntry({placeholder_text: 'Search apps', margin_top: 8, margin_bottom: 8, margin_start: 12, margin_end: 12});
+        const list = new Gtk.ListBox({selection_mode: Gtk.SelectionMode.NONE, css_classes: ['boxed-list'], margin_start: 12, margin_end: 12, margin_bottom: 12});
+        const entries = Gio.AppInfo.get_all()
+            .filter(app => app.should_show() && app.get_id())
+            .sort((a, b) => a.get_display_name().localeCompare(b.get_display_name()))
+            .map(app => {
+                const row = new Adw.ActionRow({title: GLib.markup_escape_text(app.get_display_name(), -1), activatable: true});
+                if (app.get_icon())
+                    row.add_prefix(new Gtk.Image({gicon: app.get_icon(), pixel_size: 32}));
+                row.connect('activated', () => {
+                    onPick(app.get_id());
+                    dialog.close();
+                });
+                list.append(row);
+                return [row, app.get_display_name().toLowerCase()];
+            });
+        search.connect('search-changed', () => {
+            const query = search.get_text().toLowerCase();
+            for (const [row, name] of entries)
+                row.set_visible(name.includes(query));
+        });
+        const scroller = new Gtk.ScrolledWindow({child: list, vexpand: true, hscrollbar_policy: Gtk.PolicyType.NEVER});
+        const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
+        box.append(search);
+        box.append(scroller);
+        view.set_content(box);
+        dialog.set_content(view);
+        dialog.present();
     }
 
     // One label per monitor GTK knows about, in its order.

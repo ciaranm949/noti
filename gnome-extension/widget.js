@@ -343,6 +343,9 @@ export default class NotiWidget {
         this._ringPhase = false;
         this._chromeCommand = null;
         this._laters = {};
+        // True while the widget sits above a window of an app the user listed, and its size to test that with.
+        this._covering = false;
+        this._coverSize = [0, 0];
         // Builds other programs started, and the shells whose hook reports their own commands.
         this._agentPanes = [];
         this._subscribedSignature = null;
@@ -404,6 +407,7 @@ export default class NotiWidget {
                 this._applyMode();
             },
             'changed::hidden', () => this._applyMode(),
+            'changed::hide-above-apps', () => this._applyCover(),
             'changed::show-for-calls', () => this._applyMode(),
             'changed::corner', () => this._reposition(),
             'changed::margin', () => this._reposition(),
@@ -537,6 +541,7 @@ export default class NotiWidget {
             mux.watcher = null;
         }
         global.display.disconnectObject(this);
+        global.workspace_manager.disconnectObject(this);
         for (const actor of global.get_window_actors())
             actor.meta_window.disconnectObject(this);
         if (this._alertTimer)
@@ -1234,6 +1239,7 @@ export default class NotiWidget {
         const [w] = this._actor.get_size();
         this._actor.set_position(this._slideGoal === 1 && this._settings.get_boolean('auto-hide') ? this._awayX(x, y, w).x : x, y);
         this._clipSlide();
+        this._coverSoon();
     }
 
     // Auto hide and click through cannot both be on: the one switched on last wins.
@@ -1276,7 +1282,8 @@ export default class NotiWidget {
         const ghost = this._settings.get_boolean('ghost');
         // An incoming call shows the widget even when it is hidden.
         // A fullscreen video or game on the widget's monitor hides it; a call still shows it.
-        const fullscreen = Boolean(this._monitor()?.inFullscreen);
+        // So does sitting above a window of an app the user listed.
+        const fullscreen = Boolean(this._monitor()?.inFullscreen) || this._covering;
         this._actor.visible = widgetShown({hidden, fullscreen, ringing: this._ringing, showForCalls: this._settings.get_boolean('show-for-calls')});
         // Every clickable child must be unreactive too, or it would catch clicks.
         // Faded for typing counts as click through.
@@ -4692,18 +4699,71 @@ export default class NotiWidget {
     _watchWindows() {
         global.display.connectObject('window-created', (_d, win) => this._trackWindow(win), this);
         // The layout manager marks each monitor's inFullscreen on this signal.
-        global.display.connectObject('in-fullscreen-changed', () => this._applyMode(), this);
+        global.display.connectObject('in-fullscreen-changed', () => this._applyMode(), 'restacked', () => this._coverSoon(), this);
+        global.workspace_manager.connectObject('active-workspace-changed', () => this._coverSoon(), this);
         for (const actor of global.get_window_actors())
             this._trackWindow(actor.meta_window);
+        // The window signals above do not report every move, so while apps are listed the place is also checked now and then.
+        this._timers.push(GLib.timeout_add(GLib.PRIORITY_DEFAULT, 300, () => {
+            if (this._settings.get_strv('hide-above-apps').length > 0)
+                this._applyCover();
+            return GLib.SOURCE_CONTINUE;
+        }));
+        this._applyCover();
+    }
+
+    _coverSoon() {
+        this._later('cover', 60, () => this._applyCover());
+    }
+
+    // Hides the widget while it sits above a window of one of the apps in
+    // hide-above-apps, as the desktop file IDs the shell knows them by, and
+    // shows it again when it does not. Only the widget's own place is
+    // tested, so a window that is somewhere else changes nothing.
+    _applyCover() {
+        if (!this._actor)
+            return;
+        const ids = this._settings.get_strv('hide-above-apps');
+        let covering = false;
+        if (ids.length > 0 && !this._isTray()) {
+            // A hidden actor may report no size, so the last shown size is kept.
+            if (this._actor.visible) {
+                const [width, height] = this._actor.get_transformed_size();
+                if (width > 0 && height > 0)
+                    this._coverSize = [width, height];
+            }
+            // Where it is placed, which holds while it is hidden, unlike what a hidden actor reports.
+            const [x, y] = this._shownPosition();
+            const [width, height] = this._coverSize;
+            const tracker = Shell.WindowTracker.get_default();
+            const workspace = global.workspace_manager.get_active_workspace();
+            covering = width > 0 && global.get_window_actors().some(actor => {
+                const win = actor.meta_window;
+                if (win.minimized || win.get_window_type() !== Meta.WindowType.NORMAL || !win.located_on_workspace(workspace))
+                    return false;
+                const id = tracker.get_window_app(win)?.get_id();
+                if (!id || !ids.includes(id))
+                    return false;
+                const frame = win.get_frame_rect();
+                return frame.x < x + width && frame.x + frame.width > x && frame.y < y + height && frame.y + frame.height > y;
+            });
+        }
+        if (covering === this._covering)
+            return;
+        this._covering = covering;
+        this._applyMode();
     }
 
     _trackWindow(win) {
         const sync = () => this._later('windows', EVENT_DEBOUNCE_MS, () => this._pollWindows());
         // A Meta.Window is not an actor, so its handlers stay until disconnected.
-        win.connectObject('notify::title', sync, 'unmanaged', () => {
-            win.disconnectObject(this);
-            sync();
-        }, this);
+        const cover = () => this._coverSoon();
+        win.connectObject('notify::title', sync, 'position-changed', cover, 'size-changed', cover, 'notify::minimized', cover,
+            'workspace-changed', cover, 'unmanaged', () => {
+                win.disconnectObject(this);
+                sync();
+                cover();
+            }, this);
         sync();
     }
 

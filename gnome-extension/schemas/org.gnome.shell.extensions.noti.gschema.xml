@@ -31,6 +31,10 @@
       <default>''</default>
       <summary>Border colour while click through, as #rrggbb, or empty for the theme's own</summary>
     </key>
+    <key name="hide-above-apps" type="as">
+      <default>[]</default>
+      <summary>Apps whose windows hide the widget while it sits above them, as desktop file IDs</summary>
+    </key>
     <key name="hidden" type="b">
       <default>false</default>
       <summary>Hide the widget</summary>

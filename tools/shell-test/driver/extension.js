@@ -253,6 +253,7 @@ export default class ShotsDriver extends Extension {
         report(`chat test: ${await this._chatTest(ext)}`);
         report(`typing test: ${await this._typingTest(ext, pointer, now)}`);
         report(`typing app test: ${await this._typingAppTest(ext)}`);
+        report(`cover test: ${await this._coverTest(ext)}`);
 
         // Show a pending update in the menu.
         ext._setUpdate('available', {latest: '9.9.9'});
@@ -1200,6 +1201,62 @@ export default class ShotsDriver extends Extension {
         child.force_exit();
         const ok = inside && moves;
         return `${ok ? 'PASS' : 'FAIL'} (cursor=${JSON.stringify(seen)}, window=${frame ? `${frame.x},${frame.y} ${frame.width}x${frame.height}` : 'none'}, moved through x=${xs.join(',')}, wayland=${window?.get_client_type() === 0})`;
+    }
+
+    // The widget hides while it sits above a window of an app in hide-above-apps,
+    // shows again when the window is somewhere else, and when the list is empty.
+    async _coverTest(ext) {
+        const app = GLib.build_filenamev([GLib.getenv('NOTI_TEST_TOOLS') ?? '', 'typing-app.py']);
+        const python = GLib.find_program_in_path('python3');
+        if (!python || !GLib.file_test(app, GLib.FileTest.EXISTS))
+            return 'SKIP (no python3 or test app)';
+        let child = null;
+        try {
+            const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
+            launcher.set_environ(global.create_app_launch_context(0, -1).get_environment());
+            child = launcher.spawnv([python, app]);
+        } catch (e) {
+            return `SKIP (${e.message})`;
+        }
+        const settings = ext._settings;
+        try {
+            let win = null;
+            for (let i = 0; i < 100 && !win; i++) {
+                await sleep(100);
+                win = global.get_window_actors().map(a => a.meta_window).find(w => w.get_title() === 'Noti typing test') ?? null;
+            }
+            if (!win)
+                return 'FAIL (the test window did not open)';
+            if (!ext._actor.visible)
+                return 'FAIL (the widget was not showing before the test)';
+            const id = Shell.WindowTracker.get_default().get_window_app(win)?.get_id();
+            if (!id)
+                return 'FAIL (the test window has no app id)';
+            const [wx, wy] = ext._actor.get_transformed_position();
+            // Over the widget, but the app is not listed yet.
+            win.move_frame(true, wx, wy);
+            await sleep(300);
+            const unlisted = ext._actor.visible;
+            settings.set_strv('hide-above-apps', [id]);
+            await sleep(400);
+            const hidden = !ext._actor.visible;
+            // Somewhere else on the screen, where it does not touch the widget.
+            win.move_frame(true, 0, 0);
+            await sleep(400);
+            const shownAway = ext._actor.visible;
+            win.move_frame(true, wx, wy);
+            await sleep(400);
+            const hiddenAgain = !ext._actor.visible;
+            settings.set_strv('hide-above-apps', []);
+            await sleep(400);
+            const shownEmpty = ext._actor.visible;
+            const ok = unlisted && hidden && shownAway && hiddenAgain && shownEmpty;
+            return `${ok ? 'PASS' : 'FAIL'} (unlisted shows=${unlisted}, hides over=${hidden}, shows away=${shownAway}, hides again=${hiddenAgain}, shows with no list=${shownEmpty})`;
+        } finally {
+            settings.set_strv('hide-above-apps', []);
+            child.force_exit();
+            await sleep(300);
+        }
     }
 
     // Changes widget.js on disk, reloads the extension the way an update does,

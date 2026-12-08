@@ -11,12 +11,21 @@ $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
     $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
 } | Select-Object -First 1
 
+# A call that never completes, such as on a computer with no interactive
+# session, must not hang the poll.
 function Await-WinRT($Operation, [type]$ResultType) {
     $task = $asTask.MakeGenericMethod($ResultType).Invoke($null, @($Operation))
+    if (-not $task.Wait(4000)) { throw 'the media session call timed out' }
     $task.GetAwaiter().GetResult()
 }
 
-$manager = Await-WinRT ($managerType::RequestAsync()) $managerType
+# Without a session manager there are no players to read or control.
+try {
+    $manager = Await-WinRT ($managerType::RequestAsync()) $managerType
+} catch {
+    '[]'
+    exit 0
+}
 $current = $manager.GetCurrentSession()
 $sessions = $manager.GetSessions()
 $seen = @{}

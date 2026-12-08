@@ -215,8 +215,6 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink); font: 
 .widget.strip { padding: 3px 9px; border-radius: 14px; }
 .widget.strip .mini { gap: 10px; height: 20px; }
 .strip-count { font: 700 12px var(--widget-font); margin-left: -1px; }
-.widget.dot { padding: 0; border-radius: 50%; cursor: pointer; }
-.dot { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 700 15px var(--widget-font); }
 
 /* Legend */
 

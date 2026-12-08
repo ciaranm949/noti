@@ -34,7 +34,7 @@ Settings has a card for each service, with a short guide, masked fields for toke
 
 ### Layouts
 
-Four layouts: **Standard** lists every row, **Compact** is a row of icons, **Strip** is a slim bar of icons and counts, and **Dot** is one circle in the colour of the most urgent thing. **System tray** keeps Noti in the tray, opens the rows under the icon when you click it, and opens them by itself for a call.
+Three layouts: **Standard** lists every row, **Compact** is a row of icons, and **Strip** is a slim bar of icons and counts. **System tray** keeps Noti in the tray, opens the rows under the icon when you click it, and opens them by itself for a call.
 
 <p align="center">
   <img src="docs/media/layouts.png" alt="The compact, strip and dot layouts" width="560">

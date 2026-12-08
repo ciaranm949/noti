@@ -238,16 +238,7 @@
     if (!widget) return;
     widget.className = 'widget ' + state.layout + (state.call ? ' calling' : '');
     widget.innerHTML = '';
-    if (state.layout === 'dot') {
-      var urgent = 0, fresh = 0, running = 0;
-      state.rows.forEach(function (r) { var c = counts(r); if (kindOf(r) === 'urgent') urgent += c.attention; else fresh += c.attention; running += c.running; });
-      var dot = el('div', 'dot', String(urgent || fresh || running));
-      dot.style.background = state.call ? 'var(--ok-fill)' : urgent ? 'var(--urgent)' : fresh ? 'var(--accent)' : 'var(--ghost)';
-      dot.style.color = state.call ? 'var(--ok-text)' : urgent ? 'var(--urgent-text)' : fresh ? 'var(--accent-text)' : 'var(--ghost-text)';
-      if (state.call) dot.textContent = '';
-      if (state.call) dot.appendChild(icon('call', 0));
-      widget.appendChild(dot);
-    } else if (state.layout === 'standard') {
+    if (state.layout === 'standard') {
       var full = el('div', 'full');
       state.rows.forEach(function (r) {
         full.appendChild(fullRow(r));
@@ -282,7 +273,6 @@
       if (item) { clickItem(Number(item.getAttribute('data-item'))); return; }
       var open = e.target.closest('[data-open]');
       if (open) toggle(open.getAttribute('data-open'), e.detail === 0);
-      else if (state.layout === 'dot') setLayout('standard');
     });
     widget.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -333,7 +323,6 @@
 
   function setLayout(layout) {
     state.layout = layout;
-    if (layout === 'dot') state.open = null;
     all('[data-layout]').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-layout') === layout ? 'true' : 'false'); });
     render();
   }

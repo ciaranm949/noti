@@ -8,8 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
-    CHIP_ROWS, MAX_LIST_ITEMS, SOURCES, STATUS_WORDS, WEB_KEYS, byStatus, mergeConfig, newerThan,
-    parseWebEntry, parseWebMeetings, rowIsEmpty, statusIcon,
+    CHIP_ROWS, MAX_LIST_ITEMS, SOURCES, STATUS_WORDS, WEB_KEYS, byStatus, chatAppRow, mergeConfig, newerThan,
+    parseWebEntry, parseWebMeetings, ringingRow, rowIsEmpty, statusIcon, summaryRow, webAppRow,
 } from '../shared/core/common.js';
 import {
     GITHUB_API, actionsReposUrl, actionsRunsUrl, githubQuery, parseActionRepos, parseFailedRuns, parsePullRequests, withFailedRuns,
@@ -1057,16 +1057,11 @@ export class Model extends EventEmitter {
                 mediaTrack: player.playing ? JSON.stringify([player.id, player.title, player.artist]) : null} :
                 {available: false, count: 0, kind: 'idle'};
         }
-        // A ringing call takes over its row, with the caller's name.
+        // A ringing call takes over its row, which keeps the count it would show.
         if (call?.key === key)
-            return {available: true, count: 0, kind: 'ringing', badge: 'CALL', name: call.caller || 'Incoming call', icon: 'call'};
-        if (key === 'teams' || key === 'outlook') {
-            const {count, closed, unknown} = this.appState(key);
-            // Shown only while its app or tab is open, even when set to show
-            // while empty: a closed app has nothing to say.
-            return {available: !closed, closed, count: closed ? 0 : count, kind: closed ? 'closed' : (count > 0 ? 'active' : 'idle'),
-                ...(unknown ? {badge: '?'} : {})};
-        }
+            return ringingRow(call, this.rowState(key).count);
+        if (key === 'teams' || key === 'outlook')
+            return chatAppRow(this.appState(key));
         // Messages shows while the app runs or has unread messages; FaceTime
         // only for missed calls. Both are Mac only.
         if (key === 'imessage' || key === 'facetime') {
@@ -1080,12 +1075,8 @@ export class Model extends EventEmitter {
             const count = this.desktop.state.whatsapp.count;
             return {available: true, count, kind: count > 0 ? 'active' : 'idle'};
         }
-        if (WEB_APPS[key]) {
-            const web = this.web[key];
-            const open = Boolean(this.webLive() && web?.open);
-            return {available: open, count: open ? web.count ?? 0 : 0, kind: open && web.count > 0 ? 'active' : 'idle',
-                ...(open && web.count === null ? {badge: '?'} : {})};
-        }
+        if (WEB_APPS[key])
+            return webAppRow(this.web[key], this.webLive());
         if (key === 'meeting')
             return this.meetingRow();
         // Weather shows its text as the row's name, with a rotating detail where a count would be.
@@ -1107,16 +1098,7 @@ export class Model extends EventEmitter {
             };
         }
         const raw = this.summary(key);
-        const summary = countsNew(key) ? newOnly(raw, this.seenItems[key]) : raw;
-        if (!summary)
-            return {available: false, count: 0, kind: 'idle'};
-        const n = summary.attention;
-        let kind = summary.working > 0 ? 'running' : 'idle';
-        if (n > 0)
-            kind = key === 'apps' || ((key === 'tasks' || key === 'reminders' || key === 'mstodo') && summary.overdue === 0) ? 'active' : 'urgent';
-        // seen: things still in the list that were already looked at. A service
-        // with more than were read shows the count as at least that many.
-        return {available: true, count: n, kind, running: summary.working, seen: raw.attention - n, ...(raw.more && n > 0 ? {badge: `${n}+`} : {})};
+        return summaryRow(key, raw, countsNew(key) ? newOnly(raw, this.seenItems[key]) : raw);
     }
 
     // The list shown under the rows for a row, as groups of items, or null

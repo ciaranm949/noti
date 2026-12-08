@@ -84,6 +84,22 @@ test('the daily tally counts only the increase', () => withModel({}, ctx => {
     assert.equal(ctx.model.tally.teams, 5);
 }));
 
+test('a ringing call keeps its row\'s count, so the count coming back after the call does not pulse', () => withModel({}, ctx => {
+    const pulsed = armed(ctx);
+    ctx.model.onState({teams: {open: true, count: 3}});
+    ctx.model.refresh();
+    pulsed.length = 0;
+    ctx.model.onState({teams: {open: true, count: 3, call: {caller: 'Ann'}}});
+    ctx.model.refresh();
+    assert.equal(ctx.model.rows.teams.kind, 'ringing');
+    assert.equal(ctx.model.rows.teams.count, 3);
+    assert.equal(ctx.model.total, 3);
+    ctx.model.onState({teams: {open: true, count: 3}});
+    ctx.model.refresh();
+    assert.deepEqual(pulsed, []);
+    assert.equal(ctx.model.tally.teams, 3);
+}));
+
 test('do not disturb silences the pulse but the widget still counts', () => withModel({settingValues: {dnd: ALWAYS_DND}}, ctx => {
     const pulsed = armed(ctx);
     ctx.model.onState({teams: {open: true, count: 2}});

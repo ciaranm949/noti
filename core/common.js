@@ -198,3 +198,44 @@ export function parseWebEntry(entry) {
 export function rowIsEmpty(state) {
     return !state.hasContent && !state.badge && state.count === 0 && !(state.running > 0) && !(state.seen > 0) && state.kind !== 'ringing';
 }
+
+// Row states. A row state says whether a row shows, its count, an optional
+// badge text or name, its kind (idle, running, active, urgent, closed,
+// ringing, info) and how many things are running.
+
+// A ringing call takes over its row, with the caller's name and a phone
+// icon. The row keeps its count, so the total does not dip during the call
+// and the count coming back afterwards is not taken for new messages.
+export function ringingRow(call, count) {
+    return {available: true, count, kind: 'ringing', badge: 'CALL', name: call.caller || 'Incoming call', icon: 'call'};
+}
+
+// The Teams or Outlook row. It shows only while its app or tab is open, even
+// when set to show while empty: a closed app has nothing to say and no
+// count. An open tab with no fresh count (unknown) shows ? rather than 0.
+export function chatAppRow({count, closed, unknown}) {
+    return {available: !closed, closed, count: closed ? 0 : count, kind: closed ? 'closed' : (count > 0 ? 'active' : 'idle'),
+        ...(unknown ? {badge: '?'} : {})};
+}
+
+// A web app's row from its tab's report, shown while the tab is open and the
+// Chrome extension is reporting (live).
+export function webAppRow(web, live) {
+    const open = Boolean(live && web?.open);
+    return {available: open, count: open ? web.count ?? 0 : 0, kind: open && web.count > 0 ? 'active' : 'idle',
+        ...(open && web.count === null ? {badge: '?'} : {})};
+}
+
+// An integration row from its summary: raw is everything in its list, and
+// summary the part that counts (only the new items for rows that count new).
+// seen: things still in the list that were already looked at. A service
+// with more than were read shows the count as at least that many.
+export function summaryRow(key, raw, summary) {
+    if (!summary)
+        return {available: false, count: 0, kind: 'idle'};
+    const n = summary.attention;
+    let kind = summary.working > 0 ? 'running' : 'idle';
+    if (n > 0)
+        kind = key === 'apps' || ((key === 'tasks' || key === 'reminders' || key === 'mstodo') && summary.overdue === 0) ? 'active' : 'urgent';
+    return {available: true, count: n, kind, running: summary.working, seen: raw.attention - n, ...(raw.more && n > 0 ? {badge: `${n}+`} : {})};
+}

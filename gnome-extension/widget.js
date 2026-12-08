@@ -763,23 +763,16 @@ export default class NotiWidget {
                 mediaTrack: player.playing ? JSON.stringify([player.id, player.title, player.artist]) : null} :
                 {available: false, count: 0, kind: 'idle'};
         }
-        // A ringing call takes over its row, with the caller's name.
+        // A ringing call takes over its row, which keeps its count. The
+        // caller's name and phone icon are put on the row by _showRinging.
         if (call?.key === key)
-            return {available: true, count: key === 'teams' || key === 'outlook' ? this._countFor(key) : (this._web[key]?.count ?? 0), kind: 'ringing', badge: 'CALL'};
-        if (WEB_APPS[key]) {
-            const web = this._web[key] ?? {open: false, count: 0};
-            const open = this._webMode() === 'live' && web.open;
-            return {available: open, count: open ? web.count ?? 0 : 0, kind: open && web.count > 0 ? 'active' : 'idle',
-                ...(open && web.count === null ? {badge: '?'} : {})};
-        }
+            return ringingRow(call, key === 'teams' || key === 'outlook' ? this._countFor(key) : (this._web[key]?.count ?? 0));
+        if (WEB_APPS[key])
+            return webAppRow(this._web[key], this._webMode() === 'live');
         if (key === 'teams' || key === 'outlook') {
             const closed = this._isClosed(key);
-            const n = this._countFor(key);
-            // Shown only while its app or tab is open, even when set to show
-            // while empty: a closed app has nothing to say.
-            // An open tab with no fresh count shows ? rather than 0.
             const unknown = !closed && this._webMode() === 'live' && this._web[key].count === null;
-            return {available: !closed, closed, count: n, kind: closed ? 'closed' : (n > 0 ? 'active' : 'idle'), ...(unknown ? {badge: '?'} : {})};
+            return chatAppRow({count: this._countFor(key), closed, unknown});
         }
         if (key === 'meeting')
             return this._meetingRow();
@@ -802,16 +795,7 @@ export default class NotiWidget {
             };
         }
         const raw = this._summary(key);
-        const summary = countsNew(key) ? newOnly(raw, this._seenItems[key]) : raw;
-        if (!summary)
-            return {available: false, count: 0, kind: 'idle'};
-        const n = summary.attention;
-        let kind = summary.working > 0 ? 'running' : 'idle';
-        if (n > 0)
-            kind = key === 'apps' || ((key === 'tasks' || key === 'mstodo') && summary.overdue === 0) ? 'active' : 'urgent';
-        // seen: things still in the list that were already looked at. A service
-        // with more than were read shows the count as at least that many.
-        return {available: true, count: n, kind, running: summary.working, seen: raw.attention - n, ...(raw.more && n > 0 ? {badge: `${n}+`} : {})};
+        return summaryRow(key, raw, countsNew(key) ? newOnly(raw, this._seenItems[key]) : raw);
     }
 
     // Data for the integration rows, or null when the row has nothing to show.

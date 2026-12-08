@@ -130,13 +130,12 @@
 
   <div class="panel" id="p-linux" role="tabpanel" aria-labelledby="t-linux">
     <div class="card">
-      <div class="field stack"><div class="label">In a terminal<small>x86_64 and arm64. On GNOME it installs the app too; add --extension for the GNOME extension.</small></div>
+      <div class="field stack"><div class="label">In a terminal<small>x86_64 and arm64. It picks the right build for your desktop: the GNOME extension on GNOME, the app elsewhere.</small></div>
         <div class="cmd"><code id="c-linux">curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh</code><button type="button" class="button primary" data-copy="c-linux">Copy</button></div></div>
       <div class="field"><div class="label">AppImage, x86_64<small class="fname">Noti-VERSION-linux-x86_64.AppImage</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-x86_64.AppImage">Download</a></div>
       <div class="field"><div class="label">AppImage, arm64<small class="fname">Noti-VERSION-linux-arm64.AppImage</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-arm64.AppImage">Download</a></div>
       <div class="field"><div class="label">Debian package, amd64<small class="fname">Noti-VERSION-linux-amd64.deb</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-amd64.deb">Download</a></div>
       <div class="field"><div class="label">Debian package, arm64<small class="fname">Noti-VERSION-linux-arm64.deb</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-arm64.deb">Download</a></div>
-      <div class="field"><div class="label">GNOME extension<small class="fname">noti@ciaranm949.github.io.shell-extension.zip</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest/download/noti@ciaranm949.github.io.shell-extension.zip" data-asset="noti@ciaranm949.github.io.shell-extension.zip">Download</a></div>
     </div>
   </div>
 
@@ -161,23 +160,11 @@
     <p>The extension lets Noti read Teams, Outlook, Gmail, Slack, Discord, WhatsApp Web and Telegram Web in Chrome. Without it Noti still reads the Teams and Outlook desktop apps. It sends what it reads only to Noti on 127.0.0.1.</p>
     <div class="guide"><h3>Add it</h3><p>The easy way is in Noti: open Settings, then Integrations, then the Chrome page, and choose the button that opens the Web Store. Or:</p>
       <ol><li>Open the <a href="https://chromewebstore.google.com/detail/noti-for-chrome/ollnjdlhjbpblgkdhgmbcjlnglibhpnj">Noti for Chrome page</a> in Chrome and choose Add to Chrome.</li><li>With Noti running, reload your Teams or Outlook tab.</li></ol>
-      <p>Chrome keeps it up to date. To load it yourself instead, <a href="https://github.com/ciaranm949/noti/releases/latest/download/noti-chrome-extension.zip" data-asset="noti-chrome-extension.zip">download the zip</a>, unzip it, open <code>chrome://extensions</code>, turn on Developer mode and choose Load unpacked.</p></div>
+      <p>Chrome keeps it up to date.</p></div>
   </div>
 
   <div class="panel" id="p-firefox" role="tabpanel" aria-labelledby="t-firefox">
-    <div class="card">
-      <div class="field"><div class="label">Noti for Firefox<small class="fname">noti-firefox-extension.zip</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest/download/noti-firefox-extension.zip" data-asset="noti-firefox-extension.zip">Download ZIP</a></div>
-    </div>
-    <div class="guide"><h3>Load the temporary add-on</h3>
-      <p>Use Firefox 140 or later on desktop and Noti 0.5.29 or later on the same computer. The Mozilla Add-ons listing is awaiting review.</p>
-      <ol>
-        <li>Download the ZIP and keep it zipped.</li>
-        <li>In Firefox, open <code>about:debugging#/runtime/this-firefox</code>.</li>
-        <li>Choose <strong>Load Temporary Add-on</strong> and select the ZIP.</li>
-        <li>With Noti running, reload your Teams, Outlook, or other supported web app tabs.</li>
-      </ol>
-      <p>Firefox removes temporary add-ons when it restarts. Repeat these steps to load it again.</p>
-    </div>
+    <p>Noti for Firefox is on Mozilla Add-ons, and Firefox keeps it up to date. The listing is awaiting review, so it is not there yet. Use Noti with Chrome in the meantime.</p>
   </div>
 
 </section>
@@ -329,7 +316,7 @@
     <article class="feature">
       <div class="feature-text">
         <h3>Weather</h3>
-        <p>The temperature where you are sits at the top, with the chance of rain, the high and the low taking turns beside it. Only the coordinates of the place you choose go to Open-Meteo.</p>
+        <p>The temperature where you are sits at the top, with the chance of rain, the high and the low taking turns beside it. Open-Meteo receives the place name you type to find it, then only its coordinates.</p>
       </div>
       <figure class="media"><img data-light="img/weather.gif" data-dark="img/weather-dark.gif" src="img/weather-dark.gif" width="448" height="381" loading="lazy" alt="The weather row for Dublin changing its detail between rain, high and low."></figure>
     </article>
@@ -370,7 +357,7 @@
     <h2 id="privacy-h">Privacy</h2>
   </div>
   <div class="guide wide">
-    <p>Noti runs on your computer and talks directly to the services you set up. The only other requests it makes are to Open-Meteo for the weather, with the coordinates of the place you chose, and to GitHub to check for new releases. The Chrome extension sends what it reads only to Noti on 127.0.0.1. Tokens are kept in a file only you can read. There is no account, no analytics and no tracking.</p>
+    <p>Noti runs on your computer and talks directly to the services you set up. The only other requests it makes are to Open-Meteo for the weather, with the place name you type and then its coordinates, and to GitHub to check for new releases of the desktop app, which needs a GitHub token. The Chrome extension sends what it reads only to Noti on 127.0.0.1. Tokens are kept in a file only you can read. There is no account, no analytics and no tracking.</p>
     <p><a href="privacy.html">Read the privacy policy</a></p>
   </div>
 </section>

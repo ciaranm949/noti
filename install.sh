@@ -5,16 +5,17 @@
 #   curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh -s -- --app
 #
 # Options:
-#   --app            install the desktop app (the default everywhere)
-#   --extension      install the GNOME extension instead (older, GNOME 46 to 48)
+#   --app            install the desktop app, even on GNOME
+#   --extension      install the GNOME extension, even where it is not detected
 #   --version vX.Y.Z install that release instead of the latest
 #   --dry-run        print what would happen; download and install nothing
 #   -h, --help       show this help
 #
 # macOS: the app goes to /Applications (or ~/Applications if that is not writable).
-# Linux: the .deb on Debian and Ubuntu, and the AppImage elsewhere. The GNOME
-# extension is only installed with --extension. sudo is used only for apt, and only if
-# you are not root.
+# Linux: on GNOME 46 to 50 the GNOME extension, which is the only way to keep a
+# widget above other windows there. On other desktops the .deb on Debian and
+# Ubuntu, and the AppImage elsewhere. sudo is used only for apt, and only if you
+# are not root.
 set -eu
 
 repo="ciaranm949/noti"
@@ -126,6 +127,8 @@ sha_of() {
 }
 
 sums_url="$(asset_url '/SHA256SUMS')"
+# Without checksums a download cannot be checked, so nothing is installed.
+[ -n "$sums_url" ] || die "release $tag has no SHA256SUMS, so its downloads cannot be verified. Nothing was installed."
 
 # get_asset URL: downloads into $tmp and checks it against SHA256SUMS.
 # Sets $file to the local path.
@@ -136,25 +139,17 @@ get_asset() {
     if [ "$dry" -eq 1 ]; then
         say "Would download $name"
         printf '    from %s\n' "$1"
-        if [ -n "$sums_url" ]; then
-            printf '    and verify it against SHA256SUMS\n'
-        else
-            printf '    (this release has no SHA256SUMS, so no verification)\n'
-        fi
+        printf '    and verify it against SHA256SUMS\n'
         return 0
     fi
     say "Downloading $name"
     download "$1" "$file" || die "download failed: $1"
-    if [ -n "$sums_url" ]; then
-        fetch "$sums_url" > "$tmp/SHA256SUMS" || die "could not download SHA256SUMS"
-        want="$(awk -v n="$name" '{f=$2; sub(/^\*/, "", f)} f == n {print $1; exit}' "$tmp/SHA256SUMS")"
-        [ -n "$want" ] || die "$name is not listed in SHA256SUMS"
-        have_sum="$(sha_of "$file")" || die "no sha256sum or shasum found to verify the download"
-        [ "$want" = "$have_sum" ] || die "checksum mismatch for $name (expected $want, got $have_sum). Nothing was installed."
-        say "Checksum OK"
-    else
-        warn "this release has no SHA256SUMS, so the download was not verified"
-    fi
+    fetch "$sums_url" > "$tmp/SHA256SUMS" || die "could not download SHA256SUMS"
+    want="$(awk -v n="$name" '{f=$2; sub(/^\*/, "", f)} f == n {print $1; exit}' "$tmp/SHA256SUMS")"
+    [ -n "$want" ] || die "$name is not listed in SHA256SUMS"
+    have_sum="$(sha_of "$file")" || die "no sha256sum or shasum found to verify the download"
+    [ "$want" = "$have_sum" ] || die "checksum mismatch for $name (expected $want, got $have_sum). Nothing was installed."
+    say "Checksum OK"
 }
 
 need_asset() {
@@ -300,8 +295,22 @@ case ":${XDG_CURRENT_DESKTOP:-}:" in
     *GNOME*|*gnome*) have gnome-shell && is_gnome=1 ;;
 esac
 
+# The extension loads on GNOME Shell 46 to 50, as its metadata.json lists.
+gnome_ok=0
+if [ "$is_gnome" -eq 1 ] && have gnome-extensions; then
+    shell_major="$(gnome-shell --version 2> /dev/null | sed -n 's/[^0-9]*\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+    case "$shell_major" in
+        46|47|48|49|50) gnome_ok=1 ;;
+    esac
+fi
+
 if [ -z "$mode" ]; then
-    mode="app"
+    if [ "$gnome_ok" -eq 1 ]; then
+        mode="extension"
+        say "GNOME detected. Installing the GNOME extension, the only way to keep the widget above other windows there. Use --app for the desktop app instead."
+    else
+        mode="app"
+    fi
 fi
 
 if [ "$mode" = "extension" ]; then
@@ -313,7 +322,11 @@ if [ "$mode" = "extension" ]; then
 fi
 
 if [ "$is_gnome" -eq 1 ]; then
-    say "GNOME detected. Noti runs as an app through XWayland. Its tray icon needs the AppIndicator extension, which Ubuntu has on by default."
+    if [ "$gnome_ok" -eq 1 ]; then
+        warn "On GNOME the app cannot stay above other windows or be placed exactly; the extension is the better choice. Continuing because of --app."
+    else
+        say "GNOME $shell_major is not one the extension supports, so Noti runs as an app through XWayland. Its tray icon needs the AppIndicator extension, which Ubuntu has on by default."
+    fi
     if have gnome-extensions && gnome-extensions list 2> /dev/null | grep -qx "$uuid"; then
         warn "The older Noti GNOME extension is installed too, so you would see two widgets. Remove it with: gnome-extensions uninstall $uuid"
     fi

@@ -52,7 +52,7 @@
   <p>The extension asks for access to the Teams, Outlook, Gmail, Slack, Discord, WhatsApp Web and Telegram Web sites listed in its manifest, and to the Noti app on <code>127.0.0.1</code>, so it can read the counts above. It uses the <code>tabs</code> permission to find those tabs and bring one forward, <code>alarms</code> to keep reporting when the browser suspends its background script, and <code>storage</code> for the readings above.</p>
 
   <h2>The Noti app</h2>
-  <p>The Noti app runs on your computer and talks directly to the services you connect in it. It also asks Open-Meteo for the weather, sending only the coordinates of the place you chose, and asks GitHub for new releases of itself. Credentials are kept in a file only you can read. The <a href="https://github.com/ciaranm949/noti/blob/main/SECURITY.md">security notes</a> have more.</p>
+  <p>The Noti app runs on your computer and talks directly to the services you connect in it. It also asks Open-Meteo for the weather, sending the name of the place you type to find it and then only its coordinates, and the desktop app asks GitHub for new releases of itself, which needs a GitHub token. Credentials are kept in a file only you can read. The <a href="https://github.com/ciaranm949/noti/blob/main/SECURITY.md">security notes</a> have more.</p>
 
   <h2>Questions</h2>
   <p>Open an issue at <a href="https://github.com/ciaranm949/noti/issues">github.com/ciaranm949/noti/issues</a>. The source of the extension is in the <code>chrome-extension</code> folder of the <a href="https://github.com/ciaranm949/noti">repository</a>.</p>

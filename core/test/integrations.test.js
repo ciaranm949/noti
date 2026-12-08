@@ -76,6 +76,36 @@ test('ticktick: due today and overdue tasks', () => {
     assert.equal(result.overdue, 1);
 });
 
+test('ticktick: an all-day task due today is not overdue on the day the clocks go back', () => {
+    const saved = process.env.TZ;
+    process.env.TZ = 'Europe/Warsaw';
+    try {
+        // 25 October 2026 is 25 hours long in Warsaw: it starts at 22:00 UTC the day before.
+        const now = Date.parse('2026-10-25T11:00:00Z');
+        const end = Date.parse('2026-10-25T23:00:00Z');
+        const projects = [{project: {name: 'Ash'}, tasks: [
+            {id: '1', projectId: 'p', title: 'Today', status: 0, isAllDay: true, dueDate: '2026-10-24T22:00:00.000+0000'},
+            {id: '2', projectId: 'p', title: 'Yesterday', status: 0, isAllDay: true, dueDate: '2026-10-23T22:00:00.000+0000'},
+        ]}];
+        assert.deepEqual(dueTasks(projects, now, end).items.map(i => [i.title, i.status]), [['Yesterday', 'failed'], ['Today', 'waiting']]);
+    } finally {
+        if (saved === undefined)
+            delete process.env.TZ;
+        else
+            process.env.TZ = saved;
+    }
+});
+
+test('github: errors beside data keep the pull requests and give a warning', () => {
+    const data = {data: {viewer: {login: 'me', pullRequests: {nodes: [
+        {number: 1, title: 'Ready', url: 'u1', isDraft: false, repository: {nameWithOwner: 'a/b'}},
+    ]}}}, errors: [{message: 'Resource protected by organization SAML enforcement'}]};
+    const result = parsePullRequests(data);
+    assert.equal(result.items.length, 1);
+    assert.match(result.warning, /SAML/);
+    assert.equal(parsePullRequests({data: data.data}).warning, '');
+});
+
 test('github: drafts, review requests and bad tokens follow the settings', () => {
     const data = {data: {
         viewer: {pullRequests: {nodes: [

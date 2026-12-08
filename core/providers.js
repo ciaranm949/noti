@@ -8,8 +8,11 @@
 // poll (seconds), required (field keys that must be set), tokenUrl, guide
 // (setup steps, with `code` and [links](https://...)), fields, requests(config)
 // returning [{url, method, headers, body}], and parse(responses, config)
-// returning {items: [{id, title, note, status, url}]}. Item statuses are
-// failed, waiting, working, done and idle.
+// returning {items: [{id, title, note, status, url}], more}. Item statuses are
+// failed, waiting, working, done and idle. more is true when the service had
+// more than were read, so the count shows as at least that many. parse and
+// requests throw on an error answer or settings that cannot work, rather
+// than reading as nothing to do.
 //
 // A provider whose requests depend on earlier answers has fetch(config, get)
 // in place of requests(config). get(request) sends one request and returns

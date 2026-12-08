@@ -40,3 +40,20 @@ export function base64Text(text) {
     }
     return out;
 }
+
+// The error in an API answer that has no data, with the service's own
+// message where it gives one: a GraphQL errors list, Jira's errorMessages,
+// or an error object.
+export function answerError(answer, service) {
+    const message = answer?.errors?.[0]?.message ?? answer?.errorMessages?.[0] ?? answer?.error?.message ?? answer?.error ??
+        answer?.message ?? answer?.detail;
+    return new Error(`${service}: ${typeof message === 'string' && message ? message.slice(0, 160) : 'unexpected answer'}`);
+}
+
+// The list in an API answer. An answer without it is an error, so it throws
+// rather than reading as an empty list, which would say there is nothing to do.
+export function answerList(list, answer, service) {
+    if (Array.isArray(list))
+        return list;
+    throw answerError(answer, service);
+}

@@ -802,8 +802,9 @@ export default class NotiWidget {
         let kind = summary.working > 0 ? 'running' : 'idle';
         if (n > 0)
             kind = key === 'apps' || ((key === 'tasks' || key === 'mstodo') && summary.overdue === 0) ? 'active' : 'urgent';
-        // seen: things still in the list that were already looked at.
-        return {available: true, count: n, kind, running: summary.working, seen: raw.attention - n};
+        // seen: things still in the list that were already looked at. A service
+        // with more than were read shows the count as at least that many.
+        return {available: true, count: n, kind, running: summary.working, seen: raw.attention - n, ...(raw.more && n > 0 ? {badge: `${n}+`} : {})};
     }
 
     // Data for the integration rows, or null when the row has nothing to show.
@@ -3294,6 +3295,8 @@ export default class NotiWidget {
             });
             const prs = parsePullRequests(JSON.parse(out), this._config.github);
             this._prs = withFailedRuns(prs, await this._failedRuns(token, prs.login));
+            if (prs.warning)
+                throw new Error(prs.warning);
         });
     }
 

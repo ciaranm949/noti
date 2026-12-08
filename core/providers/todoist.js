@@ -5,7 +5,7 @@
 // filter and answers {results: [...], next_cursor}. Tasks have no url field,
 // so the link is built from the id.
 
-import {QueryParams} from '../query.js';
+import {QueryParams, answerList} from '../query.js';
 
 const todoistDEFAULT_FILTER = 'today | overdue';
 
@@ -55,9 +55,10 @@ export const todoistProvider = {
         }];
     },
     parse(responses) {
-        const list = Array.isArray(responses[0]) ? responses[0] : responses[0]?.results;
+        const answer = responses[0];
+        const list = answerList(Array.isArray(answer) ? answer : answer?.results, answer, 'Todoist');
         const day = todoistToday();
-        const items = (Array.isArray(list) ? list : []).filter(t => t?.id && !t.checked).map(task => {
+        const items = list.filter(t => t?.id && !t.checked).map(task => {
             const due = todoistDueDay(task.due?.datetime ?? task.due?.date);
             const overdue = Boolean(due) && due < day;
             const today = due === day;
@@ -69,6 +70,7 @@ export const todoistProvider = {
                 url: `https://app.todoist.com/app/task/${task.id}`,
             };
         });
-        return {items: items.sort((a, b) => (a.status === 'failed' ? 0 : 1) - (b.status === 'failed' ? 0 : 1))};
+        // next_cursor: there are more tasks than this page.
+        return {items: items.sort((a, b) => (a.status === 'failed' ? 0 : 1) - (b.status === 'failed' ? 0 : 1)), more: Boolean(answer?.next_cursor)};
     },
 };

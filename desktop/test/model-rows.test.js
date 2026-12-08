@@ -720,6 +720,17 @@ test('a provider row lists its items and opens their page on click', () => withM
     assert.deepEqual(uris, ['https://x/s1']);
 }));
 
+test('a provider with more than it read shows its count with a +', () => withModel({}, ({model}) => {
+    const items = Array.from({length: 25}, (_, i) => providerItem(`s${i}`, 'failed', 'Crash'));
+    model.providerData.sentry = {items, attention: 25, working: 0, overdue: 0, more: true};
+    model.refresh();
+    assert.equal(model.rows.sentry.count, 25);
+    assert.equal(model.rows.sentry.badge, '25+');
+    model.providerData.sentry = {items, attention: 25, working: 0, overdue: 0, more: false};
+    model.refresh();
+    assert.equal(model.rows.sentry.badge, undefined);
+}));
+
 test('a provider with nothing to list says what it has none of', () => withModel({}, ({model}) => {
     model.providerData.sentry = {items: [], attention: 0, working: 0, overdue: 0};
     const [group] = model.listFor('sentry');

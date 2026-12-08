@@ -59,6 +59,9 @@ export function parsePullRequests(data, config) {
     const options = githubOptions(config);
     if (data?.errors?.length && !data?.data)
         throw new Error(String(data.errors[0]?.message ?? 'GitHub refused the request').slice(0, 200));
+    // Errors beside data, such as an organisation that needs SSO, leave some
+    // pull requests out: the rest still show, and warning says why.
+    const warning = data?.errors?.length ? String(data.errors[0]?.message ?? 'GitHub left some pull requests out').slice(0, 200) : '';
     const viewer = data?.data?.viewer?.pullRequests?.nodes ?? [];
     const reviews = data?.data?.search?.nodes ?? [];
     const items = [];
@@ -83,6 +86,7 @@ export function parsePullRequests(data, config) {
     return {
         items,
         login: data?.data?.viewer?.login ?? '',
+        warning,
         working: items.filter(i => i.status === 'working').length,
         attention: items.filter(i => i.status === 'failed' || i.status === 'waiting').length,
     };

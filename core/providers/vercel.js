@@ -5,7 +5,7 @@
 // The deployments list is v6 here; Vercel's docs now show v7 with the same
 // fields we read.
 
-import {QueryParams} from '../query.js';
+import {QueryParams, answerList} from '../query.js';
 
 const vercelSTATES = {
     ERROR: 'failed',
@@ -44,7 +44,7 @@ export const vercelProvider = {
         }];
     },
     parse(responses, config) {
-        const list = Array.isArray(responses[0]?.deployments) ? responses[0].deployments : [];
+        const list = answerList(responses[0]?.deployments, responses[0], 'Vercel');
         const watch = (Array.isArray(config.projects) ? config.projects : []).filter(Boolean);
         const latest = new Map();
         for (const d of [...list].filter(Boolean).sort((a, b) => (b.created ?? 0) - (a.created ?? 0))) {

@@ -4,10 +4,13 @@
 // started state is working, backlog issues are idle, and the rest (triage,
 // unstarted) are waiting for you.
 
+import {answerError, answerList} from '../query.js';
+
 const linearQUERY = `query Assigned {
   viewer {
     assignedIssues(first: 25, orderBy: updatedAt, filter: {state: {type: {nin: ["completed", "canceled"]}}}) {
       nodes { id identifier title url priority dueDate state { name type } }
+      pageInfo { hasNextPage }
     }
   }
 }`;
@@ -44,9 +47,14 @@ export const linearProvider = {
         }];
     },
     parse(responses) {
-        const nodes = responses[0]?.data?.viewer?.assignedIssues?.nodes;
+        // Linear answers query errors with status 200 and an errors list.
+        const answer = responses[0];
+        if (answer?.errors?.length)
+            throw answerError(answer, 'Linear');
+        const issues = answer?.data?.viewer?.assignedIssues;
+        const nodes = answerList(issues?.nodes, answer, 'Linear');
         const day = linearToday();
-        const items = (Array.isArray(nodes) ? nodes : []).filter(i => i?.id).map(issue => {
+        const items = nodes.filter(i => i?.id).map(issue => {
             const overdue = Boolean(issue.dueDate) && issue.dueDate < day;
             let status = 'waiting';
             if (issue.priority === 1 || overdue)
@@ -64,6 +72,6 @@ export const linearProvider = {
             };
         });
         const order = {failed: 0, waiting: 1, working: 2, idle: 3};
-        return {items: items.sort((a, b) => order[a.status] - order[b.status])};
+        return {items: items.sort((a, b) => order[a.status] - order[b.status]), more: issues.pageInfo?.hasNextPage === true};
     },
 };

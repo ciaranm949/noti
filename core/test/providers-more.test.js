@@ -53,7 +53,7 @@ test('jira builds a Basic auth search and flags overdue issues', () => {
     assert.equal(url.searchParams.get('fields'), 'summary,status,priority,duedate');
     assert.equal(url.searchParams.get('maxResults'), '25');
     assert.equal(request.headers.Authorization, `Basic ${btoa('a@b.c:tok')}`);
-    assert.deepEqual(provider.requests({...config, site: 'http://x'}), []);
+    assert.throws(() => provider.requests({...config, site: 'acme.atlassian.net'}), /must start with https:/);
     const out = parseProvider(provider, [{issues: [
         {key: 'AB-1', fields: {summary: 'Fine', status: {name: 'To Do'}, priority: {name: 'High'}, duedate: null}},
         {key: 'AB-2', fields: {summary: 'Late', status: {name: 'In Progress'}, duedate: dayOffset(-1)}},
@@ -98,7 +98,7 @@ test('todoist compares the local day of times written in UTC', () => {
 
 test('asana reads the user task list, follows next_page and hides tasks that are not due', async () => {
     const {provider, config} = setup('asana');
-    assert.deepEqual(await provider.fetch(config, async () => assert.fail('no request without a workspace')), []);
+    await assert.rejects(provider.fetch({...config, workspace: 'acme'}, async () => assert.fail('no request without a workspace')), /must be a number/);
     const full = {...config, workspace: '1200'};
     const pages = [
         {data: [{gid: '1', name: 'Late', due_on: dayOffset(-1), permalink_url: 'https://app.asana.com/0/1/1'}],
@@ -207,7 +207,7 @@ test('netlify makes one sites request and maps the published deploy', () => {
 test('notion reads the database, filters by its property type and follows next_cursor', async () => {
     const database = '0123456789abcdef0123456789abcdef';
     const {provider, config} = setup('notion', {database: '01234567-89ab-cdef-0123-456789abcdef'});
-    assert.deepEqual(await provider.fetch({...config, database: 'nope'}, async () => assert.fail('no request')), []);
+    await assert.rejects(provider.fetch({...config, database: 'nope'}, async () => assert.fail('no request')), /32 characters/);
     const properties = {Name: {type: 'title'}, Status: {type: 'status'}, Due: {type: 'date'}, Tag: {type: 'select'}, Box: {type: 'checkbox'}};
     const run = async (extra, pages = [{results: [], has_more: false}]) => {
         const fake = fakeGet((request, n) => n === 1 ? {properties} : pages[n - 2]);
@@ -285,4 +285,53 @@ test('runProvider limits requests per poll and keeps requests() providers workin
     assert.deepEqual(await runProvider(plain, {}, send), [{}, {}]);
     assert.equal(await runProvider({name: 'None', requests: () => []}, {}, send), null);
     assert.equal(await runProvider({name: 'None', fetch: async () => []}, {}, send), null);
+});
+
+test('an error answer throws with the service\'s message instead of reading as nothing to do', async () => {
+    const linear = setup('linear');
+    assert.throws(() => parseProvider(linear.provider, [{errors: [{message: 'Authentication required'}], data: null}], linear.config),
+        /Linear: Authentication required/);
+    const netlify = setup('netlify');
+    assert.throws(() => parseProvider(netlify.provider, [{code: 401, message: 'Access Denied'}], netlify.config), /Netlify: Access Denied/);
+    const jira = setup('jira', {site: 'https://acme.atlassian.net', email: 'a@b.c'});
+    assert.throws(() => parseProvider(jira.provider, [{errorMessages: ['The JQL is wrong']}], jira.config), /Jira: The JQL is wrong/);
+    for (const key of ['sentry', 'todoist', 'vercel', 'pagerduty', 'gitlab']) {
+        const {provider, config} = setup(key, {organization: 'org'});
+        assert.throws(() => parseProvider(provider, [{}], config), new RegExp(`${provider.name}: unexpected answer`), key);
+    }
+    const notion = setup('notion', {database: '0123456789abcdef0123456789abcdef'});
+    await assert.rejects(notion.provider.fetch(notion.config, async () => ({object: 'error', message: 'Could not find database'})),
+        /Notion: Could not find database/);
+    const asana = setup('asana', {workspace: '1200'});
+    await assert.rejects(asana.provider.fetch(asana.config, async (r) => (r.url.includes('user_task_list?') ? {data: {gid: '7'}} : {errors: [{message: 'Not allowed'}]})),
+        /Asana: Not allowed/);
+});
+
+test('a service with more than were read says so', async () => {
+    const jira = setup('jira', {site: 'https://acme.atlassian.net', email: 'a@b.c'});
+    const issue = {key: 'AB-1', fields: {summary: 'x'}};
+    assert.equal(parseProvider(jira.provider, [{issues: [issue], isLast: false, nextPageToken: 'n'}], jira.config).more, true);
+    assert.equal(parseProvider(jira.provider, [{issues: [issue], isLast: true}], jira.config).more, false);
+    const linear = setup('linear');
+    assert.match(JSON.parse(linear.provider.requests(linear.config)[0].body).query, /hasNextPage/);
+    assert.equal(parseProvider(linear.provider, [{data: {viewer: {assignedIssues: {nodes: [], pageInfo: {hasNextPage: true}}}}}], linear.config).more, true);
+    const pagerduty = setup('pagerduty');
+    assert.equal(parseProvider(pagerduty.provider, [{incidents: [], more: true}], pagerduty.config).more, true);
+    const sentry = setup('sentry', {organization: 'org'});
+    const issues = Array.from({length: 25}, (_, i) => ({id: String(i), level: 'error'}));
+    assert.equal(parseProvider(sentry.provider, [issues], sentry.config).more, true);
+    assert.equal(parseProvider(sentry.provider, [issues.slice(1)], sentry.config).more, false);
+    const todoist = setup('todoist');
+    assert.equal(parseProvider(todoist.provider, [{results: [], next_cursor: 'c'}], todoist.config).more, true);
+    const gitlab = setup('gitlab');
+    const mrs = Array.from({length: 30}, (_, i) => ({id: i + 1, iid: i + 1}));
+    assert.equal(parseProvider(gitlab.provider, [mrs, []], gitlab.config).more, true);
+    const asana = setup('asana', {workspace: '1200'});
+    const endless = fakeGet((request, n) => (n === 1 ? {data: {gid: '77'}} : {data: [], next_page: {uri: 'https://app.asana.com/api/1.0/next'}}));
+    assert.equal(parseProvider(asana.provider, await asana.provider.fetch(asana.config, endless.get), asana.config).more, true);
+    const notion = setup('notion');
+    const page = id => ({id, properties: {Status: {type: 'status', status: {name: 'Todo'}}}});
+    const pages = Array.from({length: 26}, (_, i) => page(`p${i}`));
+    assert.equal(parseProvider(notion.provider, [{results: pages}], notion.config).more, true);
+    assert.equal(parseProvider(notion.provider, [{results: pages.slice(0, 25)}], notion.config).more, false);
 });

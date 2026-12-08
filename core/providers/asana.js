@@ -2,7 +2,7 @@
 // Overdue is failed, due today is waiting; later or undated tasks are idle
 // and only shown when "Show all" is on.
 
-import {QueryParams} from '../query.js';
+import {QueryParams, answerList} from '../query.js';
 
 function asanaDay(now) {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -37,7 +37,7 @@ export const asanaProvider = {
     async fetch(config, get) {
         const workspace = String(config.workspace ?? '').trim();
         if (!/^\d+$/.test(workspace))
-            return [];
+            throw new Error('The Asana workspace ID must be a number');
         const headers = {Authorization: `Bearer ${config.token}`, Accept: 'application/json'};
         const list = await get({url: `https://app.asana.com/api/1.0/users/me/user_task_list?${new QueryParams({workspace})}`, headers});
         const gid = list?.data?.gid;
@@ -52,12 +52,13 @@ export const asanaProvider = {
         const data = [];
         for (let page = 0; url && page < 3; page++) {
             const response = await get({url, headers});
-            data.push(...(Array.isArray(response?.data) ? response.data : []));
+            data.push(...answerList(response?.data, response, 'Asana'));
             const next = response?.next_page?.uri;
             // The token is only ever sent to Asana.
             url = typeof next === 'string' && next.startsWith('https://app.asana.com/api/1.0/') ? next : '';
         }
-        return [{data}];
+        // more: there were tasks past the last page read.
+        return [{data, more: Boolean(url)}];
     },
     parse(responses, config) {
         const day = asanaToday();
@@ -82,6 +83,6 @@ export const asanaProvider = {
             items.push({id: String(task.gid), title: String(task.name ?? 'Task').slice(0, 100), note, status, url: task.permalink_url});
         }
         const order = {failed: 0, waiting: 1, idle: 2};
-        return {items: items.sort((a, b) => order[a.status] - order[b.status])};
+        return {items: items.sort((a, b) => order[a.status] - order[b.status]), more: responses[0]?.more === true};
     },
 };

@@ -1,7 +1,7 @@
 // Jira Cloud: issues matching a JQL search, by default your unresolved ones.
 // Atlassian Cloud only: it signs in with your email and an API token.
 
-import {QueryParams, base64Text} from '../query.js';
+import {QueryParams, answerList, base64Text} from '../query.js';
 
 const jiraDEFAULT_JQL = 'assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC';
 
@@ -38,8 +38,8 @@ export const jiraProvider = {
     ],
     requests(config) {
         const site = jiraSiteOf(config);
-        if (!site || !config.email)
-            return [];
+        if (!site)
+            throw new Error('The Jira site address must start with https://');
         const params = new QueryParams({
             jql: String(config.jql || '').trim() || jiraDEFAULT_JQL,
             fields: 'summary,status,priority,duedate',
@@ -53,7 +53,8 @@ export const jiraProvider = {
     parse(responses, config) {
         const site = jiraSiteOf(config);
         const day = jiraToday();
-        const issues = Array.isArray(responses[0]?.issues) ? responses[0].issues : [];
+        const answer = responses[0];
+        const issues = answerList(answer?.issues, answer, 'Jira');
         // Overdue issues are failed, everything else is waiting for you.
         const items = issues.filter(i => i?.key).map(issue => {
             const due = issue.fields?.duedate;
@@ -66,6 +67,9 @@ export const jiraProvider = {
                 url: `${site}/browse/${issue.key}`,
             };
         });
-        return {items: items.sort((a, b) => (a.status === 'failed' ? 0 : 1) - (b.status === 'failed' ? 0 : 1))};
+        return {
+            items: items.sort((a, b) => (a.status === 'failed' ? 0 : 1) - (b.status === 'failed' ? 0 : 1)),
+            more: answer.isLast === false || Boolean(answer.nextPageToken),
+        };
     },
 };

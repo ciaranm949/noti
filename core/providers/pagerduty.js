@@ -1,7 +1,7 @@
 // PagerDuty: incidents assigned to you that are triggered or acknowledged.
 // Triggered is failed (nobody has picked it up); acknowledged is waiting.
 
-import {QueryParams} from '../query.js';
+import {QueryParams, answerList} from '../query.js';
 
 const pagerdutySTATUS = {triggered: 'failed', acknowledged: 'waiting'};
 
@@ -48,7 +48,7 @@ export const pagerdutyProvider = {
         return [await get({url: `https://api.pagerduty.com/incidents?${params}`, headers})];
     },
     parse(responses) {
-        const list = Array.isArray(responses[0]?.incidents) ? responses[0].incidents : [];
+        const list = answerList(responses[0]?.incidents, responses[0], 'PagerDuty');
         const items = list.filter(i => i?.id && pagerdutySTATUS[i.status]).map(incident => ({
             id: String(incident.id),
             title: `${incident.incident_number ? `#${incident.incident_number} ` : ''}${incident.title ?? incident.summary ?? 'Incident'}`.slice(0, 100),
@@ -56,6 +56,6 @@ export const pagerdutyProvider = {
             status: pagerdutySTATUS[incident.status],
             url: incident.html_url,
         }));
-        return {items: items.sort((a, b) => (a.status === 'failed' ? 0 : 1) - (b.status === 'failed' ? 0 : 1))};
+        return {items: items.sort((a, b) => (a.status === 'failed' ? 0 : 1) - (b.status === 'failed' ? 0 : 1)), more: responses[0].more === true};
     },
 };

@@ -6,9 +6,6 @@
 }
 .noti-widget.compact, .noti-widget.strip { padding: 4px 11px; }
 .noti-widget.strip { padding: 3px 9px; border-radius: 14px; }
-.noti-widget.dot { padding: 0; border-radius: 22px; }
-.noti-dot { width: 40px; height: 40px; border-radius: 20px; font-size: 15px; font-weight: bold; text-align: center; }
-.noti-collapse { height: 3px; border-radius: 2px; margin: 0 40px 3px; }
 .noti-full { width: 176px; spacing: 2px; }
 .noti-row { spacing: 8px; height: 22px; }
 .noti-name { font-size: 13px; }

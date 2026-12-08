@@ -135,7 +135,7 @@ const HOOK_NAMES = {
 // @include core/themes.js
 // @include core/brands.js
 const AUTO_HIDE_DELAY_US = 1200 * 1000;
-// How long the pointer is away before an opened dot or compact widget goes
+// How long the pointer is away before an opened compact or strip widget goes
 // back to its small look.
 const COLLAPSE_DELAY_US = 1500 * 1000;
 const TRAY_BLINKS = 4;
@@ -329,7 +329,6 @@ export default class NotiWidget {
         this._openList = null;
         this._sockets = new Set();
         this._pulseArmed = false;
-        this._expanded = false;
         this._tally = {};
         // In the System tray layout: whether the rows are open under the icon.
         this._trayOpen = false;
@@ -445,7 +444,7 @@ export default class NotiWidget {
             'changed::dnd', () => this._syncMenu?.(),
             'changed::shell-request', () => this._shellRequest(),
             this);
-        this._migrateSize();
+        this._migrateLayout();
         // A preview left behind by a settings window that did not close cleanly.
         this._settings.set_string('theme-preview', '');
 
@@ -691,15 +690,9 @@ export default class NotiWidget {
         this._actor.connect('notify::x', () => this._clipSlide());
 
         this._mini = new St.BoxLayout({style_class: 'noti-mini'});
-        this._dot = new St.Label({style_class: 'noti-dot', text: '', reactive: true, y_align: Clutter.ActorAlign.CENTER});
-        this._hit(this._dot, () => this._toggleExpanded());
-        this._collapse = new St.Widget({style_class: 'noti-collapse', reactive: true});
-        this._hit(this._collapse, () => this._toggleExpanded());
         this._full = new St.BoxLayout({style_class: 'noti-full', vertical: true});
         this._dropdown = new St.BoxLayout({style_class: 'noti-dropdown', vertical: true});
-        this._actor.add_child(this._dot);
         this._actor.add_child(this._mini);
-        this._actor.add_child(this._collapse);
         this._actor.add_child(this._full);
         this._actor.add_child(this._dropdown);
         this._dropdown.hide();
@@ -1905,17 +1898,13 @@ export default class NotiWidget {
             this._applyMode();
         }
 
-        const dot = layout === 'dot' && !this._expanded;
-        this._dot.visible = dot;
-        this._collapse.visible = layout === 'dot' && this._expanded;
-        this._full.visible = layout === 'standard' || (layout === 'dot' && this._expanded);
+        this._full.visible = layout === 'standard';
         this._mini.visible = layout === 'compact' || layout === 'strip';
-        for (const name of ['compact', 'strip', 'dot'])
+        for (const name of ['compact', 'strip'])
             this._actor.remove_style_class_name(name);
         if (layout !== 'standard')
-            this._actor.add_style_class_name(layout === 'dot' && this._expanded ? 'standard' : layout);
+            this._actor.add_style_class_name(layout);
         this._layout = layout;
-        this._dot.text = total > 0 ? (total > 99 ? '99+' : `${total}`) : '';
 
         if (this._openList && this._openList !== 'quick' && (!this._visibleRows.has(this._openList) || !this._listFor(this._openList) ||
             (call && this._openList === call.key)))
@@ -1992,13 +1981,6 @@ export default class NotiWidget {
             closed: {icon: t.faint, name: t.faint, badge: 'transparent', badgeText: t.faint, strike: true},
             ringing: {icon: this._ringPhase ? t.text : t.ok, name: t.text, badge: t.ok, badgeText: t.okText},
         };
-        const kinds = Object.values(this._state).filter(st => st.visible);
-        const urgency = mostUrgent(kinds);
-        const dotLook = {
-            ringing: [t.ok, t.okText], urgent: [t.urgent, t.urgentText], active: [t.accent, t.accentText],
-        }[urgency] ?? [t.ghost, t.ghostText];
-        this._dot.style = `background-color: ${dotLook[0]}; color: ${dotLook[1]};${this._dndNow() ? ' opacity: 140;' : ''}`;
-        this._collapse.style = `background-color: ${t.faint};`;
         for (const key of Object.keys(SOURCES)) {
             if (!this._state[key])
                 continue;
@@ -2062,12 +2044,15 @@ export default class NotiWidget {
 
     // Layouts, snooze, order and quiet times
 
-    // The old Size setting became the layout. Read once.
-    _migrateSize() {
+    // The old Size setting became the layout, and the removed Dot layout
+    // becomes Standard. Read once.
+    _migrateLayout() {
         if (this._settings.get_string('size') === 'small' && this._settings.get_string('layout') === 'standard') {
             this._settings.set_string('layout', layoutFromSize('small'));
             this._settings.set_string('size', 'big');
         }
+        if (this._settings.get_string('layout') === 'dot')
+            this._settings.set_string('layout', 'standard');
     }
 
     _json(key) {
@@ -2116,13 +2101,6 @@ export default class NotiWidget {
             this._full.set_child_at_index(this._rows[key].row, i);
             this._mini.set_child_at_index(this._minis[key].box, i);
         });
-    }
-
-    // A dot expands to the rows when clicked, and folds back when clicked again.
-    _toggleExpanded() {
-        this._expanded = !this._expanded;
-        this._openList = null;
-        this._refresh();
     }
 
     // Once a day, after the chosen hour, a notification with what came in.
@@ -2255,15 +2233,13 @@ export default class NotiWidget {
         blink();
     }
 
-    // A dot opened into rows, or a list opened from the compact or strip
-    // look, closes once the pointer has been away for a moment. A list
-    // opened from the keyboard stays until it is closed.
+    // A list opened from the compact or strip look closes once the pointer
+    // has been away for a moment. A list opened from the keyboard stays
+    // until it is closed.
     _openedSmall() {
         const layout = this._settings.get_string('layout');
         if (layout === 'tray')
             return this._trayOpen;
-        if (layout === 'dot')
-            return this._expanded || Boolean(this._openList);
         return (layout === 'compact' || layout === 'strip') && Boolean(this._openList);
     }
 
@@ -2286,7 +2262,6 @@ export default class NotiWidget {
             if (near || onIcon || keyList || this._dragging || this._openList === 'quick' || this._tour || (this._isTray() && this._ringing))
                 this._collapseLeftAt = now;
             if (now - this._collapseLeftAt > COLLAPSE_DELAY_US) {
-                this._expanded = false;
                 this._trayOpen = false;
                 this._openList = null;
                 this._refresh();

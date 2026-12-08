@@ -170,14 +170,7 @@ function render(view) {
     const scrolled = widget.querySelector('.dropdown')?.scrollTop ?? 0;
     widget.replaceChildren();
 
-    if (layout === 'dot') {
-        const dot = el('div', 'dot', {backgroundColor: view.dot.color, color: view.dot.text});
-        dot.dataset.row = 'dot';
-        dot.textContent = view.dot.total > 0 ? (view.dot.total > 99 ? '99+' : `${view.dot.total}`) : '';
-        if (view.dnd)
-            dot.classList.add('dnd');
-        widget.append(dot);
-    } else if (layout === 'compact' || layout === 'strip') {
+    if (layout === 'compact' || layout === 'strip') {
         const mini = el('div', 'mini');
         for (const row of view.rows) {
             const item = el('div', 'mini-item');
@@ -207,11 +200,6 @@ function render(view) {
         widget.append(mini);
     } else {
         const full = el('div', 'full');
-        if (view.expanded) {
-            const bar = el('div', 'collapse', {backgroundColor: t.faint});
-            bar.dataset.row = 'dot';
-            full.append(bar);
-        }
         for (const row of view.rows) {
             const line = el('div', 'row');
             line.dataset.row = row.key;

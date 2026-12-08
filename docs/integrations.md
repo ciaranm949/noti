@@ -54,7 +54,7 @@ Google Tasks is not included: Google only allows apps in testing to sign in for 
 
 ## Layouts, alerts and auto hide
 
-- **Layout** replaces Size. Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Dot is one circle, coloured by the most urgent thing and showing the total; click it to open the rows, and click the bar at the top to fold it back. An old Small setting becomes Compact.
+- **Layout** replaces Size. Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. An old Small setting becomes Compact.
 - **Auto hide** slides the widget to the nearest side edge, leaving a thin sliver, and brings it back when the pointer touches it. When something new arrives while it is tucked away, that edge glows softly, in red for urgent things.
 - **Do not disturb** stops flashes, the edge glow and notifications, from the tray menu, the shortcut or a schedule such as 12:00 to 13:00. Rows still update. A call still shows on the Teams row.
 - **Quiet hours** (for example 18:00 to 08:00) show new things on the widget but hold notifications back. On Windows and Mac they arrive silently. GNOME cannot silence a single notification, so they are not shown.

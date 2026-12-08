@@ -137,7 +137,6 @@ export class Model extends EventEmitter {
         this.ringPhase = false;
         this.alerting = false;
         this.hover = false;
-        this.expanded = false;
         // In the System tray layout: whether the rows are open under the icon.
         this.trayOpen = false;
         this.total = 0;
@@ -1491,21 +1490,14 @@ export class Model extends EventEmitter {
         return {
             theme: t, ghost, border, hover: this.hover && ghost, typing: Boolean(this.typing),
             // The tray layout shows the rows in full when they open under the icon.
-            layout: (this.settings.get('layout') === 'dot' && this.expanded) || this.settings.get('layout') === 'tray' ? 'standard' : this.settings.get('layout'),
+            layout: this.settings.get('layout') === 'tray' ? 'standard' : this.settings.get('layout'),
             size: this.settings.get('size'),
-            expanded: this.settings.get('layout') === 'dot' && this.expanded,
             dnd: this.dndNow(),
-            dot: this.dotLook(t, rows),
+            // The most urgent kind among the rows, for the edge glow's colour.
+            urgency: mostUrgent(rows),
             glow: this.glow,
             rows, list,
         };
-    }
-
-    // The dot layout's colour: the most urgent state among the rows.
-    dotLook(t, rows) {
-        const kind = mostUrgent(rows);
-        const look = {ringing: [t.ok, t.okText], urgent: [t.urgent, t.urgentText], active: [t.accent, t.accentText]}[kind] ?? [t.ghost, t.ghostText];
-        return {kind, total: this.total, color: look[0], text: look[1]};
     }
 
     // The settings that change how the widget looks, for paletteFor.
@@ -1521,12 +1513,6 @@ export class Model extends EventEmitter {
     // Clicks
 
     clickRow(key) {
-        if (key === 'dot') {
-            this.expanded = !this.expanded;
-            this.openList = null;
-            this.refresh();
-            return;
-        }
         if (this.ringing && this.ringing.key === key) {
             this.showCall();
             return;

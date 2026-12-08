@@ -31,10 +31,9 @@ While a video, game or slideshow fills the screen the widget is on, the widget s
 - **Standard** lists every row.
 - **Compact** is a row of icons.
 - **Strip** is a slim bar of icons and counts.
-- **Dot** is one circle, coloured by the most urgent thing and showing the total. Click it to open the rows.
 - **System tray** keeps Noti in the tray, or the top bar on GNOME, with no widget on screen. The icon blinks when something new arrives. Click it to open the rows under it, and right click for the menu (on Linux outside GNOME, choose **Show the rows** in the menu). An incoming call opens the rows by itself until it stops ringing.
 
-An opened dot, compact or strip widget, or the rows under the tray icon, close again once the pointer has been away for a moment.
+A list opened from the compact or strip widget, or the rows under the tray icon, close again once the pointer has been away for a moment.
 
 There are 16 colour themes, with badge text that always contrasts with its badge.
 

@@ -194,6 +194,9 @@ export function readBundle(text) {
         data.settings.layout = layoutFromSize(data.settings.size);
         delete data.settings.size;
     }
+    // The Dot layout was removed; files that chose it get Standard.
+    if (data.settings.layout === 'dot')
+        data.settings.layout = 'standard';
     for (const [name, value] of Object.entries(data.settings)) {
         // Older exports have the fade setting, which click through now includes.
         if (name === 'fadeOnHover')

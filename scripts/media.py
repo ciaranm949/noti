@@ -223,9 +223,9 @@ def site_media(capture):
         corner_gif(resample(load_sequence(capture / 'seq' / 'hero')), SITE / f'hero{suffix}.gif', colour)
         for name, frames in sequences.items():
             widget_gif([frames], SITE / f'{name}{suffix}.gif', factor=0.8 if name == 'weather' else 0.9, bg=colour)
-        parts = [scaled(still(n), 0.5) for n in ('widget-compact', 'widget-strip')] + [still('widget-dot')]
+        parts = [scaled(still(n), 0.5) for n in ('widget-compact', 'widget-strip')]
         pad, gap = 56, 44
-        canvas = Image.new('RGBA', (max(p.width for p in parts) + 2 * pad, sum(p.height for p in parts) + gap * 2 + 2 * pad), colour)
+        canvas = Image.new('RGBA', (max(p.width for p in parts) + 2 * pad, sum(p.height for p in parts) + gap * (len(parts) - 1) + 2 * pad), colour)
         y = pad
         for part in parts:
             place(canvas, part, ((canvas.width - part.width) // 2, y), blur=14, drop=8)
@@ -246,10 +246,10 @@ def main(capture):
         save(card(still(name)), MEDIA / f'{name}.png')
     save(card(still('widget-light'), colors=LIGHT), MEDIA / 'widget-light.png')
 
-    # The three small layouts on one image, each at half size (they are captured at 2x).
-    parts = [scaled(still(n), 0.5) for n in ('widget-compact', 'widget-strip')] + [still('widget-dot')]
+    # The two small layouts on one image, each at half size (they are captured at 2x).
+    parts = [scaled(still(n), 0.5) for n in ('widget-compact', 'widget-strip')]
     pad, gap = 56, 44
-    canvas = backdrop((max(p.width for p in parts) + 2 * pad, sum(p.height for p in parts) + gap * 2 + 2 * pad))
+    canvas = backdrop((max(p.width for p in parts) + 2 * pad, sum(p.height for p in parts) + gap * (len(parts) - 1) + 2 * pad))
     y = pad
     for part in parts:
         place(canvas, part, ((canvas.width - part.width) // 2, y), blur=14, drop=8)

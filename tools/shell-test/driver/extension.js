@@ -207,8 +207,6 @@ export default class ShotsDriver extends Extension {
         agents(false);
         s.set_string('layout', 'strip');
         await shot('widget-strip');
-        s.set_string('layout', 'dot');
-        await shot('widget-dot');
         s.set_string('layout', 'standard');
 
         for (const theme of THEMES) {
@@ -608,17 +606,16 @@ export default class ShotsDriver extends Extension {
         s.set_strv('hide-empty-rows', []);
         await sleep(150);
         const layouts = {};
-        for (const layout of ['standard', 'compact', 'strip', 'dot']) {
+        for (const layout of ['standard', 'compact', 'strip']) {
             s.set_string('layout', layout);
             await sleep(120);
-            layouts[layout] = [ext._full.visible, ext._mini.visible, ext._dot.visible].join('');
+            layouts[layout] = [ext._full.visible, ext._mini.visible].join('');
         }
-        const layoutsOk = layouts.standard === 'truefalsefalse' && layouts.compact === 'falsetruefalse' &&
-            layouts.strip === 'falsetruefalse' && layouts.dot === 'falsefalsetrue';
-        ext._toggleExpanded();
-        await sleep(120);
-        const expands = ext._full.visible && !ext._dot.visible;
-        ext._toggleExpanded();
+        const layoutsOk = layouts.standard === 'truefalse' && layouts.compact === 'falsetrue' && layouts.strip === 'falsetrue';
+        // A saved Dot layout, which was removed, becomes Standard.
+        s.set_string('layout', 'dot');
+        ext._migrateLayout();
+        const migrated = s.get_string('layout') === 'standard';
         s.set_string('layout', 'standard');
         await sleep(120);
 
@@ -699,8 +696,8 @@ export default class ShotsDriver extends Extension {
         await sleep(600);
         const [x2] = ext._actor.get_position();
         const returned = x2 + ext._actor.width <= monitor.x + monitor.width;
-        const ok = layoutsOk && expands && held && ruled && urgentOnly && urgentOk && snoozed && back && order && systemOk && quick && away && edge && glow && returned;
-        return `${ok ? 'PASS' : 'FAIL'} (layouts=${JSON.stringify(layouts)} expands=${expands} dnd=${held} rule=${ruled}/${urgentOnly}/${urgentOk} snooze=${snoozed}/${back} order=${order} system=${systemOk} quick=${quick} away=${away} edge=${edge} glow=${glow} [${glowInfo}] returned=${returned})`;
+        const ok = layoutsOk && migrated && held && ruled && urgentOnly && urgentOk && snoozed && back && order && systemOk && quick && away && edge && glow && returned;
+        return `${ok ? 'PASS' : 'FAIL'} (layouts=${JSON.stringify(layouts)} migrated=${migrated} dnd=${held} rule=${ruled}/${urgentOnly}/${urgentOk} snooze=${snoozed}/${back} order=${order} system=${systemOk} quick=${quick} away=${away} edge=${edge} glow=${glow} [${glowInfo}] returned=${returned})`;
     }
 
     // Appearance settings: a locked widget looks as usual, opacity and border

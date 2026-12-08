@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 
-import {clock, endOfToday, fetchText, readJson, run, terminalCommand, which, writePrivate} from '../lib/util.js';
+import {clock, endOfToday, fetchText, pressTarget, rateLimitWait, readJson, run, terminalCommand, which, widgetSize, writePrivate} from '../lib/util.js';
 import {fakeBin, sandbox} from './support.js';
 
 const posix = process.platform !== 'win32' ? {} : {skip: 'posix only'};
@@ -193,4 +193,29 @@ test('clock shows hours and minutes, and the end of today is the next local midn
     assert.match(clock(Date.now()), /^\d{2}:\d{2}$/);
     const end = new Date(endOfToday(new Date(2026, 11, 6, 15, 30)));
     assert.deepEqual([end.getFullYear(), end.getMonth(), end.getDate(), end.getHours(), end.getMinutes()], [2026, 11, 7, 0, 0]);
+});
+
+test('a rate limited answer says how long to wait, from Retry-After, then the reset time, else a minute', () => {
+    const now = Date.parse('2026-12-08T12:00:00Z');
+    const answer = (status, headers = {}) => new Response('', {status, headers});
+    assert.equal(rateLimitWait(answer(500), now), null);
+    assert.equal(rateLimitWait(answer(403), now), null, 'a plain refusal is not a rate limit');
+    assert.equal(rateLimitWait(answer(429, {'Retry-After': '30'}), now), 30000);
+    assert.equal(rateLimitWait(answer(429, {'Retry-After': 'Tue, 08 Dec 2026 12:02:00 GMT'}), now), 120000);
+    assert.equal(rateLimitWait(answer(403, {'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': String(now / 1000 + 300)}), now), 300000);
+    assert.equal(rateLimitWait(answer(429), now), 60000);
+    assert.equal(rateLimitWait(answer(429, {'Retry-After': '999999'}), now), 3600000, 'capped at an hour');
+    assert.equal(rateLimitWait(answer(429, {'Retry-After': '0'}), now), 1000);
+});
+
+test('the widget size and press from its page are checked before use', () => {
+    // Regression: a size that was not a number gave the window NaN bounds.
+    assert.deepEqual(widgetSize({width: 300.4, height: 5000}), {width: 300, height: 1200});
+    assert.deepEqual(widgetSize({width: 1, height: 40}), {width: 20, height: 40});
+    for (const bad of [null, undefined, 'big', {}, {width: '300', height: 40}, {width: NaN, height: 40}, {width: 300, height: Infinity}])
+        assert.equal(widgetSize(bad), null, JSON.stringify(bad));
+    assert.deepEqual(pressTarget({row: 'teams', item: null}), {row: 'teams', item: null});
+    assert.deepEqual(pressTarget({row: 4, item: {x: 1}}), {row: null, item: null});
+    assert.deepEqual(pressTarget('teams'), {row: null, item: null});
+    assert.deepEqual(pressTarget(null), {row: null, item: null});
 });

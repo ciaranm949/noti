@@ -394,6 +394,41 @@ test('Provider: the same error is logged once, not on every poll', async () => {
     });
 });
 
+test('Provider: a rate limited service is not asked again until its Retry-After passes, and new settings ask at once', async () => {
+    let answer = () => ({status: 429, body: 'slow down', headers: {'Retry-After': '120'}});
+    await withNet({config: SENTRY}, [[/sentry\.io/, (...a) => answer(...a)]], async ({model, net}) => {
+        await model.pollProvider('sentry');
+        assert.equal(net.calls.length, 1);
+        assert.ok(model.waitUntil.sentry - Date.now() > 110 * 1000);
+        await model.pollProvider('sentry');
+        assert.equal(net.calls.length, 1, 'skipped while rate limited');
+        answer = json(ISSUES);
+        model.waitUntil.sentry = Date.now() - 1;
+        await model.pollProvider('sentry');
+        assert.equal(net.calls.length, 2, 'asks again once the wait is over');
+        assert.equal(model.errors.sentry, null);
+        model.waitUntil.sentry = Date.now() + 60000;
+        model.reloadConfig();
+        assert.deepEqual(model.waitUntil, {});
+    });
+});
+
+test('resume runs every poll again at once, and stop forgets them', () => {
+    const {model} = makeModel();
+    try {
+        let runs = 0;
+        model.every(900, () => runs++);
+        assert.equal(runs, 1);
+        model.resume();
+        assert.equal(runs, 2);
+        model.stop();
+        model.resume();
+        assert.equal(runs, 2);
+    } finally {
+        dispose(model);
+    }
+});
+
 // GitHub
 
 const PR_DATA = {data: {viewer: {login: 'me', pullRequests: {nodes: [

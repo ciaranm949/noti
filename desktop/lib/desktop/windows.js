@@ -4,11 +4,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
 
 import {CALL_TEXT, callerFrom} from '../../shared/core/common.js';
 import {run} from '../util.js';
 import {DesktopReader, emptyState, rowFor} from './base.js';
+import {readNotificationRowsInWorker} from './wpnread.js';
 
 const POLL_MS = 2000;
 const PROCESS_POLL_MS = 10000;
@@ -72,11 +72,6 @@ export function removeNotificationCopy() {
     fs.rmSync(copyFolder(), {recursive: true, force: true});
 }
 
-// FILETIME, in 100 ns steps since 1601, to milliseconds since 1970.
-function filetimeToMs(value) {
-    return Number(BigInt(value) / 10000n - 11644473600000n);
-}
-
 export class WindowsReader extends DesktopReader {
     constructor() {
         super();
@@ -92,9 +87,22 @@ export class WindowsReader extends DesktopReader {
     start() {
         removeNotificationCopy();
         process.once('exit', removeNotificationCopy);
+        // A poll still running is not started again on top of itself, so
+        // slow runs cannot overlap and land out of order.
         const every = (ms, fn) => {
-            fn();
-            this.timers.push(setInterval(fn, ms));
+            let busy = false;
+            const once = async () => {
+                if (busy)
+                    return;
+                busy = true;
+                try {
+                    await fn();
+                } finally {
+                    busy = false;
+                }
+            };
+            once();
+            this.timers.push(setInterval(once, ms));
         };
         every(APPS_POLL_MS, () => this.loadStartApps());
         every(PROCESS_POLL_MS, () => this.pollProcesses());
@@ -172,7 +180,8 @@ export class WindowsReader extends DesktopReader {
     }
 
     // Reads a copy, because the notification service holds the database open.
-    readDatabase() {
+    // The copy and the query run in a worker thread, off the main thread.
+    async readDatabase() {
         const files = ['', '-wal', '-shm'].map(suffix => `${this.db}${suffix}`);
         const stamp = files.map(f => {
             try {
@@ -185,39 +194,15 @@ export class WindowsReader extends DesktopReader {
         if (stamp === this.lastStamp && this.rows)
             return this.rows;
         // The copy is removed at once; one left by a killed Noti is removed at start.
-        const tmp = copyFolder();
-        fs.rmSync(tmp, {recursive: true, force: true});
-        fs.mkdirSync(tmp, {recursive: true});
-        try {
-            for (const file of files) {
-                if (fs.existsSync(file))
-                    fs.copyFileSync(file, path.join(tmp, path.basename(file)));
-            }
-            const db = new DatabaseSync(path.join(tmp, path.basename(this.db)));
-            try {
-                const statement = db.prepare(`SELECT h.PrimaryId AS app, n.Type AS type, n.Payload AS payload, n.ArrivalTime AS arrival
-                    FROM Notification n JOIN NotificationHandler h ON n.HandlerId = h.RecordId WHERE n.Type IN ('badge', 'toast')`);
-                statement.setReadBigInts(true);
-                this.rows = statement.all().map(r => ({
-                    app: String(r.app),
-                    type: String(r.type),
-                    payload: Buffer.from(r.payload ?? []).toString('utf8'),
-                    arrival: r.arrival ? filetimeToMs(r.arrival) : 0,
-                }));
-            } finally {
-                db.close();
-            }
-        } finally {
-            fs.rmSync(tmp, {recursive: true, force: true});
-        }
+        this.rows = await readNotificationRowsInWorker(this.db, copyFolder());
         this.lastStamp = stamp;
         return this.rows;
     }
 
-    poll() {
+    async poll() {
         let rows;
         try {
-            rows = this.readDatabase();
+            rows = await this.readDatabase();
         } catch (e) {
             this.setState(emptyState(), `cannot read notifications: ${e.message}`);
             return;

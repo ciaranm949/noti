@@ -89,6 +89,8 @@ export class Model extends EventEmitter {
         this.offline = offline;
         this.configPath = path.join(dir, 'config.json');
         this.timers = [];
+        // The polls every() runs, so resume() can run them again after sleep.
+        this.pollers = [];
         this.web = {teams: {open: false, count: 0, sections: [], call: null}, outlook: {open: false, count: 0, sections: [], call: null}};
         this.webSeen = 0;
         this.chromeVersion = null;
@@ -123,6 +125,8 @@ export class Model extends EventEmitter {
         this.reminded = new Set();
         this.errors = {};
         this.busy = {};
+        // When a rate limited integration may ask again, in ms.
+        this.waitUntil = {};
         this.update = {state: 'idle', latest: null};
         this.openList = null;
         this.rows = {};
@@ -193,6 +197,7 @@ export class Model extends EventEmitter {
         for (const timer of this.timers)
             clearInterval(timer);
         this.timers = [];
+        this.pollers = [];
         clearInterval(this.ringTimer);
         // Nothing may fire or save after this: pending writes, the merged
         // refresh, the alert flash and the To Do sign in wait.
@@ -211,7 +216,14 @@ export class Model extends EventEmitter {
 
     every(seconds, fn) {
         fn();
+        this.pollers.push(fn);
         this.timers.push(setInterval(fn, seconds * 1000));
+    }
+
+    // After the computer wakes, runs every poll again at once.
+    resume() {
+        for (const fn of this.pollers)
+            fn();
     }
 
     // Merges bursts of changes into one refresh.
@@ -244,6 +256,8 @@ export class Model extends EventEmitter {
 
     reloadConfig() {
         this.config = this.loadConfig();
+        // New settings, such as a new token, may not be rate limited.
+        this.waitUntil = {};
         this.pollGitHub();
         this.pollJenkins();
         this.pollTickTick();
@@ -532,7 +546,7 @@ export class Model extends EventEmitter {
     // Polled integrations
 
     async poll(name, fn) {
-        if (this.busy[name])
+        if (this.busy[name] || Date.now() < (this.waitUntil[name] ?? 0))
             return;
         this.busy[name] = true;
         try {
@@ -542,6 +556,8 @@ export class Model extends EventEmitter {
             if (this.errors[name] !== e.message)
                 console.error(`noti: ${name}: ${e.message}`);
             this.errors[name] = e.message;
+            if (e.retryAfter)
+                this.waitUntil[name] = Date.now() + e.retryAfter;
         } finally {
             this.busy[name] = false;
             this.changed();
@@ -560,7 +576,7 @@ export class Model extends EventEmitter {
                 method: 'POST', body: JSON.stringify({query: githubQuery(this.config.github)}),
                 headers: {Authorization: `Bearer ${token}`, 'User-Agent': 'Noti'},
             }).catch(e => {
-                throw new Error(/answered 401/.test(e.message) ? 'GitHub rejected the token' : e.message);
+                throw /answered 401/.test(e.message) ? new Error('GitHub rejected the token') : e;
             });
             const prs = parsePullRequests(JSON.parse(out), this.config.github);
             this.prs = withFailedRuns(prs, await this.failedRuns(token, prs.login));
@@ -621,7 +637,7 @@ export class Model extends EventEmitter {
                 }
                 this.providerData[key] = parseProvider(provider, responses, config);
             } catch (e) {
-                throw new Error(providerError(provider, e));
+                throw Object.assign(new Error(providerError(provider, e)), {retryAfter: e.retryAfter});
             }
         });
     }
@@ -1627,36 +1643,33 @@ export class Model extends EventEmitter {
         return {tag: out.trim(), assets: []};
     }
 
-    // Saves a release asset into a folder, and returns its path. When the
-    // release has a SHA256SUMS file, the download must match it.
+    // Saves a release asset into a folder, and returns its path. The
+    // download must match the release's SHA256SUMS file.
     async downloadAsset(release, name, folder) {
+        const expected = (await this.releaseSums(release, folder)).get(name);
         const file = await this.fetchAsset(release, name, folder);
-        const sums = await this.releaseSums(release, folder);
-        const expected = sums?.get(name);
-        if (sums && !expected)
-            throw new Error(`SHA256SUMS does not list ${name}, so the download was not installed`);
-        if (expected) {
-            const actual = await sha256File(file);
-            if (actual !== expected) {
-                fs.rmSync(file, {force: true});
-                throw new Error(`The downloaded ${name} does not match the checksum in SHA256SUMS, so it was not installed`);
-            }
+        if (!expected || await sha256File(file) !== expected) {
+            fs.rmSync(file, {force: true});
+            throw new Error(expected ?
+                `The downloaded ${name} does not match the checksum in SHA256SUMS, so it was not installed` :
+                `SHA256SUMS does not list ${name}, so the download was not installed`);
         }
         return file;
     }
 
-    // The checksums of a release as a Map of name to hex, or null for a
-    // release that has none (older releases).
+    // The checksums of a release as a Map of name to hex. A release without
+    // them cannot be checked, so it is not installed.
     async releaseSums(release, folder) {
+        const missing = new Error('The release has no SHA256SUMS, so it cannot be checked and was not installed');
         if (release.assets.length && !release.assets.some(a => a.name === 'SHA256SUMS'))
-            return null;
+            throw missing;
         let file;
         try {
             file = await this.fetchAsset(release, 'SHA256SUMS', folder);
         } catch (e) {
             // Through the GitHub CLI, a release without the file says so.
             if (/no assets match|not found/i.test(e.message))
-                return null;
+                throw missing;
             throw e;
         }
         return parseSums(fs.readFileSync(file, 'utf8'));

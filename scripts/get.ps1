@@ -49,11 +49,15 @@ if (-not $exe) {
     throw ('Release ' + $tag + ' has no Windows installer. See https://github.com/' + $repo + '/releases/tag/' + $tag)
 }
 $sums = $release.assets | Where-Object { $_.name -eq 'SHA256SUMS' } | Select-Object -First 1
+# Without checksums the download cannot be checked, so nothing is installed.
+if (-not $sums) {
+    throw ('Release ' + $tag + ' has no SHA256SUMS, so its installer cannot be verified. Nothing was installed.')
+}
 Say ('Release ' + $tag + ', file ' + $exe.name)
 
 if ($DryRun) {
     Say ('Would download ' + $exe.browser_download_url)
-    if ($sums) { Say 'Would verify it against SHA256SUMS' } else { Say 'This release has no SHA256SUMS, so there would be no verification' }
+    Say 'Would verify it against SHA256SUMS'
     Say ('Would run ' + $exe.name + ' /S (installs for your user, then starts Noti)')
     return
 }
@@ -66,23 +70,19 @@ try {
     $ProgressPreference = 'SilentlyContinue'
     Invoke-WebRequest -Uri $exe.browser_download_url -OutFile $file -UseBasicParsing -Headers @{ 'User-Agent' = 'noti-installer' }
 
-    if ($sums) {
-        $text = (Invoke-WebRequest -Uri $sums.browser_download_url -UseBasicParsing -Headers @{ 'User-Agent' = 'noti-installer' }).Content
-        if ($text -is [byte[]]) { $text = [Text.Encoding]::UTF8.GetString($text) }
-        $want = $null
-        foreach ($line in ($text -split "`n")) {
-            $parts = ($line.Trim() -split '\s+', 2)
-            if ($parts.Count -eq 2 -and $parts[1].TrimStart('*') -eq $exe.name) { $want = $parts[0]; break }
-        }
-        if (-not $want) { throw ($exe.name + ' is not listed in SHA256SUMS. Nothing was installed.') }
-        $got = (Get-FileHash -Algorithm SHA256 -Path $file).Hash
-        if ($got -ne $want.ToUpper()) {
-            throw ('Checksum mismatch for ' + $exe.name + ' (expected ' + $want + ', got ' + $got + '). Nothing was installed.')
-        }
-        Say 'Checksum OK'
-    } else {
-        Write-Warning 'This release has no SHA256SUMS, so the download was not verified.'
+    $text = (Invoke-WebRequest -Uri $sums.browser_download_url -UseBasicParsing -Headers @{ 'User-Agent' = 'noti-installer' }).Content
+    if ($text -is [byte[]]) { $text = [Text.Encoding]::UTF8.GetString($text) }
+    $want = $null
+    foreach ($line in ($text -split "`n")) {
+        $parts = ($line.Trim() -split '\s+', 2)
+        if ($parts.Count -eq 2 -and $parts[1].TrimStart('*') -eq $exe.name) { $want = $parts[0]; break }
     }
+    if (-not $want) { throw ($exe.name + ' is not listed in SHA256SUMS. Nothing was installed.') }
+    $got = (Get-FileHash -Algorithm SHA256 -Path $file).Hash
+    if ($got -ne $want.ToUpper()) {
+        throw ('Checksum mismatch for ' + $exe.name + ' (expected ' + $want + ', got ' + $got + '). Nothing was installed.')
+    }
+    Say 'Checksum OK'
 
     # The app is not signed yet, so SmartScreen may warn when you run the file by hand.
     # A file downloaded here carries no web mark, so it does not.

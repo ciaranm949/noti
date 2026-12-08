@@ -127,6 +127,8 @@ sha_of() {
 }
 
 sums_url="$(asset_url '/SHA256SUMS')"
+# Without checksums a download cannot be checked, so nothing is installed.
+[ -n "$sums_url" ] || die "release $tag has no SHA256SUMS, so its downloads cannot be verified. Nothing was installed."
 
 # get_asset URL: downloads into $tmp and checks it against SHA256SUMS.
 # Sets $file to the local path.
@@ -137,25 +139,17 @@ get_asset() {
     if [ "$dry" -eq 1 ]; then
         say "Would download $name"
         printf '    from %s\n' "$1"
-        if [ -n "$sums_url" ]; then
-            printf '    and verify it against SHA256SUMS\n'
-        else
-            printf '    (this release has no SHA256SUMS, so no verification)\n'
-        fi
+        printf '    and verify it against SHA256SUMS\n'
         return 0
     fi
     say "Downloading $name"
     download "$1" "$file" || die "download failed: $1"
-    if [ -n "$sums_url" ]; then
-        fetch "$sums_url" > "$tmp/SHA256SUMS" || die "could not download SHA256SUMS"
-        want="$(awk -v n="$name" '{f=$2; sub(/^\*/, "", f)} f == n {print $1; exit}' "$tmp/SHA256SUMS")"
-        [ -n "$want" ] || die "$name is not listed in SHA256SUMS"
-        have_sum="$(sha_of "$file")" || die "no sha256sum or shasum found to verify the download"
-        [ "$want" = "$have_sum" ] || die "checksum mismatch for $name (expected $want, got $have_sum). Nothing was installed."
-        say "Checksum OK"
-    else
-        warn "this release has no SHA256SUMS, so the download was not verified"
-    fi
+    fetch "$sums_url" > "$tmp/SHA256SUMS" || die "could not download SHA256SUMS"
+    want="$(awk -v n="$name" '{f=$2; sub(/^\*/, "", f)} f == n {print $1; exit}' "$tmp/SHA256SUMS")"
+    [ -n "$want" ] || die "$name is not listed in SHA256SUMS"
+    have_sum="$(sha_of "$file")" || die "no sha256sum or shasum found to verify the download"
+    [ "$want" = "$have_sum" ] || die "checksum mismatch for $name (expected $want, got $have_sum). Nothing was installed."
+    say "Checksum OK"
 }
 
 need_asset() {

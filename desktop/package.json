@@ -34,6 +34,8 @@
       "preload.cjs",
       "cli.js",
       "lib/**",
+      "!lib/selftest.js",
+      "!lib/capture.js",
       "renderer/**",
       "shared/core/**",
       "shared/icons/**",

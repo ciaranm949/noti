@@ -61,8 +61,7 @@ The Release workflow checks the tag matches the version, runs the checks, builds
 ```sh
 cd desktop
 npm ci
-NOTI_APPIMAGE=dist/Noti-VERSION-linux-x86_64.AppImage sh scripts/linux-self-test.sh out   # test a built AppImage
-npx electron-builder --linux AppImage deb --x64 --publish never                           # build both packages
+npx electron-builder --linux AppImage deb --x64 --publish never   # build both packages
 ```
 
 CI builds the AppImage and `.deb` for x64 and arm64 on every change to `desktop/`, and attaches them to each release.

@@ -129,9 +129,9 @@ export function fakeFetch(routes) {
         calls.push({url: String(url), options});
         for (const [pattern, handler] of routes) {
             if (pattern.test(String(url))) {
-                const {status = 200, body = ''} = await handler(String(url), options);
+                const {status = 200, body = '', headers = {}} = await handler(String(url), options);
                 const text = typeof body === 'string' ? body : JSON.stringify(body);
-                return new Response(text, {status});
+                return new Response(text, {status, headers});
             }
         }
         throw new Error(`no fake for ${url}`);

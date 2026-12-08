@@ -4,15 +4,19 @@ on:
   push:
     tags: ['v*']
 
+# Every job builds with a read-only token. Only publish, which runs no
+# build tools, may write to the release.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: Install tools
@@ -32,14 +36,15 @@ jobs:
         run: make lint
       - name: Build
         run: make build
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        # A draft, so nobody sees the release until every installer is attached.
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --draft
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-extensions
+          retention-days: 1
+          if-no-files-found: error
+          path: dist/*
 
   desktop:
-    # The Windows and Mac apps, added to the release made above.
+    # The Windows, Mac and Linux apps, attached to the release by publish.
     needs: release
     strategy:
       matrix:
@@ -56,8 +61,10 @@ jobs:
         working-directory: desktop
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - run: npm ci
@@ -73,34 +80,48 @@ jobs:
           cli=dist/linux-unpacked/resources/app.asar.unpacked/cli.js
           dist/linux-unpacked/noti "$cli" shell-hook zsh | grep -q "noti run"
           dist/linux-unpacked/noti "$cli" setup status
-      - name: Add to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          shopt -s nullglob
-          files=(dist/*.exe dist/*.dmg dist/*.zip dist/*.AppImage dist/*.deb)
-          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-${{ matrix.os }}
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
 
   publish:
-    # Makes the release public once every installer is attached.
+    # Makes the release from what the builds left, with SHA256SUMS, once
+    # every asset is there. This job runs no build tools, so it alone may
+    # write to the release.
     needs: [release, desktop]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: assets
       - name: Add SHA256SUMS, check every asset is there, then publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          folder="$(mktemp -d)"
-          gh release download "$GITHUB_REF_NAME" --dir "$folder" --clobber
-          scripts/checksums.sh "$folder"
-          gh release upload "$GITHUB_REF_NAME" "$folder/SHA256SUMS" --clobber
-          assets="$(gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name')"
+          scripts/checksums.sh assets
+          assets="$(ls assets)"
           echo "$assets"
           for pattern in 'shell-extension.zip$' 'noti-chrome-extension.zip$' 'noti-firefox-extension.zip$' 'win-x64.exe$' 'mac-arm64.dmg$' 'mac-x64.dmg$' 'mac-arm64.zip$' 'mac-x64.zip$' 'linux-x86_64.AppImage$' 'linux-arm64.AppImage$' 'linux-amd64.deb$' 'linux-arm64.deb$' '^SHA256SUMS$'; do
             echo "$assets" | grep -q "$pattern" || { echo "missing: $pattern" >&2; exit 1; }
           done
+          # A draft until every asset is attached, so nobody sees a partial release.
+          gh release create "$GITHUB_REF_NAME" assets/* --title "$GITHUB_REF_NAME" --generate-notes --draft
           gh release edit "$GITHUB_REF_NAME" --draft=false
 
   chrome-store:
@@ -111,9 +132,10 @@ jobs:
     runs-on: ubuntu-24.04
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Upload to the Chrome Web Store
         env:
           GH_TOKEN: ${{ github.token }}
@@ -130,9 +152,10 @@ jobs:
     runs-on: ubuntu-24.04
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Upload to Mozilla Add-ons
         env:
           GH_TOKEN: ${{ github.token }}

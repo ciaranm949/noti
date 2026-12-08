@@ -43,6 +43,7 @@ const WEB_PORT_PREFS = 47821;
 const PAGE_FILE = () => GLib.build_filenamev([GLib.get_user_cache_dir(), 'noti', 'prefs-page']);
 const ROW_CHECK_FILE = () => GLib.build_filenamev([GLib.get_user_cache_dir(), 'noti', 'prefs-row-check']);
 const CONFIG_FILE = () => GLib.build_filenamev([GLib.get_user_config_dir(), 'noti', 'config.json']);
+const OWN_SHORTCUT_KEYS = ['toggle-hidden', 'toggle-ghost', 'toggle-teams', 'toggle-agents', 'quick', 'toggle-dnd', 'toggle-auto-hide'];
 const CORNERS = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
 
 function readConfigStrict() {
@@ -182,11 +183,13 @@ export default class NotiPreferences extends ExtensionPreferences {
             this._subpages[provider.key] = this._subpage(this._providerPage(provider));
         const pages = {
             setup: this._setupPage(),
+            general: this._generalPage(),
             appearance: this._appearancePage(),
             rows: this._rowsPage(),
             alerts: this._alertsPage(),
-            integrations: this._integrationsPage(),
+            // The same order as the Noti app's settings: the widget pages, then integrations.
             backup: this._backupPage(),
+            integrations: this._integrationsPage(),
         };
         for (const page of Object.values(pages))
             window.add(page);
@@ -626,6 +629,101 @@ export default class NotiPreferences extends ExtensionPreferences {
             labels.push(`Display ${i + 1} (${width}×${height})`);
         }
         return labels;
+    }
+
+    // The keys of a shortcut as an accelerator, or ''. Seven shortcuts have a
+    // settings key of their own; the rest are in more-shortcuts, as in widget.js.
+    _shortcutKeys(name) {
+        if (OWN_SHORTCUT_KEYS.includes(name))
+            return this._settings.get_strv(name)[0] ?? '';
+        return this._settings.get_value('more-shortcuts').deep_unpack()[name] ?? '';
+    }
+
+    // Gives a shortcut its keys ('' turns it off). Another shortcut with the
+    // same keys loses them, so one key press does one thing.
+    _setShortcut(name, accelerator) {
+        const all = this._settings.get_value('more-shortcuts').deep_unpack();
+        for (const own of OWN_SHORTCUT_KEYS)
+            all[own] = this._shortcutKeys(own);
+        const next = assignShortcut(all, name, accelerator);
+        const more = {};
+        for (const [other, keys] of Object.entries(next)) {
+            if (OWN_SHORTCUT_KEYS.includes(other)) {
+                if (keys !== this._shortcutKeys(other))
+                    this._settings.set_strv(other, keys ? [keys] : []);
+            } else if (keys) {
+                more[other] = keys;
+            }
+        }
+        this._settings.set_value('more-shortcuts', new GLib.Variant('a{ss}', more));
+    }
+
+    _generalPage() {
+        const page = this._page('general', 'General', 'input-keyboard-symbolic');
+        const note = new Adw.PreferencesGroup({description: 'The keys that work from any app. Click a shortcut, then press the new keys. Esc cancels and Backspace turns it off. Keys already in use move to the new one.'});
+        page.add(note);
+        const buttons = new Map();
+        let recording = null;
+        const show = () => {
+            for (const [name, button] of buttons) {
+                if (recording === name) {
+                    button.set_label('Press keys…');
+                    continue;
+                }
+                const [ok, key, mods] = Gtk.accelerator_parse(this._shortcutKeys(name));
+                button.set_label(ok && key !== 0 ? Gtk.accelerator_get_label(key, mods) : 'Off');
+            }
+        };
+        const group = (title, items) => {
+            const g = new Adw.PreferencesGroup({title});
+            for (const [name, label] of items) {
+                const row = new Adw.ActionRow({title: label});
+                const button = new Gtk.Button({valign: Gtk.Align.CENTER, css_classes: ['flat']});
+                button.connect('clicked', () => {
+                    recording = recording === name ? null : name;
+                    show();
+                });
+                buttons.set(name, button);
+                row.add_suffix(button);
+                row.set_activatable_widget(button);
+                g.add(row);
+            }
+            page.add(g);
+        };
+        group('The widget', SHORTCUT_ACTIONS);
+        group('Open a row\'s list', orderRows(Object.keys(SOURCES), this._settings.get_strv('row-order'))
+            .filter(key => rowAvailable(key, 'gnome'))
+            .map(key => [rowShortcutName(key), SOURCES[key].name]));
+        show();
+
+        const keys = new Gtk.EventControllerKey({propagation_phase: Gtk.PropagationPhase.CAPTURE});
+        keys.connect('key-pressed', (_c, keyval, _code, state) => {
+            if (!recording)
+                return false;
+            const name = recording;
+            const modifierOnly = /^(Shift|Control|Alt|Super|Meta|Hyper|ISO_Level|Caps_Lock|Num_Lock)/.test(Gdk.keyval_name(keyval) ?? '');
+            if (modifierOnly)
+                return true;
+            if (keyval === Gdk.KEY_Escape) {
+                recording = null;
+            } else if (keyval === Gdk.KEY_BackSpace) {
+                recording = null;
+                this._setShortcut(name, '');
+            } else {
+                const mods = state & Gtk.accelerator_get_default_mod_mask();
+                // A bare letter would stop that key working everywhere.
+                if (mods === 0 && !/^F\d+$/.test(Gdk.keyval_name(keyval) ?? ''))
+                    return true;
+                recording = null;
+                this._setShortcut(name, Gtk.accelerator_name(Gdk.keyval_to_lower(keyval), mods));
+            }
+            show();
+            return true;
+        });
+        this._window.add_controller(keys);
+        // Another shortcut can lose its keys, and the shell can change them too.
+        this._settings.connect('changed', () => show());
+        return page;
     }
 
     _rowsPage() {

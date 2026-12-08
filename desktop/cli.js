@@ -7,7 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-import {HOOK_APPS, HOOK_APP_KEYS, HOOK_PORT, codexHooksOn, hasHooks, ownHooksText, withCodexHooksFeature, withHooks} from './shared/core/hooks.js';
+import {
+    HOOK_APPS, HOOK_APP_KEYS, HOOK_PORT, codexHooksOn, hasHooks, hooksOutdated, ownHooksText, withCodexHooksFeature, withHooks,
+} from './shared/core/hooks.js';
 
 const BASE = `http://127.0.0.1:${process.env.NOTI_PORT || HOOK_PORT}`;
 const STATUSES = ['working', 'waiting', 'done', 'failed', 'idle'];
@@ -92,6 +94,30 @@ export function setHooks(app, connect, {home = os.homedir(), platform = process.
             writeKeepingBackup(config, after);
     }
     return file;
+}
+
+// Rewrites the hooks of every connected agent that an older Noti wrote.
+// Returns the apps rewritten and those that failed, with their errors.
+export function updateOutdatedHooks({home = os.homedir(), platform = process.platform} = {}) {
+    const updated = [];
+    const failed = [];
+    for (const app of HOOK_APP_KEYS) {
+        let text = '';
+        try {
+            text = fs.readFileSync(hookFile(app, home), 'utf8');
+        } catch (_e) {
+            continue;
+        }
+        if (!hooksOutdated(text, app, platform))
+            continue;
+        try {
+            setHooks(app, true, {home, platform});
+            updated.push(app);
+        } catch (error) {
+            failed.push({app, error});
+        }
+    }
+    return {updated, failed};
 }
 
 async function request(method, route, body, headers = {}) {

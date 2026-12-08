@@ -10,7 +10,7 @@ import {
     BrowserWindow, Menu, Notification, clipboard, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, shell, systemPreferences,
 } from 'electron';
 
-import {hookFile, setHooks} from './cli.js';
+import {setHooks, updateOutdatedHooks} from './cli.js';
 import {CaretWatcher, TypingDodge, caretCommand} from './lib/caret.js';
 import {coversDisplay, fullscreenCommand} from './lib/fullscreen.js';
 import {removeIntegrations} from './lib/cleanup.js';
@@ -23,13 +23,15 @@ import {currentShell, ghToken, shellInstalled} from './lib/setup.js';
 import {Model, PORT} from './lib/model.js';
 import {Server} from './lib/server.js';
 import {DEFAULT_SETTINGS, SHORTCUTS, Settings} from './lib/settings.js';
-import {PLACEMENT_SETTINGS, fetchText, pressTarget, run, which, widgetBounds, widgetSize, writePrivate} from './lib/util.js';
+import {PLACEMENT_SETTINGS, fetchText, pressTarget, run, sampleFlag, which, widgetBounds, widgetSize, writePrivate} from './lib/util.js';
 import {windowColors} from './lib/windowcolors.js';
 import {brandColor, iconFor} from './shared/core/brands.js';
 import {CHROME_STORE_URL, DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
-import {HOOK_APPS, HOOK_APP_KEYS, hooksOutdated} from './shared/core/hooks.js';
+import {HOOK_APPS, HOOK_APP_KEYS} from './shared/core/hooks.js';
 import {PROVIDER_LIST} from './shared/core/providers.js';
-import {ALERT_RULES, LAYOUTS, SNOOZES, assignShortcut, isSnoozed, moveRow, nextLayout, orderRows, rowShortcutName, shortcutRow} from './shared/core/qol.js';
+import {
+    ALERT_RULES, LAYOUTS, SNOOZES, assignShortcut, isSnoozed, moveRow, nextLayout, orderRows, rowShortcutName, shortcutRow, widgetShown,
+} from './shared/core/qol.js';
 import {THEMES, paletteFor} from './shared/core/themes.js';
 import {TOUR_STEPS, stepText} from './shared/core/tour.js';
 import {CATEGORIES, catalogFor, rowAvailable, searchText, statusKind} from './shared/core/catalog.js';
@@ -79,10 +81,9 @@ const INTEGRATIONS = [
     ['desktop', 'Teams and Outlook apps'],
 ];
 // The test modes only run from source: the installers leave out their code.
-const sampleFlag = name => (app.isPackaged ? null : process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null);
-const selfTestDir = sampleFlag('self-test');
+const selfTestDir = sampleFlag(process.argv, app.isPackaged, 'self-test');
 // --capture=FOLDER draws the README and store images from sample data (lib/capture.js).
-const captureDir = sampleFlag('capture');
+const captureDir = sampleFlag(process.argv, app.isPackaged, 'capture');
 // Both modes run on a throwaway data folder, without the real integrations.
 const sampleMode = Boolean(selfTestDir || captureDir);
 
@@ -669,7 +670,7 @@ class NotiApp {
             this.stopFullscreenWatch();
         else
             this.startFullscreenWatch();
-        const visible = (!hidden && !this.fullscreen) || Boolean(this.model.ringing && this.settings.get('showForCalls'));
+        const visible = widgetShown({hidden, fullscreen: this.fullscreen, ringing: this.model.ringing, showForCalls: this.settings.get('showForCalls')});
         // Faded for typing, clicks go to the app underneath, as in click through.
         const passThrough = ghost || Boolean(this.model.typing);
         this.win.setIgnoreMouseEvents(passThrough, passThrough ? {forward: true} : undefined);
@@ -1907,23 +1908,11 @@ class NotiApp {
     // Hooks from before they sent the herdr pane are written again, so a
     // session open in herdr is not shown twice.
     updateHooks() {
-        for (const key of HOOK_APP_KEYS) {
-            let text = '';
-            try {
-                text = fs.readFileSync(hookFile(key), 'utf8');
-            } catch (_e) {
-                continue;
-            }
-            if (!hooksOutdated(text, key, process.platform))
-                continue;
-            try {
-                setHooks(key, true);
-                if (key === 'codex')
-                    this.notify('Noti updated its Codex hook', 'Codex asks you to approve it the next time it starts.');
-            } catch (e) {
-                console.error(`noti: updating the ${key} hook: ${e.message}`);
-            }
-        }
+        const {updated, failed} = updateOutdatedHooks();
+        for (const failure of failed)
+            console.error(`noti: updating the ${failure.app} hook: ${failure.error.message}`);
+        if (updated.includes('codex'))
+            this.notify('Noti updated its Codex hook', 'Codex asks you to approve it the next time it starts.');
         this.model.checkHooks();
     }
 

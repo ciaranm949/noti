@@ -108,6 +108,12 @@ export function moveRow(keys, order, key, delta, shown = null) {
     return rest;
 }
 
+// Whether the widget shows: not while hidden or over a fullscreen video or
+// game on its screen, but a ringing call shows it when set to.
+export function widgetShown({hidden, fullscreen, ringing, showForCalls}) {
+    return (!hidden && !fullscreen) || Boolean(ringing && showForCalls);
+}
+
 // The most urgent look among rows, for the dot layout: 'ringing',
 // 'urgent', 'active' or 'idle'.
 export function mostUrgent(rows) {

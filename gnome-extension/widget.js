@@ -1281,7 +1281,7 @@ export default class NotiWidget {
         // An incoming call shows the widget even when it is hidden.
         // A fullscreen video or game on the widget's monitor hides it; a call still shows it.
         const fullscreen = Boolean(this._monitor()?.inFullscreen);
-        this._actor.visible = (!hidden && !fullscreen) || Boolean(this._ringing && this._settings.get_boolean('show-for-calls'));
+        this._actor.visible = widgetShown({hidden, fullscreen, ringing: this._ringing, showForCalls: this._settings.get_boolean('show-for-calls')});
         // Every clickable child must be unreactive too, or it would catch clicks.
         // Faded for typing counts as click through.
         this._actor.reactive = !ghost && !this._typing;

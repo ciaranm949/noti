@@ -115,3 +115,13 @@ test('a key given to one shortcut is taken from any other, and an empty key turn
     assert.deepEqual(q.assignShortcut(values, 'row-github', 'Control+Alt+Q'), {quick: '', 'toggle-dnd': 'Control+Alt+D', 'row-github': 'Control+Alt+Q'});
     assert.deepEqual(q.assignShortcut(values, 'quick', ''), {quick: '', 'toggle-dnd': 'Control+Alt+D'});
 });
+
+test('the widget hides while hidden or over a fullscreen window, and a call still shows it when set to', () => {
+    const shown = (over) => q.widgetShown({hidden: false, fullscreen: false, ringing: null, showForCalls: true, ...over});
+    assert.equal(shown({}), true);
+    assert.equal(shown({hidden: true}), false);
+    assert.equal(shown({fullscreen: true}), false);
+    assert.equal(shown({fullscreen: true, ringing: {key: 'teams'}}), true);
+    assert.equal(shown({hidden: true, ringing: {key: 'teams'}}), true);
+    assert.equal(shown({hidden: true, ringing: {key: 'teams'}, showForCalls: false}), false);
+});

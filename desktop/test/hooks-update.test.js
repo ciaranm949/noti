@@ -1,17 +1,14 @@
-// main.js can not be imported without Electron, so its updateHooks loop is
-// tested with the same pieces it uses (hookFile, hooksOutdated, setHooks) in a
-// throwaway home, and the loop itself is checked to still be written that way.
+// The start-up rewrite of hooks an older Noti wrote (main.js updateHooks),
+// run in a throwaway home.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {fileURLToPath} from 'node:url';
 
-import {hookFile, setHooks} from '../cli.js';
+import {hookFile, setHooks, updateOutdatedHooks} from '../cli.js';
 import {HOOK_APPS, HOOK_APP_KEYS, hasHooks, hooksOutdated} from '../shared/core/hooks.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
 // The folders made here are removed when the test file's process ends.
 const made = [];
 process.on('exit', () => made.forEach(dir => fs.rmSync(dir, {recursive: true, force: true})));
@@ -21,22 +18,11 @@ const tmp = () => {
     return dir;
 };
 
-// What main.js updateHooks does for one app.
+// The apps rewritten, failing the test on any error.
 function updateHooks(home, platform) {
-    const rewritten = [];
-    for (const key of HOOK_APP_KEYS) {
-        let text = '';
-        try {
-            text = fs.readFileSync(hookFile(key, home), 'utf8');
-        } catch (_e) {
-            continue;
-        }
-        if (!hooksOutdated(text, key, platform))
-            continue;
-        setHooks(key, true, {home, platform});
-        rewritten.push(key);
-    }
-    return rewritten;
+    const {updated, failed} = updateOutdatedHooks({home, platform});
+    assert.deepEqual(failed, []);
+    return updated;
 }
 
 // A hook file as an older Noti wrote it: the terminal headers are not in it.
@@ -48,15 +34,6 @@ function age(file) {
     assert.notEqual(old, text, file);
     fs.writeFileSync(file, old);
 }
-
-test('main.js updateHooks still rewrites outdated hooks with setHooks and this platform', () => {
-    const source = fs.readFileSync(path.join(here, '..', 'main.js'), 'utf8');
-    const body = source.slice(source.indexOf('updateHooks() {'), source.indexOf('async autoSetup'));
-    assert.match(body, /for \(const key of HOOK_APP_KEYS\)/);
-    assert.match(body, /hooksOutdated\(text, key, process\.platform\)/);
-    assert.match(body, /setHooks\(key, true\)/);
-    assert.match(body, /this\.model\.checkHooks\(\)/);
-});
 
 for (const platform of ['linux', 'darwin']) {
     test(`outdated hooks of every connected agent are rewritten on ${platform}, and current ones left alone`, () => {
@@ -106,4 +83,23 @@ test('a Windows hook without the terminal headers is outdated and gets rewritten
     assert.match(text, /X-Hc-Terminal/);
     assert.equal(hooksOutdated(text, 'claude', 'win32'), false);
     fs.rmSync(home, {recursive: true});
+});
+
+test('a hook that cannot be rewritten is reported, and the others are still rewritten', {skip: process.platform === 'win32' || process.getuid?.() === 0}, () => {
+    const home = tmp();
+    for (const app of ['claude', 'codex']) {
+        fs.mkdirSync(path.join(home, ...HOOK_APPS[app].dir), {recursive: true});
+        setHooks(app, true, {home, platform: 'linux'});
+        age(hookFile(app, home));
+    }
+    // Claude Code's folder is read only, so its settings cannot be replaced.
+    const claudeDir = path.join(home, ...HOOK_APPS.claude.dir);
+    fs.chmodSync(claudeDir, 0o500);
+    try {
+        const {updated, failed} = updateOutdatedHooks({home, platform: 'linux'});
+        assert.deepEqual(updated, ['codex']);
+        assert.deepEqual(failed.map(f => f.app), ['claude']);
+    } finally {
+        fs.chmodSync(claudeDir, 0o700);
+    }
 });

@@ -150,6 +150,12 @@ export function openInTerminal(argv) {
     return true;
 }
 
+// The value of a --NAME=VALUE flag for a test mode, or null. Test modes only
+// run from source, so a packaged app ignores them.
+export function sampleFlag(argv, packaged, name) {
+    return packaged ? null : argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null;
+}
+
 // 14:30, in this computer's time zone.
 export function clock(ms) {
     return new Date(ms).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hour12: false});

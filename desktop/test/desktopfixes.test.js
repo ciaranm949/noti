@@ -8,6 +8,7 @@ import {setupRun, hookFile} from '../cli.js';
 import {Model} from '../lib/model.js';
 import {readSysfsBattery} from '../lib/localread.js';
 import {Multiplexer} from '../lib/multiplexers.js';
+import {sampleFlag} from '../lib/util.js';
 import {HOOK_APPS} from '../shared/core/hooks.js';
 import {MULTIPLEXERS} from '../shared/core/multiplexers.js';
 
@@ -118,8 +119,10 @@ test('the installers leave out the self-test and capture code, and a packaged ap
     const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8'));
     for (const file of ['lib/selftest.js', 'lib/capture.js'])
         assert.ok(pkg.build.files.includes(`!${file}`), file);
-    const main = fs.readFileSync(path.join(import.meta.dirname, '..', 'main.js'), 'utf8');
-    assert.match(main, /const sampleFlag = name => \(app\.isPackaged \? null : /);
-    assert.match(main, /const selfTestDir = sampleFlag\('self-test'\);/);
-    assert.match(main, /const captureDir = sampleFlag\('capture'\);/);
+    const argv = ['electron', '.', '--self-test=/tmp/out', '--capture=/tmp/shots'];
+    assert.equal(sampleFlag(argv, false, 'self-test'), '/tmp/out');
+    assert.equal(sampleFlag(argv, false, 'capture'), '/tmp/shots');
+    assert.equal(sampleFlag(['electron', '.'], false, 'self-test'), null);
+    assert.equal(sampleFlag(argv, true, 'self-test'), null);
+    assert.equal(sampleFlag(argv, true, 'capture'), null);
 });

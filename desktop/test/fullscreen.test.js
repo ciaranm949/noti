@@ -27,13 +27,13 @@ test('the fullscreen helper runs on Windows, on Linux only under X11, and not on
 });
 
 // Regression: a fullscreen video played with the widget on top of it.
-test('the widget hides for fullscreen windows on every platform, and a call still shows it', () => {
+// Whether it shows is widgetShown in core/qol.js, tested there; this checks
+// both apps watch for fullscreen windows and ship the helpers.
+test('the widget watches for fullscreen windows on every platform', () => {
     const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
     assert.match(main, /visibleOnFullScreen: false/);
-    assert.match(main, /const visible = \(!hidden && !this\.fullscreen\) \|\| Boolean\(this\.model\.ringing/);
     const gnome = readFileSync(new URL('../../gnome-extension/widget.js', import.meta.url), 'utf8');
     assert.match(gnome, /'in-fullscreen-changed'/);
-    assert.match(gnome, /\(!hidden && !fullscreen\) \|\| Boolean\(this\._ringing/);
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
     for (const file of ['native/fullscreen.ps1', 'native/fullscreen.sh'])
         assert.ok(pkg.build.files.includes(file), file);

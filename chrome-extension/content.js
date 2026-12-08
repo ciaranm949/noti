@@ -4,9 +4,11 @@ const extensionApi = globalThis.browser ?? chrome;
 // found, so check the page console for "[noti]" when a count looks wrong.
 const app = /teams/.test(location.hostname) ? 'teams' : 'outlook';
 
+// The count in a title such as "(3) Chat | Microsoft Teams", or null when
+// the title has none, as a title without one does not prove there is none.
 function titleBadge() {
     const match = document.title.match(/^\s*\((\d+)\+?\)/);
-    return match ? parseInt(match[1], 10) : 0;
+    return match ? parseInt(match[1], 10) : null;
 }
 
 function asNumber(text) {
@@ -30,12 +32,20 @@ function labelCount(label) {
     return match ? parseInt(match[1].replace(/,/g, ''), 10) : null;
 }
 
+// The inbox folder. Its folder name and link stay the same in every
+// language; the English label is a last resort.
+function isInbox(el) {
+    const folder = el.getAttribute('data-folder-name') ?? '';
+    const href = el.getAttribute('href') ?? el.querySelector('a[href]')?.getAttribute('href') ?? '';
+    return /^inbox$/i.test(folder) || /\/mail\/(?:\d+\/)?inbox\/?(?:[?#]|$)/i.test(href) ||
+        /^inbox\b/i.test(el.getAttribute('aria-label') ?? '') || /^inbox$/i.test(el.getAttribute('title') ?? '');
+}
+
 function outlookCount() {
     for (const el of document.querySelectorAll('[role="treeitem"]')) {
-        const label = el.getAttribute('aria-label') ?? '';
-        const name = el.getAttribute('data-folder-name') ?? el.getAttribute('title') ?? '';
-        if (!/^inbox\b/i.test(label) && !/^inbox$/i.test(name))
+        if (!isInbox(el))
             continue;
+        const label = el.getAttribute('aria-label') ?? '';
         const fromLabel = labelCount(label);
         if (fromLabel !== null)
             return [fromLabel, 'inbox label'];
@@ -44,8 +54,10 @@ function outlookCount() {
             return [fromBadge, 'inbox badge'];
         return [0, 'inbox without badge'];
     }
+    // Unread rows are told apart by their English label, so in another
+    // language they cannot be counted.
     const rows = document.querySelectorAll('[role="listbox"] [role="option"]');
-    if (rows.length > 0) {
+    if (rows.length > 0 && /^en\b/i.test(document.documentElement.lang || 'en')) {
         const unread = [...rows].filter(r => /^unread\b/i.test(r.getAttribute('aria-label') ?? ''));
         return [unread.length, 'visible rows'];
     }
@@ -133,6 +145,10 @@ extensionApi.runtime.onMessage.addListener(message => {
 const CALENDAR_EVERY_MS = 10 * 60 * 1000;
 let meetings = null;
 let meetingsText = 'null';
+// After this many failed fetches in a row, such as after signing out, the
+// old meetings are dropped rather than shown as if they were current.
+const CALENDAR_FAILURES = 3;
+let calendarFailures = 0;
 
 // Outlook's service answers 401 to cookies alone: it wants the bearer token
 // the page itself holds, kept in the page's sign-in cache (MSAL) in local
@@ -223,9 +239,12 @@ async function outlookMeetings() {
 async function refreshMeetings() {
     try {
         meetings = await outlookMeetings();
+        calendarFailures = 0;
         console.debug(`[noti] calendar: ${meetings.length} events today and tomorrow`);
     } catch (e) {
         console.debug(`[noti] calendar: ${e.message}`);
+        if (++calendarFailures >= CALENDAR_FAILURES)
+            meetings = null;
     }
     meetingsText = JSON.stringify(meetings);
     tick();
@@ -333,6 +352,7 @@ function tick() {
     } else {
         [dom, via] = outlookCount();
     }
+    // null when nothing on the page gives a count, so Noti shows it as unknown, not 0.
     const count = dom ?? titleBadge();
     const sectionText = JSON.stringify(sections);
     const how = dom === null ? 'title fallback' : via;

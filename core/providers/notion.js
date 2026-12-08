@@ -4,7 +4,11 @@
 // Newer versions moved it to data sources, but the old version is still
 // served. Not done pages are waiting.
 
+import {answerError, answerList} from '../query.js';
+
 const notionNOTION_VERSION = '2022-06-28';
+// The most pages listed.
+const notionMAX_ITEMS = 25;
 
 // The text of a property: a status or select name, a checkbox, or plain text.
 function notionPropertyValue(property) {
@@ -67,14 +71,16 @@ export const notionProvider = {
     async fetch(config, get) {
         const id = String(config.database ?? '').trim().replace(/-/g, '');
         if (!/^[0-9a-fA-F]{32}$/.test(id))
-            return [];
+            throw new Error('The Notion database ID must be the 32 characters from its address');
         const headers = {
             Authorization: `Bearer ${config.token}`,
             'Notion-Version': notionNOTION_VERSION,
             'Content-Type': 'application/json',
         };
         const database = await get({url: `https://api.notion.com/v1/databases/${id}`, headers});
-        const properties = database?.properties ?? {};
+        const properties = database?.properties;
+        if (!properties || typeof properties !== 'object')
+            throw answerError(database, 'Notion');
         const results = [];
         let cursor = '';
         for (let page = 0; page < 3; page++) {
@@ -84,18 +90,20 @@ export const notionProvider = {
                 headers,
                 body: JSON.stringify(notionQuery(config, properties, cursor)),
             });
-            results.push(...(Array.isArray(response?.results) ? response.results : []));
+            results.push(...answerList(response?.results, response, 'Notion'));
             cursor = response?.has_more ? String(response.next_cursor ?? '') : '';
             if (!cursor)
                 break;
         }
-        return [{results}];
+        // more: there were pages past the last one read.
+        return [{results, more: Boolean(cursor)}];
     },
     parse(responses, config) {
         const list = Array.isArray(responses[0]?.results) ? responses[0].results : [];
         const property = String(config.propertyDone || 'Status');
         const done = String(config.doneValue || 'Done').toLowerCase();
         const items = [];
+        let more = responses[0]?.more === true;
         for (const page of list) {
             if (!page?.id || page.archived || page.in_trash)
                 continue;
@@ -110,9 +118,11 @@ export const notionProvider = {
                 status: 'waiting',
                 url: page.url,
             });
-            if (items.length >= 25)
+            if (items.length >= notionMAX_ITEMS) {
+                more ||= page !== list[list.length - 1];
                 break;
+            }
         }
-        return {items};
+        return {items, more};
     },
 };

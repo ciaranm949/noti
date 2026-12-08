@@ -16,6 +16,11 @@ function parseDate(text) {
 // projects: [{project, tasks}] from /project/{id}/data. now and endOfToday
 // are times in milliseconds; tasks due before the end of today count.
 export function dueTasks(projects, now, endOfToday) {
+    // Midnight at the start of today, which is not always 24 hours before
+    // the end of today: a day when the clocks change is 23 or 25 hours.
+    const day = new Date(endOfToday - 1);
+    day.setHours(0, 0, 0, 0);
+    const startOfToday = day.getTime();
     const items = [];
     for (const {project, tasks} of projects) {
         for (const task of tasks ?? []) {
@@ -29,7 +34,7 @@ export function dueTasks(projects, now, endOfToday) {
                 title: String(task.title ?? 'Task').slice(0, 80),
                 project: project?.name ?? '',
                 url: `https://ticktick.com/webapp/#p/${task.projectId}/tasks/${task.id}`,
-                status: due < now && !(task.isAllDay && due >= endOfToday - 24 * 3600 * 1000) ? 'failed' : 'waiting',
+                status: due < now && !(task.isAllDay && due >= startOfToday) ? 'failed' : 'waiting',
                 due,
             });
         }

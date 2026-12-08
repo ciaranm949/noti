@@ -446,6 +446,27 @@ test('GitHub: failed Actions runs add to the list, and an Actions failure never 
     });
 });
 
+test('GitHub: errors beside data keep the pull requests and show as an error', async () => {
+    const partial = {...PR_DATA, errors: [{message: 'Resource protected by organization SAML enforcement'}]};
+    await withNet({config: {github: {token: 'x', actions: false}}}, [[/graphql/, json(partial)]], async ({model}) => {
+        assert.match(await model.test('github'), /SAML/);
+        assert.equal(model.prs.items.length, 1);
+    });
+});
+
+test('Provider: an error answer with status 200 is an error, not an empty list', async () => {
+    await withNet({config: SENTRY}, [[/sentry\.io/, json({detail: 'Invalid org'})]], async ({model}) => {
+        assert.equal(await model.test('sentry'), 'Sentry: Invalid org');
+    });
+});
+
+test('Provider: settings that cannot work are an error', async () => {
+    await withNet({config: {jira: {site: 'acme.atlassian.net', email: 'a@b.c', token: 't'}}}, [], async ({model, net}) => {
+        assert.match(await model.test('jira'), /must start with https:/);
+        assert.equal(net.calls.length, 0);
+    });
+});
+
 test('GitHub: turned off, the row is dropped', async () => {
     await withNet({config: {github: {token: 'x', actions: false}}}, [[/graphql/, json(PR_DATA)]], async ({model}) => {
         await model.pollGitHub();

@@ -19,8 +19,11 @@ export const WEB_APPS = {
 export function titleCount(title) {
     const text = String(title ?? '');
     // The number must start the title, after a bullet or Gmail's "Inbox", so
-    // "Q3 (2024) - Slack" is not a count.
+    // "Q3 (2024) - Slack" is not a count. Gmail names the inbox in the
+    // account's language, as in "Posteingang (12) - me@example.com - Gmail",
+    // so any label of letters counts when an email address follows.
     const number = text.match(/^\s*(?:[•*!]\s*)?(?:Inbox\s*)?\((\d[\d,]{0,6})\+?\)/i) ??
+        text.match(/^\s*(?:[•*!]\s*)?\p{L}[\p{L}\s]{0,40}\((\d[\d,]{0,6})\+?\)\s+-\s+[^\s@]+@[^\s@]+/u) ??
         text.match(/^\s*(?:[•*!]\s*)?(?:Inbox\s*)?\[(\d[\d,]{0,6})\+?\]/i) ??
         text.match(/^\s*(?:[•*!]\s*)?(\d[\d,]{0,6})\+?\s+(?:new|unread)\b/i);
     if (number)
@@ -29,12 +32,13 @@ export function titleCount(title) {
 }
 
 // One app's entry in a Chrome extension report. WhatsApp also reports an
-// incoming call.
+// incoming call. An open tab's count is null when it is not known.
 export function parseWebAppEntry(entry) {
     const caller = entry?.call?.caller;
+    const open = entry?.open === true;
     return {
-        open: entry?.open === true,
-        count: Number.isInteger(entry?.count) && entry.count > 0 ? entry.count : 0,
+        open,
+        count: open && entry.count === null ? null : (Number.isInteger(entry?.count) && entry.count > 0 ? entry.count : 0),
         call: typeof caller === 'string' ? {caller: caller.slice(0, 80)} : null,
     };
 }

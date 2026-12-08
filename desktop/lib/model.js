@@ -314,9 +314,11 @@ export class Model extends EventEmitter {
         const web = live && this.web[key].open;
         const app = this.desktop.state[key];
         const desktop = Boolean(app?.running);
-        const count = desktop ? app.count : (web ? this.web[key].count : 0);
+        const count = desktop ? app.count : (web ? this.web[key].count ?? 0 : 0);
+        // The tab is open but the extension has no fresh count from it.
+        const unknown = !desktop && web && this.web[key].count === null;
         const known = live || this.desktop.supported || this.settings.get('browserExtSeen');
-        return {web, desktop, count, closed: known && !web && !desktop, source: desktop ? 'desktop' : (web ? 'web' : null)};
+        return {web, desktop, count, unknown, closed: known && !web && !desktop, source: desktop ? 'desktop' : (web ? 'web' : null)};
     }
 
     // The ringing call: Teams first, then FaceTime and WhatsApp, each from
@@ -562,6 +564,8 @@ export class Model extends EventEmitter {
             });
             const prs = parsePullRequests(JSON.parse(out), this.config.github);
             this.prs = withFailedRuns(prs, await this.failedRuns(token, prs.login));
+            if (prs.warning)
+                throw new Error(prs.warning);
         });
     }
 
@@ -1041,10 +1045,11 @@ export class Model extends EventEmitter {
         if (call?.key === key)
             return {available: true, count: 0, kind: 'ringing', badge: 'CALL', name: call.caller || 'Incoming call', icon: 'call'};
         if (key === 'teams' || key === 'outlook') {
-            const {count, closed} = this.appState(key);
+            const {count, closed, unknown} = this.appState(key);
             // Shown only while its app or tab is open, even when set to show
             // while empty: a closed app has nothing to say.
-            return {available: !closed, closed, count: closed ? 0 : count, kind: closed ? 'closed' : (count > 0 ? 'active' : 'idle')};
+            return {available: !closed, closed, count: closed ? 0 : count, kind: closed ? 'closed' : (count > 0 ? 'active' : 'idle'),
+                ...(unknown ? {badge: '?'} : {})};
         }
         // Messages shows while the app runs or has unread messages; FaceTime
         // only for missed calls. Both are Mac only.
@@ -1062,7 +1067,8 @@ export class Model extends EventEmitter {
         if (WEB_APPS[key]) {
             const web = this.web[key];
             const open = Boolean(this.webLive() && web?.open);
-            return {available: open, count: open ? web.count : 0, kind: open && web.count > 0 ? 'active' : 'idle'};
+            return {available: open, count: open ? web.count ?? 0 : 0, kind: open && web.count > 0 ? 'active' : 'idle',
+                ...(open && web.count === null ? {badge: '?'} : {})};
         }
         if (key === 'meeting')
             return this.meetingRow();
@@ -1092,8 +1098,9 @@ export class Model extends EventEmitter {
         let kind = summary.working > 0 ? 'running' : 'idle';
         if (n > 0)
             kind = key === 'apps' || ((key === 'tasks' || key === 'reminders' || key === 'mstodo') && summary.overdue === 0) ? 'active' : 'urgent';
-        // seen: things still in the list that were already looked at.
-        return {available: true, count: n, kind, running: summary.working, seen: raw.attention - n};
+        // seen: things still in the list that were already looked at. A service
+        // with more than were read shows the count as at least that many.
+        return {available: true, count: n, kind, running: summary.working, seen: raw.attention - n, ...(raw.more && n > 0 ? {badge: `${n}+`} : {})};
     }
 
     // The list shown under the rows for a row, as groups of items, or null

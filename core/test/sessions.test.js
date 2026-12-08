@@ -43,6 +43,20 @@ test('only permission notifications count as waiting', () => {
     assert.equal(summarizeApp(sessions, 'claude').sessions[0].shown, 'blocked');
 });
 
+test('a working or blocked session back at the prompt goes idle, a done one stays done', () => {
+    const idle = event('Notification', {notification_type: 'idle_prompt', message: 'Claude is waiting for your input'});
+    for (const start of ['UserPromptSubmit', 'PermissionRequest']) {
+        const sessions = new Map();
+        applyHookEvent(sessions, 'claude', event(start), 1);
+        applyHookEvent(sessions, 'claude', idle, 2);
+        assert.equal(summarizeApp(sessions, 'claude').sessions[0].shown, 'idle');
+    }
+    const sessions = new Map();
+    applyHookEvent(sessions, 'claude', event('Stop'), 1);
+    applyHookEvent(sessions, 'claude', idle, 2);
+    assert.equal(summarizeApp(sessions, 'claude').sessions[0].shown, 'done');
+});
+
 test('apps are kept apart, sessions end, old ones are forgotten', () => {
     const sessions = new Map();
     applyHookEvent(sessions, 'claude', event('UserPromptSubmit'), 1);

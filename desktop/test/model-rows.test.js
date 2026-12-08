@@ -30,6 +30,15 @@ test('Teams shows the count from the Chrome tab and caps big numbers at 99+', ()
     assert.equal(row.count, '99+');
 }));
 
+test('an open tab with no fresh count shows ? rather than 0', () => withModel({settingValues: {hiddenRows: []}}, ({model}) => {
+    model.onState({teams: {open: true, count: null}, outlook: {open: true, count: 2}, gmail: {open: true, count: null}});
+    const view = viewOf(model);
+    assert.equal(view.rows.find(r => r.key === 'teams').count, '?');
+    assert.equal(view.rows.find(r => r.key === 'outlook').count, '2');
+    assert.equal(model.rows.gmail.badge, '?');
+    assert.equal(model.total, 2);
+}));
+
 test('a closed Teams has no row, and its count is left out of the total', () => withModel({}, ({model}) => {
     model.onState({teams: {open: false, count: 7}, outlook: {open: true, count: 2}});
     const view = viewOf(model);
@@ -709,6 +718,17 @@ test('a provider row lists its items and opens their page on click', () => withM
     assert.equal(list.groups[0].items[0].text, 'Crash');
     model.clickItem('s1');
     assert.deepEqual(uris, ['https://x/s1']);
+}));
+
+test('a provider with more than it read shows its count with a +', () => withModel({}, ({model}) => {
+    const items = Array.from({length: 25}, (_, i) => providerItem(`s${i}`, 'failed', 'Crash'));
+    model.providerData.sentry = {items, attention: 25, working: 0, overdue: 0, more: true};
+    model.refresh();
+    assert.equal(model.rows.sentry.count, 25);
+    assert.equal(model.rows.sentry.badge, '25+');
+    model.providerData.sentry = {items, attention: 25, working: 0, overdue: 0, more: false};
+    model.refresh();
+    assert.equal(model.rows.sentry.badge, undefined);
 }));
 
 test('a provider with nothing to list says what it has none of', () => withModel({}, ({model}) => {

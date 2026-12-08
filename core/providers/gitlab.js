@@ -1,6 +1,8 @@
 // GitLab merge requests: yours, ones assigned to you, and review requests.
 
-import {QueryParams} from '../query.js';
+import {QueryParams, answerList} from '../query.js';
+
+const gitlabPER_PAGE = 30;
 
 export const gitlabProvider = {
     key: 'gitlab',
@@ -29,10 +31,10 @@ export const gitlabProvider = {
     requests(config) {
         const base = String(config.url || 'https://gitlab.com').replace(/\/+$/, '');
         if (!/^https?:\/\//.test(base))
-            return [];
+            throw new Error('The GitLab address must start with https://');
         const headers = {'PRIVATE-TOKEN': config.token};
         const query = extra => {
-            const params = new QueryParams({state: 'opened', per_page: '30', order_by: 'updated_at', ...extra});
+            const params = new QueryParams({state: 'opened', per_page: String(gitlabPER_PAGE), order_by: 'updated_at', ...extra});
             if (config.drafts === false)
                 params.set('wip', 'no');
             return {url: `${base}/api/v4/merge_requests?${params}`, headers};
@@ -56,9 +58,12 @@ export const gitlabProvider = {
             kinds.push('assigned');
         if (config.reviewRequests !== false && config.username)
             kinds.push('review');
-        responses.forEach((list, index) => {
-            if (!Array.isArray(list))
-                return;
+        let more = false;
+        // With no section on, the one answer is the user, which only checks the token.
+        responses.slice(0, kinds.length).forEach((answer, index) => {
+            const list = answerList(answer, answer, 'GitLab');
+            // A full page means there may be more.
+            more ||= list.length >= gitlabPER_PAGE;
             for (const mr of list) {
                 if (!mr?.id || seen.has(mr.id))
                     continue;
@@ -81,6 +86,6 @@ export const gitlabProvider = {
             }
         });
         const order = {failed: 0, waiting: 1, working: 2, idle: 3};
-        return {items: [...seen.values()].sort((a, b) => order[a.status] - order[b.status])};
+        return {items: [...seen.values()].sort((a, b) => order[a.status] - order[b.status]), more};
     },
 };

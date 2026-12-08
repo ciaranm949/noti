@@ -762,14 +762,17 @@ export default class NotiWidget {
         if (WEB_APPS[key]) {
             const web = this._web[key] ?? {open: false, count: 0};
             const open = this._webMode() === 'live' && web.open;
-            return {available: open, count: open ? web.count : 0, kind: open && web.count > 0 ? 'active' : 'idle'};
+            return {available: open, count: open ? web.count ?? 0 : 0, kind: open && web.count > 0 ? 'active' : 'idle',
+                ...(open && web.count === null ? {badge: '?'} : {})};
         }
         if (key === 'teams' || key === 'outlook') {
             const closed = this._isClosed(key);
             const n = this._countFor(key);
             // Shown only while its app or tab is open, even when set to show
             // while empty: a closed app has nothing to say.
-            return {available: !closed, closed, count: n, kind: closed ? 'closed' : (n > 0 ? 'active' : 'idle')};
+            // An open tab with no fresh count shows ? rather than 0.
+            const unknown = !closed && this._webMode() === 'live' && this._web[key].count === null;
+            return {available: !closed, closed, count: n, kind: closed ? 'closed' : (n > 0 ? 'active' : 'idle'), ...(unknown ? {badge: '?'} : {})};
         }
         if (key === 'meeting')
             return this._meetingRow();
@@ -799,8 +802,9 @@ export default class NotiWidget {
         let kind = summary.working > 0 ? 'running' : 'idle';
         if (n > 0)
             kind = key === 'apps' || ((key === 'tasks' || key === 'mstodo') && summary.overdue === 0) ? 'active' : 'urgent';
-        // seen: things still in the list that were already looked at.
-        return {available: true, count: n, kind, running: summary.working, seen: raw.attention - n};
+        // seen: things still in the list that were already looked at. A service
+        // with more than were read shows the count as at least that many.
+        return {available: true, count: n, kind, running: summary.working, seen: raw.attention - n, ...(raw.more && n > 0 ? {badge: `${n}+`} : {})};
     }
 
     // Data for the integration rows, or null when the row has nothing to show.
@@ -1816,7 +1820,7 @@ export default class NotiWidget {
         if (this._isClosed(key))
             return 0;
         if (mode === 'live')
-            return this._web[key].count;
+            return this._web[key].count ?? 0;
         return Math.max(this._titleCounts[key], this._pending[key].size);
     }
 
@@ -3291,6 +3295,8 @@ export default class NotiWidget {
             });
             const prs = parsePullRequests(JSON.parse(out), this._config.github);
             this._prs = withFailedRuns(prs, await this._failedRuns(token, prs.login));
+            if (prs.warning)
+                throw new Error(prs.warning);
         });
     }
 

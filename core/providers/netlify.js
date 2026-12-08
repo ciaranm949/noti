@@ -6,6 +6,8 @@
 // is working, and one in an error state is failed. Sites that have never
 // published are idle.
 
+import {answerList} from '../query.js';
+
 const netlifySTATES = {
     ready: 'done',
     error: 'failed',
@@ -36,7 +38,7 @@ export const netlifyProvider = {
         }];
     },
     parse(responses) {
-        const list = Array.isArray(responses[0]) ? responses[0] : [];
+        const list = answerList(responses[0], responses[0], 'Netlify');
         const items = list.filter(s => s?.id).map(site => {
             const deploy = site.published_deploy;
             const published = String(deploy?.published_at ?? '').slice(0, 10);

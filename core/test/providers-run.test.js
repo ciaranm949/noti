@@ -99,6 +99,9 @@ test('every real provider builds its requests from its own defaults without thro
         const config = {...providerDefaults(p)};
         for (const key of p.required)
             config[key] = p.fields.find(f => f.key === key)?.type === 'lines' ? ['a'] : 'value';
+        // A site address must be a full https address.
+        if (p.key === 'jira')
+            config.site = 'https://acme.atlassian.net';
         assert.equal(providerConfigured(p, config), true, p.key);
         if (p.requests)
             assert.ok(Array.isArray(p.requests(config)), p.key);

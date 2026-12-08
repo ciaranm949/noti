@@ -22,6 +22,8 @@ test('agents fall back to the folder name, on Windows paths too', () => {
 test('reports and settings are cleaned up', () => {
     assert.deepEqual(parseWebEntry({open: true, count: -2, call: {caller: 'Ann'}, sections: [{name: ' Chat ', count: 2}, {name: 'Calls'}]}),
         {open: true, count: 0, call: {caller: 'Ann'}, sections: [{name: 'Chat', count: 2, dot: false}]});
+    assert.equal(parseWebEntry({open: true, count: null}).count, null);
+    assert.equal(parseWebEntry({open: false, count: null}).count, 0);
     assert.equal(mergeConfig({jenkins: {url: 'x'}}).jenkins.jobs.length, 0);
     const odd = mergeConfig({jenkins: 'oops', teams: 5});
     assert.deepEqual(odd.jenkins, mergeConfig({}).jenkins);

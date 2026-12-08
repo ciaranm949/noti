@@ -73,7 +73,8 @@ const CALL_STALE_MS = 5000;
 
 // Content scripts resend their reading at least every minute or so, even in
 // a background tab. A reading much older than that comes from a discarded tab
-// or a script that stopped, so its count is dropped.
+// or a script that stopped, so its count is dropped. An open tab with no
+// fresh count reports null, which Noti shows as unknown rather than 0.
 const READING_STALE_MS = 2 * 60 * 1000;
 
 // The hosts of PATTERNS, to tell a tab Noti watches from any other tab.
@@ -92,7 +93,7 @@ async function report() {
     const state = {};
     for (const [app, urls] of Object.entries(PATTERNS)) {
         const tabs = await extensionApi.tabs.query({url: urls});
-        let count = 0;
+        let count = null;
         let call = null;
         let sections = [];
         let meetings = null;
@@ -100,9 +101,10 @@ async function report() {
             const reading = readings[tab.id];
             if (!reading || reading.app !== app || Date.now() - reading.callAt > READING_STALE_MS)
                 continue;
-            if (app === 'teams' && (sections.length === 0 || reading.count > count))
+            if (app === 'teams' && (sections.length === 0 || reading.count > (count ?? 0)))
                 sections = reading.sections ?? [];
-            count = Math.max(count, reading.count);
+            if (reading.count !== null)
+                count = Math.max(count ?? 0, reading.count);
             if (Array.isArray(reading.meetings))
                 meetings = reading.meetings;
             if (typeof reading.call === 'string' && Date.now() - reading.callAt < CALL_STALE_MS && !call)
@@ -287,7 +289,8 @@ extensionApi.runtime.onMessage.addListener((message, sender) => {
     // Only a content script in a supported page may report, and only what it should.
     if (!sender.tab || !message || !Object.hasOwn(PATTERNS, message.app))
         return;
-    const count = Number.isInteger(message.count) && message.count > 0 ? message.count : 0;
+    // null: the page could not find a count.
+    const count = message.count === null ? null : (Number.isInteger(message.count) && message.count > 0 ? message.count : 0);
     changeReadings(readings => {
         readings[sender.tab.id] = {...readings[sender.tab.id], app: message.app, count, call: message.call ?? null, callAt: Date.now(),
             sections: Array.isArray(message.sections) ? message.sections.slice(0, 12) : [],
@@ -321,5 +324,20 @@ extensionApi.tabs.onUpdated.addListener((_id, change, tab) => {
 extensionApi.alarms.create('heartbeat', {periodInMinutes: 0.5});
 extensionApi.alarms.onAlarm.addListener(report);
 extensionApi.runtime.onStartup.addListener(report);
-extensionApi.runtime.onInstalled.addListener(report);
+// Chrome does not run content scripts in tabs that were open before the
+// extension was installed or updated, and the old ones stop working, so
+// they are started again in those tabs. Firefox does this itself.
+async function injectOpenTabs() {
+    const scripts = [['content.js', [...PATTERNS.teams, ...PATTERNS.outlook]],
+        ['webapps.js', Object.entries(PATTERNS).filter(([app]) => app !== 'teams' && app !== 'outlook').flatMap(([, urls]) => urls)]];
+    for (const [file, urls] of scripts) {
+        for (const tab of await extensionApi.tabs.query({url: urls}))
+            await extensionApi.scripting.executeScript({target: {tabId: tab.id}, files: [file]}).catch(() => {});
+    }
+}
+extensionApi.runtime.onInstalled.addListener(async () => {
+    if (!firefox)
+        await injectOpenTabs().catch(() => {});
+    report();
+});
 connect();

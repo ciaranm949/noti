@@ -138,11 +138,15 @@ function baseName(path) {
     return parts[parts.length - 1] ?? '';
 }
 
-function statusFor(payload, fallbackEvent) {
+function statusFor(payload, fallbackEvent, before) {
     const event = eventName(payload, fallbackEvent);
     if (event === 'Notification') {
         // Claude Code also notifies when it has waited a while for input,
-        // which is not a new need for attention.
+        // which is not a new need for attention. It sends no Stop when the
+        // user presses Esc or denies a permission, so a working or blocked
+        // session that is back at the prompt is idle.
+        if (payload.notification_type === 'idle_prompt')
+            return before === 'working' || before === 'blocked' ? 'idle' : null;
         // Gemini CLI sends ToolPermission when it asks to run a tool.
         const permission = payload.notification_type === 'permission_prompt' || payload.notification_type === 'ToolPermission' ||
             /permission/i.test(String(payload.message ?? ''));
@@ -238,7 +242,7 @@ export function applyHookEvent(sessions, app, payload, now, pane = '', event = '
     if (isSessionEnd(eventName(payload, event)))
         return sessions.delete(key);
     const before = sessions.get(key);
-    const status = statusFor(payload, event) ?? before?.status ?? 'idle';
+    const status = statusFor(payload, event, before?.status) ?? before?.status ?? 'idle';
     const cwd = payloadCwd(payload) ?? before?.cwd ?? '';
     const session = {
         app,

@@ -1482,7 +1482,14 @@ export default class NotiPreferences extends ExtensionPreferences {
 
     _testProvider(provider, row) {
         const config = mergeConfig(readConfig())[provider.key];
-        const request = providerConfigured(provider, config) ? provider.requests(config)[0] : null;
+        let request = null;
+        try {
+            request = providerConfigured(provider, config) ? provider.requests(config)[0] : null;
+        } catch (e) {
+            // Settings that cannot work, such as a site address without https://.
+            row.set_subtitle(e.message);
+            return;
+        }
         if (!request) {
             row.set_subtitle('Fill in the required fields first.');
             return;

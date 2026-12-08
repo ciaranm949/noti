@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import {Model} from '../lib/model.js';
 import {MAX_LIST_ITEMS, SOURCES} from '../shared/core/common.js';
-import {dispose, makeModel, viewOf} from './model-fakes.js';
+import {atMidday, dispose, makeModel, viewOf} from './model-fakes.js';
 
 function withModel(options, body) {
     const ctx = makeModel(options);
@@ -13,6 +13,12 @@ function withModel(options, body) {
         dispose(ctx.model);
     }
 }
+
+// A meeting test, run at midday so the meeting is today.
+const atMiddayWith = (options, body) => t => {
+    atMidday(t);
+    return withModel(options, body);
+};
 
 const keysOf = view => view.rows.map(r => r.key);
 
@@ -776,7 +782,7 @@ test('System list items without a URL do nothing when clicked', () => withModel(
 
 // Meetings in rows
 
-test('the Meetings row shows the next meeting by name and is active only within ten minutes', () => withModel({}, ({model}) => {
+test('the Meetings row shows the next meeting by name and is active only within ten minutes', atMiddayWith({}, ({model}) => {
     const soon = {title: 'Standup', start: Date.now() + 3 * 60000, end: Date.now() + 33 * 60000, location: ''};
     model.icsEvents = new Map([['x', [soon]]]);
     model.refresh();
@@ -788,7 +794,7 @@ test('the Meetings row shows the next meeting by name and is active only within 
     assert.equal(model.rows.meeting.kind, 'idle');
 }));
 
-test('the meeting list shows today and joins a call on click', () => withModel({}, ({model, uris}) => {
+test('the meeting list shows today and joins a call on click', atMiddayWith({}, ({model, uris}) => {
     const soon = {title: 'Standup', start: Date.now() + 3 * 60000, end: Date.now() + 33 * 60000, location: 'https://meet.google.com/abc-defg-hij'};
     model.icsEvents = new Map([['x', [soon]]]);
     model.refresh();
@@ -804,16 +810,9 @@ test('a meeting with no join link opens the Outlook calendar', () => withModel({
     assert.deepEqual(uris, ['https://outlook.office.com/calendar']);
 }));
 
-// A meeting start an hour from now, or earlier if that would be tomorrow:
-// upcoming() lists today's meetings only.
-function soonToday() {
-    const endOfDay = new Date();
-    endOfDay.setHours(23, 59, 0, 0);
-    return Math.min(Date.now() + 60 * 60000, endOfDay.getTime() - 1800000);
-}
 
-test('Outlook meetings from Chrome count only while recent, and can be turned off', () => withModel({}, ({model}) => {
-    const start = soonToday();
+test('Outlook meetings from Chrome count only while recent, and can be turned off', atMiddayWith({}, ({model}) => {
+    const start = Date.now() + 60 * 60000;
     model.onState({outlook: {open: true, count: 0, meetings: [{title: 'Review', start: new Date(start).toISOString(), end: new Date(start + 1800000).toISOString()}]}});
     assert.equal(model.upcoming().length, 1);
     model.config.calendar.outlook = false;
@@ -823,8 +822,8 @@ test('Outlook meetings from Chrome count only while recent, and can be turned of
     assert.equal(model.upcoming().length, 0);
 }));
 
-test('the same meeting from Outlook and a calendar link is listed once', () => withModel({}, ({model}) => {
-    const start = soonToday();
+test('the same meeting from Outlook and a calendar link is listed once', atMiddayWith({}, ({model}) => {
+    const start = Date.now() + 60 * 60000;
     model.icsEvents = new Map([['x', [{title: 'Review', start, end: start + 1800000}]]]);
     model.onState({outlook: {open: true, count: 0, meetings: [{title: 'review', start: new Date(start).toISOString(), end: new Date(start + 1800000).toISOString()}]}});
     assert.equal(model.upcoming().length, 1);

@@ -6,8 +6,7 @@ import {pathToFileURL} from 'node:url';
 import test from 'node:test';
 
 import {readIcsPath} from '../lib/icsfiles.js';
-import {dispose, makeModel} from './model-fakes.js';
-import {tmpDir} from './model-fakes.js';
+import {atMidday, dispose, makeModel, tmpDir} from './model-fakes.js';
 
 function ics(title, start) {
     const stamp = d => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
@@ -31,7 +30,8 @@ test('a file reads as one calendar and a folder as each .ics file in it, and not
     await assert.rejects(() => readIcsPath('calendar.ics'), /not a file or folder/);
 });
 
-test('local calendars join the links in the Meetings row, are read again when the file changes, and a bad one does not stop the others', async () => {
+test('local calendars join the links in the Meetings row, are read again when the file changes, and a bad one does not stop the others', async t => {
+    atMidday(t);
     const dir = tmpDir();
     const file = path.join(dir, 'work.ics');
     fs.writeFileSync(file, ics('Standup', inMinutes(10)));
@@ -59,7 +59,8 @@ test('local calendars join the links in the Meetings row, are read again when th
     }
 });
 
-test('the status counts files and links, and local reads leave a failed link reported', async () => {
+test('the status counts files and links, and local reads leave a failed link reported', async t => {
+    atMidday(t);
     const dir = tmpDir();
     fs.writeFileSync(path.join(dir, 'a.ics'), ics('A', inMinutes(10)));
     const ctx = makeModel({});

@@ -48,8 +48,9 @@ test('settings keep negative positions and read the old -1, -1 as unset', () => 
     }
 });
 
-test('Model.stop clears pending saves, the merged refresh, the alert flash and the To Do sign in', async () => {
+test('Model.stop clears pending saves, the merged refresh, the alert flash and the To Do sign in', t => {
     // Regression: stop() left these timers to fire, so a save could happen after it.
+    t.mock.timers.enable({apis: ['setTimeout']});
     const ctx = makeModel();
     const {model, dir} = ctx;
     model.saveLater('sessions.json', new Map([['a', {id: 'a'}]]));
@@ -65,7 +66,7 @@ test('Model.stop clears pending saves, the merged refresh, the alert flash and t
     fs.rmSync(file, {force: true});
     let flashed = 0;
     model.on('view', () => flashed++);
-    await new Promise(resolve => setTimeout(resolve, 2200));
+    t.mock.timers.tick(2200);
     assert.equal(fs.existsSync(file), false);
     assert.equal(refreshed, 0);
     assert.equal(flashed, 0);

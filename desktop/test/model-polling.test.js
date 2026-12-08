@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import {dispose, fakeFetch, makeModel} from './model-fakes.js';
+import {atMidday, dispose, fakeFetch, makeModel} from './model-fakes.js';
 
 // Runs body with a Model and a fake network. The fake network refuses every
 // address it was not told about, so a test never reaches a real server.
@@ -761,7 +761,8 @@ test('To Do: a code that expires tells the person to start again', async () => {
     });
 });
 
-test('To Do: tasks due today and overdue fill the row, and an expired access token is refreshed first', async () => {
+test('To Do: tasks due today and overdue fill the row, and an expired access token is refreshed first', async t => {
+    atMidday(t);
     const due = new Date(Date.now() - 3600000).toISOString();
     await withNet({
         config: {mstodo: {clientId: 'cid'}},
@@ -788,7 +789,8 @@ test('To Do: a refresh token Microsoft refuses says sign in again', async () => 
     });
 });
 
-test('To Do: one list that fails to load does not hide the other lists', async () => {
+test('To Do: one list that fails to load does not hide the other lists', async t => {
+    atMidday(t);
     const due = new Date(Date.now() - 3600000).toISOString().replace('Z', '');
     await withNet({
         config: {mstodo: {clientId: 'cid'}},

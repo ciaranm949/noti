@@ -141,4 +141,10 @@ export function fakeFetch(routes) {
     }};
 }
 
+// Stops the clock at midday on a working day for one test, so tests about
+// today's meetings do not fail late in the evening. Timers stay real.
+export function atMidday(t) {
+    t.mock.timers.enable({apis: ['Date'], now: new Date(2026, 0, 5, 12, 0)});
+}
+
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));

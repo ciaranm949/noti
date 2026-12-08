@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import {setupRun, hookFile} from '../cli.js';
 import {Model} from '../lib/model.js';
+import {atMidday} from './model-fakes.js';
 import {readSysfsBattery} from '../lib/localread.js';
 import {Multiplexer} from '../lib/multiplexers.js';
 import {sampleFlag} from '../lib/util.js';
@@ -53,7 +54,8 @@ test('the daily summary waits out do not disturb and keeps its tally', () => {
     clearTimeout(model.alertTimer);
 });
 
-test('the meeting reminder pulse follows do not disturb and the alert rule', () => {
+test('the meeting reminder pulse follows do not disturb and the alert rule', t => {
+    atMidday(t);
     const soon = {title: 'Standup', start: Date.now() + 3 * 60000, location: ''};
     const run = (dnd, rules) => {
         const sent = [];

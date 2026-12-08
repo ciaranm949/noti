@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {dispose, makeModel} from './model-fakes.js';
+import {atMidday, dispose, makeModel} from './model-fakes.js';
 
 function withModel(options, body) {
     const ctx = makeModel(options);
@@ -168,9 +168,14 @@ test('a pulse lights the edge in the accent colour and remembers which row pulse
 
 // Meeting reminders
 
+// A meeting test, run at midday so the meeting is today.
+const atMiddayWith = (options, body) => t => {
+    atMidday(t);
+    return withModel(options, body);
+};
 const soon = (minutes = 3, extra = {}) => ({title: 'Standup', start: Date.now() + minutes * 60000, end: Date.now() + (minutes + 30) * 60000, location: '', ...extra});
 
-test('a meeting starting within five minutes gets one reminder, with a Join action when it has a link', () => withModel({}, ctx => {
+test('a meeting starting within five minutes gets one reminder, with a Join action when it has a link', atMiddayWith({}, ctx => {
     const pulsed = [];
     ctx.model.pulse = key => pulsed.push(key);
     ctx.model.icsEvents = new Map([['x', [soon(3, {location: 'https://zoom.us/j/123'})]]]);
@@ -184,14 +189,14 @@ test('a meeting starting within five minutes gets one reminder, with a Join acti
     assert.deepEqual(pulsed, ['meeting']);
 }));
 
-test('a meeting without a link has no Join action', () => withModel({}, ctx => {
+test('a meeting without a link has no Join action', atMiddayWith({}, ctx => {
     ctx.model.pulse = () => {};
     ctx.model.icsEvents = new Map([['x', [soon(3)]]]);
     ctx.model.refresh();
     assert.equal(ctx.notes[0].action, null);
 }));
 
-test('a meeting more than five minutes away, or already started, is not reminded', () => withModel({}, ctx => {
+test('a meeting more than five minutes away, or already started, is not reminded', atMiddayWith({}, ctx => {
     ctx.model.pulse = () => {};
     ctx.model.icsEvents = new Map([['x', [soon(30)]]]);
     ctx.model.refresh();
@@ -200,7 +205,7 @@ test('a meeting more than five minutes away, or already started, is not reminded
     assert.equal(ctx.notes.length, 0);
 }));
 
-test('the reminder still shows under do not disturb, but without the pulse', () => withModel({settingValues: {dnd: ALWAYS_DND}}, ctx => {
+test('the reminder still shows under do not disturb, but without the pulse', atMiddayWith({settingValues: {dnd: ALWAYS_DND}}, ctx => {
     const pulsed = [];
     ctx.model.pulse = key => pulsed.push(key);
     ctx.model.icsEvents = new Map([['x', [soon(3)]]]);
@@ -209,7 +214,7 @@ test('the reminder still shows under do not disturb, but without the pulse', () 
     assert.deepEqual(pulsed, []);
 }));
 
-test('the meeting alert rule "off" silences only the pulse', () => withModel({settingValues: {alertRules: {meeting: 'off'}}}, ctx => {
+test('the meeting alert rule "off" silences only the pulse', atMiddayWith({settingValues: {alertRules: {meeting: 'off'}}}, ctx => {
     const pulsed = [];
     ctx.model.pulse = key => pulsed.push(key);
     ctx.model.icsEvents = new Map([['x', [soon(3)]]]);
@@ -218,7 +223,7 @@ test('the meeting alert rule "off" silences only the pulse', () => withModel({se
     assert.deepEqual(pulsed, []);
 }));
 
-test('two different meetings are each reminded once', () => withModel({}, ctx => {
+test('two different meetings are each reminded once', atMiddayWith({}, ctx => {
     ctx.model.pulse = () => {};
     const a = soon(2);
     ctx.model.icsEvents = new Map([['x', [a]]]);
@@ -337,7 +342,8 @@ test('the view is emitted after every refresh, together with a menu update', () 
     assert.deepEqual(seen, ['view', 'menu']);
 }));
 
-test('bursts of changes become one refresh', async () => {
+test('bursts of changes become one refresh', t => {
+    t.mock.timers.enable({apis: ['setTimeout']});
     const ctx = makeModel();
     try {
         let refreshes = 0;
@@ -345,7 +351,8 @@ test('bursts of changes become one refresh', async () => {
         ctx.model.changed();
         ctx.model.changed();
         ctx.model.changed();
-        await new Promise(resolve => setTimeout(resolve, 80));
+        assert.equal(refreshes, 0);
+        t.mock.timers.tick(30);
         assert.equal(refreshes, 1);
     } finally {
         dispose(ctx.model);

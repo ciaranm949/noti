@@ -1,0 +1,47 @@
+name: Site
+
+# Publishes the website and the install scripts to the gh-pages branch, which
+# GitHub Pages serves, whenever they change on main.
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', 'scripts/get.sh', 'scripts/get.ps1', 'scripts/build-site.sh']
+  workflow_dispatch:
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the site
+        run: sh scripts/build-site.sh
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: gh-pages
+          path: pages
+          token: ${{ github.token }}
+      - name: Publish to gh-pages
+        run: |
+          cd pages
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -R ../dist/site/. .
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The site is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Site: publish ${GITHUB_SHA::7}"
+          git push origin HEAD:gh-pages

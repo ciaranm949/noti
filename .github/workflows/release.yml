@@ -43,6 +43,18 @@ jobs:
           if-no-files-found: error
           path: dist/*
 
+  shell-test:
+    # Runs the extension in a real headless GNOME Shell 46 before anything is published.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install GNOME Shell
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gnome-shell gnome-shell-common gnome-shell-extension-prefs gir1.2-adw-1 dbus-daemon libglib2.0-bin zip unzip python3-pil fonts-dejavu-core python3-gi gir1.2-gtk-3.0 at-spi2-core
+      - name: Click test
+        run: make shell-test
+
   desktop:
     # The Windows, Mac and Linux apps, attached to the release by publish.
     needs: release
@@ -96,7 +108,7 @@ jobs:
     # Makes the release from what the builds left, with SHA256SUMS, once
     # every asset is there. This job runs no build tools, so it alone may
     # write to the release.
-    needs: [release, desktop]
+    needs: [release, desktop, shell-test]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

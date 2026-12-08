@@ -262,9 +262,9 @@ export default class ShotsDriver extends Extension {
         // The menu keeps to what is used often; integrations are in Settings.
         const labels = ext._indicator.menu._getMenuItems().filter(i => i.visible && i.label).map(i => i.label.text);
         ext._indicator.menu.close(false);
-        const essentials = ['Settings…', 'Show widget', 'Click through', 'Do not disturb', 'Snooze a row', 'Keyboard shortcuts']
+        const essentials = ['Settings…', 'Layout', 'Show widget', 'Click through', 'Do not disturb', 'Snooze a row', 'Keyboard shortcuts']
             .every(l => labels.includes(l));
-        const trimmed = !labels.some(l => /Integrations|Theme|Rows|Layout|herdr|Install Chrome/.test(l));
+        const trimmed = !labels.some(l => /Integrations|Theme|Rows|herdr|Install Chrome/.test(l));
         report(`menu test: ${essentials && trimmed ? 'PASS' : 'FAIL'} (${labels.join(', ')})`);
 
         await this._seenTest(ext);

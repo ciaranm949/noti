@@ -6,8 +6,8 @@ There are two builds, and the right one depends on your desktop.
 
 | Your desktop | Build | Why |
 |---|---|---|
-| Any desktop, GNOME included (the default on Ubuntu, Fedora Workstation and Debian) | Linux app | It runs through XWayland on GNOME and stays above windows. On Ubuntu its tray icon works, as Ubuntu turns on the AppIndicator extension. On other GNOME desktops install that extension, or open Settings with `noti settings`, by starting Noti again, or from the widget's right click menu. |
-| GNOME 46 to 48, if you want the top bar button and the desktop notification features | GNOME extension (older, install with `--extension`) | It runs inside the shell. It only loads on the GNOME versions it lists, and GNOME 49 and 50 (Ubuntu 26.04) are untested. |
+| GNOME 46 to 50 (the default on Ubuntu, Fedora Workstation and Debian) | GNOME extension (the installer picks it) | Only code inside the shell can keep a widget above other windows and place it exactly on GNOME. GNOME 47 to 50 are untested. |
+| Any other desktop, or a GNOME version the extension does not list | Linux app | It stays above windows through X11 or XWayland. On GNOME its tray icon needs the AppIndicator extension, which Ubuntu turns on. Open Settings with `noti settings`, by starting Noti again, or from the widget's right click menu. |
 
 If you are not sure which desktop you have, run `echo $XDG_CURRENT_DESKTOP`.
 
@@ -25,7 +25,7 @@ If you are not sure which desktop you have, run `echo $XDG_CURRENT_DESKTOP`.
 | Updates | Installed from the menu, no logout | AppImage replaces itself; a `.deb` opens the releases page |
 | Tested | GNOME Shell 46 in CI | A headless GNOME session in CI; real KDE, XFCE and Sway sessions are untested |
 
-GNOME Shell 47 to 50 are listed as supported by the extension but are untested. The app is the default on GNOME because it does not depend on the shell version.
+GNOME Shell 47 to 50 are listed as supported by the extension but are untested. 
 
 ## Installing the app
 

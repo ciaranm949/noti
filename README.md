@@ -122,7 +122,7 @@ A welcome window shows what Noti set up, what is left for you, and a short tour 
 curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh
 ```
 
-On macOS it installs the app. On Linux it installs the app, as a `.deb` on Debian and Ubuntu and an AppImage elsewhere, GNOME included. Add `-s -- --extension` after `sh` to install the older GNOME extension instead, or `--dry-run` to see what it would do.
+On macOS it installs the app. On GNOME 46 to 50 it installs the GNOME extension. On other Linux desktops it installs the app, as a `.deb` on Debian and Ubuntu and an AppImage elsewhere. Add `-s -- --app` after `sh` to install the app on GNOME, or `--dry-run` to see what it would do.
 
 ### Windows
 
@@ -132,7 +132,7 @@ irm https://ciaranm949.github.io/noti/install.ps1 | iex
 
 ### GNOME extension
 
-The one line command above installs the app, not this; add `--extension` to install it. To do it by hand, download `noti@ciaranm949.github.io.shell-extension.zip` from the [releases page](https://github.com/ciaranm949/noti/releases) and run:
+The one line command above installs this on GNOME. To do it by hand, download `noti@ciaranm949.github.io.shell-extension.zip` from the [releases page](https://github.com/ciaranm949/noti/releases) and run:
 
 ```sh
 gnome-extensions install --force noti@ciaranm949.github.io.shell-extension.zip

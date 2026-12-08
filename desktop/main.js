@@ -7,7 +7,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import {
-    BrowserWindow, Menu, Notification, clipboard, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen, shell, systemPreferences,
+    BrowserWindow, Menu, Notification, clipboard, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, shell, systemPreferences,
 } from 'electron';
 
 import {hookFile, setHooks} from './cli.js';
@@ -23,7 +23,7 @@ import {currentShell, ghToken, shellInstalled} from './lib/setup.js';
 import {Model, PORT} from './lib/model.js';
 import {Server} from './lib/server.js';
 import {DEFAULT_SETTINGS, SHORTCUTS, Settings} from './lib/settings.js';
-import {PLACEMENT_SETTINGS, fetchText, run, which, widgetBounds, writePrivate} from './lib/util.js';
+import {PLACEMENT_SETTINGS, fetchText, pressTarget, run, which, widgetBounds, widgetSize, writePrivate} from './lib/util.js';
 import {windowColors} from './lib/windowcolors.js';
 import {brandColor, iconFor} from './shared/core/brands.js';
 import {CHROME_STORE_URL, DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
@@ -223,6 +223,8 @@ class NotiApp {
         if (!sampleMode) {
             this.desktop.start();
             this.agents.start();
+            // After sleep, poll again at once rather than keep errors from before the network came back.
+            powerMonitor.on('resume', () => this.model.resume());
             this.registerShortcuts();
             this.checkAccessibilityAfterUpdate();
             this.startSetup().catch(e => console.error(`noti: setup: ${e.message}`));
@@ -340,10 +342,10 @@ class NotiApp {
                 this.applyMode();
             });
             ipcMain.on('size', (event, size) => {
-                if (!this.isWidgetSender(event.sender) || this.isDocked())
+                const fitted = widgetSize(size);
+                if (!this.isWidgetSender(event.sender) || this.isDocked() || !fitted)
                     return;
-                const width = Math.max(20, Math.min(1200, Math.round(size.width)));
-                const height = Math.max(20, Math.min(1200, Math.round(size.height)));
+                const {width, height} = fitted;
                 if (width === this.size.width && height === this.size.height && this.placed)
                     return;
                 this.size = {width, height};
@@ -357,7 +359,7 @@ class NotiApp {
             });
             ipcMain.on('press', (event, target) => {
                 if (this.isWidgetSender(event.sender))
-                    this.onPress(target);
+                    this.onPress(pressTarget(target));
             });
             // A right click on the widget shows the same menu as the tray icon, where there is no tray.
             ipcMain.on('widget-menu', event => {

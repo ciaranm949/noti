@@ -182,7 +182,7 @@ function notificationDb(file, rows) {
 
 const filetime = ms => (BigInt(ms) + 11644473600000n) * 10000n;
 
-test('Windows reader: badges, running state and fresh call toasts come from the notification database', () => {
+test('Windows reader: badges, running state and fresh call toasts come from the notification database', async () => {
     const box = sandbox();
     try {
         const reader = new WindowsReader();
@@ -198,7 +198,7 @@ test('Windows reader: badges, running state and fresh call toasts come from the 
         ]);
         reader.running = new Set(['ms-teams.exe', 'olk.exe']);
         reader.classicUnread = 0;
-        reader.poll();
+        await reader.poll();
         assert.equal(reader.error, null);
         assert.deepEqual(reader.state.teams, {running: true, count: 4, call: {caller: 'Ann Smith'}});
         assert.deepEqual(reader.state.outlook, {running: true, count: 9, call: null});
@@ -215,7 +215,7 @@ test('Windows reader: badges, running state and fresh call toasts come from the 
     }
 });
 
-test('Windows reader: an old call toast no longer rings, and a closed app shows no badge', () => {
+test('Windows reader: an old call toast no longer rings, and a closed app shows no badge', async () => {
     const box = sandbox();
     try {
         const reader = new WindowsReader();
@@ -225,11 +225,11 @@ test('Windows reader: an old call toast no longer rings, and a closed app shows 
             {app: 'MSTeams_8wekyb3d8bbwe!MSTeams', type: 'badge', payload: '<badge value="4"/>'},
         ]);
         reader.running = new Set(['ms-teams.exe']);
-        reader.poll();
+        await reader.poll();
         assert.equal(reader.state.teams.call, null);
         reader.running = new Set();
         reader.lastStamp = '';
-        reader.poll();
+        await reader.poll();
         assert.deepEqual(reader.state.teams, {running: false, count: 0, call: null});
         assert.deepEqual(reader.status(), ['Teams and Outlook closed', null]);
     } finally {
@@ -237,7 +237,7 @@ test('Windows reader: an old call toast no longer rings, and a closed app shows 
     }
 });
 
-test('Windows reader: classic Outlook unread count raises the Outlook count only while Outlook runs', () => {
+test('Windows reader: classic Outlook unread count raises the Outlook count only while Outlook runs', async () => {
     const box = sandbox();
     try {
         const reader = new WindowsReader();
@@ -245,48 +245,94 @@ test('Windows reader: classic Outlook unread count raises the Outlook count only
         notificationDb(reader.db, []);
         reader.running = new Set(['outlook.exe']);
         reader.classicUnread = 6;
-        reader.poll();
+        await reader.poll();
         assert.deepEqual(reader.state.outlook, {running: true, count: 6, call: null});
         reader.running = new Set();
         reader.lastStamp = '';
-        reader.poll();
+        await reader.poll();
         assert.equal(reader.state.outlook.count, 0);
     } finally {
         box.restore();
     }
 });
 
-test('Windows reader: a missing or broken notification database is an error state, not a crash, and it recovers', () => {
+test('Windows reader: a missing or broken notification database is an error state, not a crash, and it recovers', async () => {
     const box = sandbox();
     try {
         const reader = new WindowsReader();
         reader.db = path.join(box.root, 'missing.db');
-        reader.poll();
+        await reader.poll();
         assert.match(reader.error, /cannot read notifications/);
         assert.deepEqual(reader.status(), ['cannot read notifications', null]);
         assert.equal(reader.state.teams, null);
         fs.writeFileSync(reader.db, 'this is not a database');
-        reader.poll();
+        await reader.poll();
         assert.match(reader.error, /cannot read notifications/);
         fs.rmSync(reader.db);
         notificationDb(reader.db, []);
-        reader.poll();
+        await reader.poll();
         assert.equal(reader.error, null);
     } finally {
         box.restore();
     }
 });
 
-test('Windows reader: an unchanged database is not read again', () => {
+test('Windows reader: an unchanged database is not read again', async () => {
     const box = sandbox();
     try {
         const reader = new WindowsReader();
         reader.db = path.join(box.root, 'wpn.db');
         notificationDb(reader.db, []);
-        const first = reader.readDatabase();
-        assert.equal(reader.readDatabase(), first, 'the same rows come back without a new copy');
+        const first = await reader.readDatabase();
+        assert.equal(await reader.readDatabase(), first, 'the same rows come back without a new copy');
     } finally {
         box.restore();
+    }
+});
+
+test('Windows reader: the notification database is read off the main thread', async () => {
+    // Regression: copying and querying it on the main thread stalled animation, dragging and IPC.
+    const box = sandbox();
+    try {
+        const reader = new WindowsReader();
+        reader.db = path.join(box.root, 'wpn.db');
+        notificationDb(reader.db, [{app: 'MSTeams_8wekyb3d8bbwe!MSTeams', type: 'badge', payload: '<badge value="3"/>'}]);
+        let ticked = false;
+        setImmediate(() => {
+            ticked = true;
+        });
+        const rows = await reader.readDatabase();
+        assert.ok(ticked, 'the event loop ran while the database was read');
+        assert.deepEqual(rows.map(r => [r.app, r.type]), [['MSTeams_8wekyb3d8bbwe!MSTeams', 'badge']]);
+        assert.equal(fs.existsSync(copyFolder()), false, 'the copy is removed');
+    } finally {
+        box.restore();
+    }
+});
+
+test('Windows reader: a slow poll is not started again until it finishes', async t => {
+    // Regression: process polls had no busy guard, so slow runs overlapped and landed out of order.
+    t.mock.timers.enable({apis: ['setInterval']});
+    const reader = new WindowsReader();
+    reader.poll = reader.loadStartApps = reader.pollClassicOutlook = async () => {};
+    let calls = 0;
+    let finish;
+    reader.pollProcesses = () => {
+        calls++;
+        return new Promise(resolve => {
+            finish = resolve;
+        });
+    };
+    reader.start();
+    try {
+        t.mock.timers.tick(35000);
+        assert.equal(calls, 1);
+        finish();
+        await new Promise(resolve => setImmediate(resolve));
+        t.mock.timers.tick(10000);
+        assert.equal(calls, 2);
+    } finally {
+        reader.stop();
     }
 });
 
@@ -301,7 +347,7 @@ test('Windows reader: app names come from the Start menu list, or from the id wh
     assert.equal(reader.nameFor('Contoso.Notes_8wekyb3d8bbwe!App'), 'Notes');
 });
 
-test('Windows reader: the newest call toast wins whatever order the rows come in', () => {
+test('Windows reader: the newest call toast wins whatever order the rows come in', async () => {
     // Regression: the last matching row won, so a newer caller listed first was replaced by an older one.
     for (const order of [0, 1]) {
         const box = sandbox();
@@ -315,7 +361,7 @@ test('Windows reader: the newest call toast wins whatever order the rows come in
             ];
             notificationDb(reader.db, order ? rows.reverse() : rows);
             reader.running = new Set(['ms-teams.exe']);
-            reader.poll();
+            await reader.poll();
             assert.deepEqual(reader.state.teams.call, {caller: 'New Caller'}, `order ${order}`);
         } finally {
             box.restore();

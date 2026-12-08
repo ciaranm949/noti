@@ -74,9 +74,19 @@ export class Settings extends EventEmitter {
         try {
             saved = JSON.parse(fs.readFileSync(this.path, 'utf8'));
             if (saved === null || typeof saved !== 'object' || Array.isArray(saved))
-                saved = {};
-        } catch (_e) {
-            // First run, or a broken file: start from the defaults.
+                throw new Error('not a settings object');
+        } catch (e) {
+            saved = {};
+            // First run starts from the defaults. A broken file is kept as
+            // settings.json.bad, so the next save does not overwrite it.
+            if (e.code !== 'ENOENT') {
+                console.error(`noti: settings.json cannot be read (${e.message}); kept as settings.json.bad, using defaults`);
+                try {
+                    fs.renameSync(this.path, `${this.path}.bad`);
+                } catch (renameError) {
+                    console.error(`noti: cannot keep the broken settings file: ${renameError.message}`);
+                }
+            }
         }
         // The old text Size setting became the layout. Numeric size values
         // belong to the current percentage setting and must be preserved.

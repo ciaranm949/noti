@@ -70,8 +70,30 @@ export async function fetchText(url, {method = 'GET', headers = {}, body = null,
     });
     const text = await response.text();
     if (!response.ok)
-        throw Object.assign(new Error(`${new URL(url).origin} answered ${response.status}`), {body: text});
+        throw Object.assign(new Error(`${new URL(url).origin} answered ${response.status}`), {body: text, retryAfter: rateLimitWait(response)});
     return text;
+}
+
+const MAX_RATE_LIMIT_WAIT_MS = 3600 * 1000;
+
+// How long a rate limited answer asks us to wait, in milliseconds, or null
+// when it is not rate limited. A 429, or a 403 with no requests left, is a
+// rate limit; Retry-After, then X-RateLimit-Reset, say how long, else a minute.
+export function rateLimitWait(response, now = Date.now()) {
+    const headers = response.headers;
+    const limited = response.status === 429 || (response.status === 403 && (headers.get('retry-after') !== null || headers.get('x-ratelimit-remaining') === '0'));
+    if (!limited)
+        return null;
+    let wait = 60 * 1000;
+    const retryAfter = headers.get('retry-after');
+    const reset = Number(headers.get('x-ratelimit-reset'));
+    if (retryAfter !== null && /^\d+$/.test(retryAfter.trim()))
+        wait = Number(retryAfter) * 1000;
+    else if (retryAfter !== null && !Number.isNaN(Date.parse(retryAfter)))
+        wait = Date.parse(retryAfter) - now;
+    else if (reset > 0)
+        wait = reset * 1000 - now;
+    return Math.min(Math.max(wait, 1000), MAX_RATE_LIMIT_WAIT_MS);
 }
 
 export function readJson(file) {
@@ -137,6 +159,23 @@ export function endOfToday(now = new Date()) {
     const end = new Date(now);
     end.setHours(24, 0, 0, 0);
     return end.getTime();
+}
+
+// The size the widget's page reports, in whole pixels from 20 to 1200, or
+// null when it is not a pair of finite numbers.
+export function widgetSize(size) {
+    const fits = n => typeof n === 'number' && Number.isFinite(n);
+    if (!fits(size?.width) || !fits(size?.height))
+        return null;
+    const clamp = n => Math.max(20, Math.min(1200, Math.round(n)));
+    return {width: clamp(size.width), height: clamp(size.height)};
+}
+
+// What the widget's page says was pressed: a row key and an item id, each a
+// string or null.
+export function pressTarget(target) {
+    const text = value => (typeof value === 'string' ? value : null);
+    return {row: text(target?.row), item: text(target?.item)};
 }
 
 // The settings that say where the widget sits. A change to any of them,

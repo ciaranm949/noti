@@ -83,6 +83,28 @@ test('a broken, empty or wrong-shaped settings file falls back to the defaults',
     }
 });
 
+test('a broken settings file is kept as settings.json.bad and reported, so the next save does not overwrite it', () => {
+    // Regression: a broken file silently reset to the defaults, and the next save replaced it.
+    const box = sandbox();
+    const said = [];
+    const error = console.error;
+    console.error = message => said.push(message);
+    try {
+        const file = path.join(box.data, 'settings.json');
+        fs.writeFileSync(file, '{"theme": "light",');
+        const s = new Settings(box.data);
+        assert.deepEqual(s.values, DEFAULT_SETTINGS);
+        assert.equal(fs.readFileSync(`${file}.bad`, 'utf8'), '{"theme": "light",');
+        assert.equal(fs.existsSync(file), false);
+        assert.match(said.join('\n'), /settings\.json\.bad/);
+        s.set('theme', 'dark-blue');
+        assert.equal(fs.readFileSync(`${file}.bad`, 'utf8'), '{"theme": "light",', 'a save leaves the broken file alone');
+    } finally {
+        console.error = error;
+        box.restore();
+    }
+});
+
 test('settings saved by an older version gain the new keys, and nested ones merge key by key', () => {
     const box = sandbox();
     try {

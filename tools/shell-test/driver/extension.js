@@ -87,6 +87,11 @@ export default class ShotsDriver extends Extension {
         };
         web();
         this._sample(ext);
+        // A new install opens the tour, which shows sample rows. Note that, then
+        // close it so the tests that follow see the real rows; the welcome test
+        // opens the tour again.
+        this._firstRun = {opened: Boolean(ext._welcome), step: ext._welcomeStep, usedBefore: ext._usedBefore};
+        ext._closeWelcome();
         s.set_strv('hidden-rows', COMPACT_HIDDEN);
         await sleep(600);
         report(`rows test: ${await this._rowsTest(ext)}`);
@@ -531,10 +536,17 @@ export default class ShotsDriver extends Extension {
     // sample rows, ticks a step off once the user does it, and puts the real
     // rows back when it ends.
     async _welcomeTest(ext, click, shot) {
+        if (!this._firstRun.opened)
+            return 'FAIL (no welcome panel on the first run)';
+        if (this._firstRun.step !== 0)
+            return `FAIL (the first run did not start the tour: step ${this._firstRun.step})`;
+        if (this._firstRun.usedBefore)
+            return 'FAIL (a clean home counted as used before)';
+        ext._openWelcome('tour');
         for (let i = 0; i < 40 && !ext._welcome; i++)
             await sleep(250);
         if (!ext._welcome)
-            return 'FAIL (no welcome panel on the first run)';
+            return 'FAIL (the tour did not open)';
         const find = (actor, text) => {
             for (const child of actor.get_children()) {
                 if ((child instanceof St.Button && child.label === text) || (child instanceof St.Label && child.text === text))
@@ -551,11 +563,6 @@ export default class ShotsDriver extends Extension {
         const claudeSettings = GLib.build_filenamev([GLib.get_home_dir(), '.claude', 'settings.json']);
         if (GLib.file_test(claudeSettings, GLib.FileTest.EXISTS))
             return 'FAIL (the first run changed the Claude Code settings)';
-        // A new install goes straight into the tour, which ends with the setup steps.
-        if (ext._welcomeStep !== 0)
-            return `FAIL (the first run did not start the tour: step ${ext._welcomeStep})`;
-        if (ext._usedBefore)
-            return 'FAIL (a clean home counted as used before)';
         await sleep(300);
         const tourRows = visibleRows();
         await sleep(300);

@@ -40,6 +40,7 @@
     <li><strong>Outlook on the web pages:</strong> the unread count of the inbox, and today's and tomorrow's meetings: title, start and end time, location, join link, and whether each is all day, cancelled or declined. To get the meetings the extension asks Outlook's own calendar service, as the Outlook calendar page does, using your signed in session. That request goes to Microsoft, not to Noti, and no credentials are copied.</li>
     <li><strong>Gmail, Slack, Discord, WhatsApp Web and Telegram Web pages:</strong> only the unread count shown in the page, and for WhatsApp Web whether a call is ringing and the caller's name. It never reads message text, senders or contacts.</li>
     <li><strong>Open tabs:</strong> which of those sites are open, so the widget can show that a tab is closed and bring the right tab forward when you click a row.</li>
+    <li><strong>Web media:</strong> if you enable Media and grant access to YouTube, YouTube Music or Spotify, the add-on reads the title, artist, artwork, playback state, position and duration. It may fetch artwork from the media provider without sending credentials.</li>
   </ul>
 
   <h2>Where it goes</h2>
@@ -50,9 +51,10 @@
 
   <h2>Permissions</h2>
   <p>The extension asks for access to the Teams, Outlook, Gmail, Slack, Discord, WhatsApp Web and Telegram Web sites listed in its manifest, and to the Noti app on <code>127.0.0.1</code>, so it can read the counts above. It uses the <code>tabs</code> permission to find those tabs and bring one forward, <code>alarms</code> to keep reporting when the browser suspends its background script, and <code>storage</code> for the readings above.</p>
+  <p>Media uses optional site access and the <code>scripting</code> permission to read playback on sites you enable.</p>
 
   <h2>The Noti app</h2>
-  <p>The Noti app runs on your computer and talks directly to the services you connect in it. It also asks Open-Meteo for the weather, sending the name of the place you type to find it and then only its coordinates, and the desktop app asks GitHub for new releases of itself, which needs a GitHub token. Credentials are kept in a file only you can read. The <a href="https://github.com/ciaranm949/noti/blob/main/SECURITY.md">security notes</a> have more.</p>
+  <p>The Noti app runs on your computer and talks directly to the services you connect in it. It asks Open-Meteo to find the place you enter and then uses its coordinates for forecasts. The desktop app and GNOME extension check GitHub for public releases without signing in and can fall back to authenticated access. Credentials are kept in a file only you can read. The <a href="https://github.com/ciaranm949/noti/blob/main/SECURITY.md">security notes</a> have more.</p>
 
   <h2>Questions</h2>
   <p>Open an issue at <a href="https://github.com/ciaranm949/noti/issues">github.com/ciaranm949/noti/issues</a>. The source of the extension is in the <code>chrome-extension</code> folder of the <a href="https://github.com/ciaranm949/noti">repository</a>.</p>

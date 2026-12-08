@@ -287,10 +287,9 @@ export default class NotiWidget {
     enable() {
         this._metadata = readMetadata(this.dir);
         this._settings = loadSettings(this.dir, this._metadata['settings-schema']);
-        // Whether Noti has been used here before, read before this run saves anything.
-        // An update from a version that did not record the setup has it; a new install does not.
-        this._usedBefore = GLib.file_test(this._configPath(), GLib.FileTest.EXISTS) ||
-            this._settings.settings_schema.list_keys().some(key => key !== 'auto-setup' && this._settings.get_user_value(key) !== null);
+        // Whether any setting was ever changed here, read before this run saves anything.
+        // An update from a version that did not record the setup has changed some; a new install has not.
+        this._usedBefore = this._settings.settings_schema.list_keys().some(key => key !== 'auto-setup' && this._settings.get_user_value(key) !== null);
         this._cancellable = new Gio.Cancellable();
         this._timers = [];
         this._rows = {};

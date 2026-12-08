@@ -53,7 +53,7 @@
       <summary>Widget layout: standard, compact, strip or dot</summary>
     </key>
     <key name="dodge-typing" type="b">
-      <default>true</default>
+      <default>false</default>
       <summary>Fade while the text cursor you are typing with is behind the widget</summary>
     </key>
     <key name="auto-hide" type="b">

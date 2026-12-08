@@ -25,6 +25,9 @@ cp "$here/fake-herdr-app" "$home/.local/bin/herdr-app"
 # 0.5.20 read it before it could record errors and never loaded with one.
 mkdir -p "$home/.config/noti"
 printf '{"_about": "shell test"}\n' > "$home/.config/noti/config.json"
+# Claude Code is installed, so the welcome test can check the first run
+# offers to connect it instead of editing its settings.
+mkdir -p "$home/.claude"
 # Two sample apps for the app badges row.
 mkdir -p "$home/.local/share/applications"
 printf '[Desktop Entry]\nType=Application\nName=Chat\nExec=true\nIcon=user-available\n' > "$home/.local/share/applications/noti-sample-chat.desktop"
@@ -39,7 +42,7 @@ env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
 cat "$work/shots/report.txt" 2>/dev/null || { tail -20 "$work/shots/shell.log"; exit 1; }
 # The socket test needs port 47821, which a running Noti holds on a desktop,
 # so it may be skipped locally but must pass in CI.
-required='rows|welcome|click|teams|media|shortcut|call|menu|seen|tray layout|chat|reload|multiplexer|typing|typing app|terminal sessions|row move'
+required='rows|welcome|click|teams|media|shortcut|call|menu|seen|tray layout|chat|reload|multiplexer|typing|typing app|terminal sessions|row move|update check'
 if [ -n "${CI:-}" ]; then
     required="$required|socket|endpoints"
 fi

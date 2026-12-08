@@ -14,6 +14,10 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 Gio._promisify(Gio.DBusConnection.prototype, 'call');
 Gio._promisify(Gio.File.prototype, 'read_async');
+Gio._promisify(Gio.File.prototype, 'enumerate_children_async');
+Gio._promisify(Gio.File.prototype, 'query_filesystem_info_async');
+Gio._promisify(Gio.File.prototype, 'replace_contents_bytes_async', 'replace_contents_finish');
+Gio._promisify(Gio.FileEnumerator.prototype, 'next_files_async');
 Gio._promisify(Gio.InputStream.prototype, 'read_bytes_async');
 Gio._promisify(Gio.InputStream.prototype, 'close_async');
 Gio._promisify(Soup.Session.prototype, 'send_async');
@@ -156,8 +160,9 @@ const CALL_KEYS = ['teams', 'whatsapp'];
 
 // Runs a command and returns its output. With a timeout, the process is
 // killed if it runs longer, for example an SSH call to a machine that is off.
+// A failure's message ends with the last line the command wrote to stderr.
 async function run(argv, cancellable, timeoutSeconds = 0, input = null) {
-    const flags = Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE;
+    const flags = Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE;
     const proc = Gio.Subprocess.new(argv, input === null ? flags : flags | Gio.SubprocessFlags.STDIN_PIPE);
     let timer = 0;
     if (timeoutSeconds > 0) {
@@ -168,10 +173,11 @@ async function run(argv, cancellable, timeoutSeconds = 0, input = null) {
         });
     }
     try {
-        const [stdout] = await proc.communicate_utf8_async(input, cancellable);
+        const [stdout, stderr] = await proc.communicate_utf8_async(input, cancellable);
         if (!proc.get_successful()) {
             const how = proc.get_if_exited() ? `exited with ${proc.get_exit_status()}` : 'was stopped';
-            throw new Error(`${argv[0]} ${how}`);
+            const said = (stderr ?? '').trim().split('\n').pop().slice(0, 300);
+            throw new Error(`${argv[0]} ${how}${said ? `: ${said}` : ''}`);
         }
         return stdout ?? '';
     } finally {
@@ -314,6 +320,7 @@ export default class NotiWidget {
         this._seen = this._loadSeen();
         // Items seen in each row's list, so its badge counts only new ones.
         this._seenItems = this._loadSeenItems();
+        this._seenItemsSaved = JSON.stringify(this._seenItems);
         this._working = 0;
         // Which list shows below the rows: 'agents', 'teams' or null.
         this._openList = null;
@@ -2627,6 +2634,7 @@ export default class NotiWidget {
         // Save now rather than after the usual short delay.
         this._writeData('sessions.json', Object.fromEntries(this._sessions));
         this._writeData('jobs.json', Object.fromEntries(this._jobs));
+        this._saveSeenItems(true);
     }
 
     // Settings file, shared with the Windows and Mac app: ~/.config/noti/config.json
@@ -2767,7 +2775,7 @@ export default class NotiWidget {
                 this._reply(msg, 404);
                 return;
             }
-            const app = route === 'codex' ? resolveCodexApp(this._codexApps, this._sessions, payload, p => this._readCodexMeta(p)) : route;
+            const app = route === 'codex' ? resolveCodexApp(this._codexApps, this._sessions, payload, p => this._lookUpCodexApp(p)) : route;
             if (applyHookEvent(this._sessions, app, payload, Date.now(), pane, event)) {
                 this._seeHerdrSessions();
                 this._saveLater('sessions.json', this._sessions);
@@ -2779,10 +2787,29 @@ export default class NotiWidget {
         }
     }
 
+    // Reads a Codex session's rollout file in the background and returns
+    // null, so the hook is answered at once and counts as Codex for now.
+    // Once read, the session moves to its row and later events go there.
+    _lookUpCodexApp(payload) {
+        const id = String(payload.session_id ?? payload.sessionId ?? '');
+        this._codexLookups ??= new Set();
+        if (this._codexLookups.has(id))
+            return null;
+        this._codexLookups.add(id);
+        this._readCodexMeta(payload).then(meta => {
+            if (!meta || this._cancellable.is_cancelled())
+                return;
+            resolveCodexApp(this._codexApps, this._sessions, payload, () => meta);
+            this._saveLater('sessions.json', this._sessions);
+            this._refresh();
+        }).catch(e => console.error(`noti: cannot read the Codex session: ${e.message}`)).finally(() => this._codexLookups.delete(id));
+        return null;
+    }
+
     // The session_meta of the session a Codex hook reports, from its rollout
     // file: the payload's transcript_path inside ~/.codex, or the file found by
     // session id in the last days' folders. Null when it cannot be read yet.
-    _readCodexMeta(payload) {
+    async _readCodexMeta(payload) {
         const codexDir = GLib.build_filenamev([GLib.get_home_dir(), '.codex']);
         let path = null;
         const given = payload.transcript_path;
@@ -2793,20 +2820,22 @@ export default class NotiWidget {
             const day = new Date(Date.now() - back * 86400000);
             const pad = n => String(n).padStart(2, '0');
             const dir = GLib.build_filenamev([codexDir, 'sessions', String(day.getFullYear()), pad(day.getMonth() + 1), pad(day.getDate())]);
-            const name = this._listDir(dir).find(f => f.startsWith('rollout-') && f.endsWith(`-${id}.jsonl`));
+            const name = (await this._listDirAsync(dir)).find(f => f.startsWith('rollout-') && f.endsWith(`-${id}.jsonl`));
             if (name)
                 path = GLib.build_filenamev([dir, name]);
         }
         if (!path)
             return null;
+        let stream;
         try {
             // The first line holds Codex's long instructions; read up to 256 KB of it.
-            const stream = Gio.File.new_for_path(path).read(null);
-            const bytes = stream.read_bytes(256 * 1024, null);
-            stream.close(null);
+            stream = await Gio.File.new_for_path(path).read_async(GLib.PRIORITY_DEFAULT, this._cancellable);
+            const bytes = await stream.read_bytes_async(256 * 1024, GLib.PRIORITY_DEFAULT, this._cancellable);
             return parseSessionMeta(new TextDecoder().decode(bytes.get_data() ?? new Uint8Array()));
         } catch (_e) {
             return null;
+        } finally {
+            stream?.close_async(GLib.PRIORITY_DEFAULT, null).catch(() => {});
         }
     }
 
@@ -2888,28 +2917,19 @@ export default class NotiWidget {
         this._refresh();
     }
 
-    // The one time setup after an install: connects Claude Code and Codex
-    // when installed and takes the GitHub token from the GitHub CLI. Then the welcome panel
-    // shows what was done, with Undo, and offers the tour.
-    async _autoSetup() {
+    // After an install the welcome panel opens once. It offers each setup
+    // step, and no file outside Noti's own changes until one is chosen.
+    _autoSetup() {
         if (this._settings.get_string('auto-setup'))
             return;
         this._settings.set_string('auto-setup', this._metadata['version-name']);
-        try {
-            await run(this._cliArgv('setup', 'run'), this._cancellable, 30);
-            this._checkHooks();
-        } catch (e) {
-            console.error(`noti: setup: ${e.message}`);
-        }
-        // The welcome panel says what was done, so there is no notification.
-        if (this._actor)
-            this._openWelcome();
+        this._openWelcome();
     }
 
     // Welcome and tour
 
-    // A panel beside the widget: after the first run it shows what Noti set
-    // up and what is left, then offers the tour. From the menu it starts at
+    // A panel beside the widget: on the first run it shows what is set
+    // up and offers the rest, then offers the tour. From the menu it starts at
     // the tour. It sits in the shell rather than the settings window, so
     // the widget can be tried while it shows.
     async _openWelcome(start = null) {
@@ -3071,11 +3091,11 @@ export default class NotiWidget {
             panel.add_child(label('Welcome to Noti', 'noti-welcome-title'));
             panel.add_child(label('A small widget that shows what needs you, from your apps, agents, builds and tasks.', 'noti-welcome-text', t.dim));
             if (done.length > 0) {
-                panel.add_child(label('NOTI SET ITSELF UP', 'noti-welcome-heading', t.dim));
+                panel.add_child(label('ALREADY SET UP', 'noti-welcome-heading', t.dim));
                 for (const item of done) {
                     panel.add_child(row(new St.Label({text: '✓', style_class: 'noti-welcome-check', style: `color: ${t.ok};`, y_align: Clutter.ActorAlign.CENTER}),
                         label(item.name, 'noti-welcome-name'),
-                        Object.keys(HOOK_PATHS).includes(item.key) ? button('Undo', () => this._welcomeSetup(item.key, false)) : null));
+                        Object.keys(HOOK_PATHS).includes(item.key) ? button('Disconnect', () => this._welcomeSetup(item.key, false)) : null));
                 }
             }
             panel.add_child(label(todo.length > 0 ? 'A FEW THINGS NEED YOU' : 'NOTHING ELSE NEEDS YOU', 'noti-welcome-heading', t.dim));
@@ -3458,7 +3478,7 @@ export default class NotiWidget {
     // Low battery, low disk space and a VPN that dropped, read from /sys and
     // the file system. A VPN counts as dropped once seen and then gone, and
     // fades after 15 minutes so an intended disconnect does not linger.
-    _pollSystem() {
+    async _pollSystem() {
         const config = this._config?.system;
         if (!config || config.enabled === false) {
             this._localData.system = null;
@@ -3478,16 +3498,9 @@ export default class NotiWidget {
             if (battery)
                 break;
         }
-        const disks = [];
-        try {
-            const info = Gio.File.new_for_path(GLib.get_home_dir()).query_filesystem_info('filesystem::free,filesystem::size', null);
-            const free = info.get_attribute_uint64('filesystem::free');
-            const size = info.get_attribute_uint64('filesystem::size');
-            if (size > 0)
-                disks.push({name: '/', freePercent: free / size * 100, freeGb: free / 1e9});
-        } catch (_e) {
-            // No disk information.
-        }
+        const disks = await this._homeDisk();
+        if (this._cancellable.is_cancelled())
+            return;
         const up = this._listDir('/sys/class/net').filter(n => read(`/sys/class/net/${n}/operstate`).trim() !== 'down');
         const vpn = vpnFromInterfaces(up);
         const now = Date.now();
@@ -3506,6 +3519,41 @@ export default class NotiWidget {
         // The row only appears when something needs a look.
         this._localData.system = result.attention > 0 ? result : null;
         this._refresh();
+    }
+
+    // The home folder's free space, asked without blocking the shell, as a
+    // stale network home can hang. While a question is still out, the last
+    // answer is used.
+    async _homeDisk() {
+        if (this._diskQuery)
+            return this._disks ?? [];
+        this._diskQuery = true;
+        try {
+            const info = await Gio.File.new_for_path(GLib.get_home_dir()).query_filesystem_info_async('filesystem::free,filesystem::size',
+                GLib.PRIORITY_DEFAULT, this._cancellable);
+            const free = info.get_attribute_uint64('filesystem::free');
+            const size = info.get_attribute_uint64('filesystem::size');
+            this._disks = size > 0 ? [{name: '/', freePercent: free / size * 100, freeGb: free / 1e9}] : [];
+        } catch (_e) {
+            // No disk information.
+            this._disks = [];
+        } finally {
+            this._diskQuery = false;
+        }
+        return this._disks;
+    }
+
+    async _listDirAsync(path) {
+        try {
+            const names = [];
+            const enumerator = await Gio.File.new_for_path(path).enumerate_children_async('standard::name', Gio.FileQueryInfoFlags.NONE,
+                GLib.PRIORITY_DEFAULT, this._cancellable);
+            for (let batch; (batch = await enumerator.next_files_async(100, GLib.PRIORITY_DEFAULT, this._cancellable)).length > 0;)
+                names.push(...batch.map(info => info.get_name()));
+            return names;
+        } catch (_e) {
+            return [];
+        }
     }
 
     _listDir(path) {
@@ -4024,18 +4072,19 @@ export default class NotiWidget {
         return file;
     }
 
-    // Throws when the release has a SHA256SUMS file and the download does not
-    // match it. A release without one (an older release) is accepted as before.
+    // Throws unless the release's SHA256SUMS file lists the download with a
+    // matching checksum. A release without the file is not installed.
     async _verifyAsset(release, name, file, folder) {
+        const missing = new Error(`The release has no SHA256SUMS, so ${name} was not installed`);
         if (release.assets.length && !release.assets.some(a => a.name === 'SHA256SUMS'))
-            return;
+            throw missing;
         let sumsFile;
         try {
             sumsFile = await this._fetchAsset(release, 'SHA256SUMS', folder);
         } catch (e) {
             // Through the GitHub CLI, a release without the file says so.
             if (/no assets match|not found/i.test(e.message))
-                return;
+                throw missing;
             throw e;
         }
         try {
@@ -4201,14 +4250,29 @@ export default class NotiWidget {
                 changed = true;
             }
         }
-        if (!changed)
+        if (changed)
+            this._later('save seen-items', 1000, () => this._saveSeenItems());
+    }
+
+    // Written without blocking the shell. With sync, as disable() does, the
+    // write happens now.
+    async _saveSeenItems(sync = false) {
+        const text = JSON.stringify(this._seenItems);
+        if (text === this._seenItemsSaved)
             return;
         const path = this._seenItemsPath();
         try {
             GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o700);
-            GLib.file_set_contents(path, JSON.stringify(this._seenItems));
+            if (sync) {
+                GLib.file_set_contents(path, text);
+            } else {
+                await Gio.File.new_for_path(path).replace_contents_bytes_async(new GLib.Bytes(new TextEncoder().encode(text)),
+                    null, false, Gio.FileCreateFlags.REPLACE_DESTINATION, this._cancellable);
+            }
+            this._seenItemsSaved = text;
         } catch (e) {
-            console.error(`noti: cannot save seen items: ${e.message}`);
+            if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                console.error(`noti: cannot save seen items: ${e.message}`);
         }
     }
 
@@ -4655,7 +4719,11 @@ export default class NotiWidget {
 
     _trackWindow(win) {
         const sync = () => this._later('windows', EVENT_DEBOUNCE_MS, () => this._pollWindows());
-        win.connectObject('notify::title', sync, 'unmanaged', sync, this);
+        // A Meta.Window is not an actor, so its handlers stay until disconnected.
+        win.connectObject('notify::title', sync, 'unmanaged', () => {
+            win.disconnectObject(this);
+            sync();
+        }, this);
         sync();
     }
 

@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -160,20 +161,13 @@ class HookFiles(Home):
             self.assertIn('does not look like', str(code), bad)
             self.assertEqual(path.read_text(), bad)
 
-    def test_invalid_json_in_settings_is_an_error_not_a_silent_overwrite(self):
+    def test_invalid_json_in_settings_is_a_clear_error_not_a_silent_overwrite(self):
         self.home.joinpath('.claude').mkdir()
-        cli.hook_file('claude').write_text('{oops')
-        with self.assertRaises(ValueError):
-            self.run_main_raising('connect', 'claude')
-        self.assertEqual(cli.hook_file('claude').read_text(), '{oops')
-
-    def run_main_raising(self, *args):
-        saved = sys.argv
-        sys.argv = ['noti', *args]
-        try:
-            return cli.main()
-        finally:
-            sys.argv = saved
+        cli.hook_file('claude').write_text('{"a": 1,}')
+        code, _, _ = self.run_main('connect', 'claude')
+        self.assertIn('is not valid JSON', str(code))
+        self.assertIn('fix it by hand', str(code))
+        self.assertEqual(cli.hook_file('claude').read_text(), '{"a": 1,}')
 
     def test_an_empty_settings_file_is_treated_as_empty(self):
         self.home.joinpath('.claude').mkdir()
@@ -188,9 +182,11 @@ class HookFiles(Home):
         self.run_main('connect', 'claude')
         backup = path.with_name('settings.json.noti-backup')
         self.assertEqual(json.loads(backup.read_text()), {'model': 'original'})
-        self.run_main('disconnect', 'claude')
         self.run_main('connect', 'claude')
         self.assertEqual(json.loads(backup.read_text()), {'model': 'original'})
+        # Disconnect removes the backup, a stale copy of a file that may hold secrets.
+        self.run_main('disconnect', 'claude')
+        self.assertFalse(backup.exists())
 
     def test_an_existing_settings_file_keeps_its_permissions(self):
         self.home.joinpath('.claude').mkdir()
@@ -224,6 +220,24 @@ class HookFiles(Home):
         command = cli.hook_command('codex', 'Stop')
         self.assertIn('noti-cli.py hook codex Stop', command)
         self.assertTrue(command.endswith('|| true'))
+
+    def test_the_fallback_hook_command_quotes_a_script_path_with_a_space(self):
+        folder = self.home / 'my extensions'
+        folder.mkdir()
+        script = folder / 'noti-cli.py'
+        script.write_text('import sys\nprint(" ".join(sys.argv[1:]))\n')
+        os.environ['PATH'] = '/nonexistent'
+        saved = cli.__file__
+        cli.__file__ = str(script)
+        try:
+            command = cli.hook_command('codex', 'Stop')
+        finally:
+            cli.__file__ = saved
+        self.assertIn('noti-cli.py hook codex Stop', command)
+        self.assertTrue(cli.is_noti({'hooks': [{'command': command}]}))
+        shown = command.replace('>/dev/null 2>&1 || true', '')
+        out = subprocess.run(['sh', '-c', shown], capture_output=True, text=True, env={'PATH': '/usr/bin:/bin'})
+        self.assertEqual(out.stdout.strip(), 'hook codex Stop', out.stderr)
 
     def test_hooks_connected_is_false_for_a_missing_or_unreadable_file(self):
         self.assertFalse(cli.hooks_connected('claude'))
@@ -284,6 +298,31 @@ class CodexConfig(Home):
         self.run_main('connect', 'codex')
         self.run_main('connect', 'codex')
         self.assertEqual((self.home / '.codex' / 'config.toml.noti-backup').read_text(), 'model = "x"\n')
+
+    def test_disconnect_codex_turns_off_the_feature_noti_turned_on(self):
+        self.home.joinpath('.codex').mkdir()
+        config = self.home / '.codex' / 'config.toml'
+        for text in ['model = "x"\n', '[features]\nweb = true\n\n[other]\na = 1\n', 'features.hooks = false\n']:
+            config.write_text(text)
+            self.run_main('connect', 'codex')
+            self.assertTrue(cli.codex_hooks_on(config.read_text()), text)
+            self.run_main('disconnect', 'codex')
+            self.assertEqual(config.read_text(), text)
+            self.assertFalse((self.home / '.codex' / 'config.toml.noti-backup').exists())
+
+    def test_disconnect_codex_removes_the_config_file_noti_created(self):
+        self.home.joinpath('.codex').mkdir()
+        self.run_main('connect', 'codex')
+        self.run_main('disconnect', 'codex')
+        self.assertFalse((self.home / '.codex' / 'config.toml').exists())
+
+    def test_disconnect_codex_keeps_a_feature_the_user_turned_on(self):
+        self.home.joinpath('.codex').mkdir()
+        config = self.home / '.codex' / 'config.toml'
+        config.write_text('[features]\nhooks = true\n')
+        self.run_main('connect', 'codex')
+        self.run_main('disconnect', 'codex')
+        self.assertEqual(config.read_text(), '[features]\nhooks = true\n')
 
     def test_codex_connect_message_warns_when_the_feature_stays_off(self):
         self.home.joinpath('.codex').mkdir()

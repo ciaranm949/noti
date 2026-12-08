@@ -13,6 +13,8 @@ mkdir -p "$dist"
 
 cp -r "$root/gnome-extension/." "$stage/"
 rm -f "$stage/schemas/gschemas.compiled"
+# Only install.sh uses this, from the repository; the extension never runs it.
+rm -f "$stage/chrome-policy.sh"
 find "$stage" -name __pycache__ -type d -prune -exec rm -rf {} +
 find "$stage" -name '*.pyc' -delete
 python3 "$root/scripts/inline-core.py" "$root" "$stage/widget.js"

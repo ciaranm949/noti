@@ -6,6 +6,12 @@ const DAY_MS = 24 * 3600 * 1000;
 const WEEKDAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 const MAX_STEPS = 5000;
 const MAX_COUNT_STEPS = 50000;
+// Limits for a large or hostile feed, which GNOME reads on the shell's main
+// thread: its size in characters, the steps of every repeating event
+// together, and the events returned.
+const MAX_ICS_LENGTH = 10e6;
+const MAX_OCCURRENCES = 500000;
+const MAX_EVENTS = 2000;
 
 // Common Windows zone names, for feeds that name a zone without describing it.
 const WINDOWS_ZONES = {
@@ -138,40 +144,56 @@ function parseRule(value) {
     return rule;
 }
 
-// Offsets from a VTIMEZONE: each STANDARD or DAYLIGHT part starts on a
-// yearly rule, such as the last Sunday of March.
+// Offsets from a VTIMEZONE: each STANDARD or DAYLIGHT part starts at its
+// DTSTART and then repeats on a yearly rule, such as the last Sunday of
+// March, until the rule's UNTIL. Zones that changed their rules, or dropped
+// daylight saving, list retired parts that end with an UNTIL.
 function vtimezoneResolver(component) {
-    const parts = component.children.filter(c => c.type === 'STANDARD' || c.type === 'DAYLIGHT').map(c => ({
-        start: parseFields(prop(c, 'DTSTART')?.value ?? ''),
-        from: parseOffset(prop(c, 'TZOFFSETFROM')?.value),
-        to: parseOffset(prop(c, 'TZOFFSETTO')?.value),
-        rule: prop(c, 'RRULE') ? parseRule(prop(c, 'RRULE').value) : null,
-    })).filter(p => p.start);
+    const parts = component.children.filter(c => c.type === 'STANDARD' || c.type === 'DAYLIGHT').map(c => {
+        const from = parseOffset(prop(c, 'TZOFFSETFROM')?.value);
+        const rule = prop(c, 'RRULE') ? parseRule(prop(c, 'RRULE').value) : null;
+        const until = rule?.UNTIL ? parseFields(rule.UNTIL) : null;
+        // UNTIL is UTC, or local time before the change.
+        const untilUtc = until ? fieldsToUtcGuess(until) - (until.utc ? 0 : from) : Infinity;
+        return {start: parseFields(prop(c, 'DTSTART')?.value ?? ''), from, to: parseOffset(prop(c, 'TZOFFSETTO')?.value), rule, untilUtc};
+    }).filter(p => p.start);
     if (parts.length === 0)
         return null;
-    // Transitions in UTC for one year.
-    const transitions = year => parts.map(p => {
+    // When a part takes effect in one year, in UTC. The first time is DTSTART.
+    const onset = (p, year) => {
         let {mo, d} = p.start;
-        if (p.rule?.BYMONTH)
-            mo = +p.rule.BYMONTH;
-        const byday = p.rule?.BYDAY?.match(/^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/);
-        if (byday)
-            d = nthWeekday(year, mo, WEEKDAYS.indexOf(byday[2]), byday[1] ? +byday[1] : 1);
-        if (!p.rule && year !== p.start.y)
-            return null;
-        const local = Date.UTC(year, mo - 1, d, p.start.h, p.start.mi, p.start.s);
-        return {at: local - p.from, offset: p.to};
-    }).filter(Boolean);
-    return t => {
-        const year = new Date(t).getUTCFullYear();
-        let best = null;
-        for (const y of [year - 1, year, year + 1]) {
-            for (const tr of transitions(y)) {
-                if (tr.at <= t && (!best || tr.at > best.at))
-                    best = tr;
-            }
+        if (year !== p.start.y) {
+            if (p.rule?.BYMONTH)
+                mo = +p.rule.BYMONTH.split(',')[0];
+            const byday = p.rule?.BYDAY?.match(/^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/);
+            if (byday)
+                d = nthWeekday(year, mo, WEEKDAYS.indexOf(byday[2]), byday[1] ? +byday[1] : 1);
         }
-        return best ? best.offset : parts[0].to;
+        return Date.UTC(year, mo - 1, d, p.start.h, p.start.mi, p.start.s) - p.from;
+    };
+    // The last time a part took effect at or before t, or null. It starts
+    // from the year after t, or the year of UNTIL, and steps back. A yearly
+    // change is found within three years.
+    const lastOnset = (p, t) => {
+        const lastYear = p.rule ? new Date(Math.min(p.untilUtc, 8.64e15)).getUTCFullYear() : p.start.y;
+        const top = Math.min(new Date(t).getUTCFullYear() + 1, lastYear);
+        for (let y = top; y >= Math.max(p.start.y, top - 2); y--) {
+            const at = onset(p, y);
+            if (at <= t && at <= p.untilUtc)
+                return at;
+        }
+        return null;
+    };
+    const earliest = parts.reduce((a, b) => (fieldsToUtcGuess(b.start) < fieldsToUtcGuess(a.start) ? b : a));
+    return t => {
+        let best = null;
+        for (const p of parts) {
+            const at = lastOnset(p, t);
+            if (at !== null && (!best || at > best.at))
+                best = {at, offset: p.to};
+        }
+        // Before every part, the zone used the offset the earliest one changed from.
+        return best ? best.offset : earliest.from;
     };
 }
 
@@ -226,6 +248,13 @@ function eventBasics(component, zones) {
     const dur = prop(component, 'DURATION')?.value.match(/^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/);
     if (!endProp && dur)
         duration = ((+dur[1] || 0) * 7 * DAY_MS) + ((+dur[2] || 0) * DAY_MS) + ((+dur[3] || 0) * 3600000) + ((+dur[4] || 0) * 60000) + ((+dur[5] || 0) * 1000);
+    // All day events last whole calendar days, which are not always 24 hours
+    // long where clocks change.
+    let days = 1;
+    if (endProp)
+        days = Math.round((fieldsToUtcGuess(endProp.fields) - fieldsToUtcGuess(start.fields)) / DAY_MS);
+    else if (dur)
+        days = Math.round(duration / DAY_MS);
     const text = name => unescapeText(prop(component, name)?.value ?? '');
     const status = text('STATUS').toUpperCase();
     return {
@@ -238,104 +267,140 @@ function eventBasics(component, zones) {
         cancelled: status === 'CANCELLED' || /^cancel{1,2}ed:/i.test(text('SUMMARY')),
         start,
         duration,
+        days,
     };
 }
 
-// Start times, as local fields, of a repeating event, in order.
-function* occurrences(start, rule, from) {
-    const freq = rule.FREQ;
-    const interval = Math.max(1, +rule.INTERVAL || 1);
+// Days from first to last (UTC midnights) on BYDAY's weekdays. A number,
+// such as 2MO or -1FR, picks one of them within that span.
+function weekdaysIn(byday, first, last) {
+    const out = [];
+    for (const b of byday) {
+        const all = [];
+        for (let t = first + ((b.day - new Date(first).getUTCDay() + 7) % 7) * DAY_MS; t <= last; t += 7 * DAY_MS)
+            all.push(t);
+        const picked = b.n ? [all[b.n > 0 ? b.n - 1 : all.length + b.n]] : all;
+        out.push(...picked.filter(t => t !== undefined));
+    }
+    return out;
+}
+
+// Start times, as local fields, of a repeating event, in order. Each step is
+// one period of FREQ (a day, week, month or year), and the BYxxx parts pick
+// its days. DTSTART always comes first, as RFC 5545 counts it. budget.left is
+// shared by every event in a feed, and the work stops when it runs out.
+function* occurrences(start, rule, from, budget) {
     const f = start.fields;
-    const startGuess = fieldsToUtcGuess(f);
-    const byday = (rule.BYDAY ?? '').split(',').filter(Boolean).map(d => {
-        const m = d.match(/^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/);
+    yield f;
+    const freq = rule.FREQ;
+    // A rule this reader does not know, such as HOURLY, shows only the first one.
+    if (!['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(freq))
+        return;
+    const interval = Math.max(1, +rule.INTERVAL || 1);
+    const list = name => String(rule[name] ?? '').split(',').filter(Boolean);
+    const byday = list('BYDAY').map(d => {
+        const m = d.toUpperCase().match(/^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/);
         return m ? {n: m[1] ? +m[1] : 0, day: WEEKDAYS.indexOf(m[2])} : null;
     }).filter(Boolean);
-    const bymonthday = (rule.BYMONTHDAY ?? '').split(',').filter(Boolean).map(Number);
-    const withDay = (y, mo, d) => fieldsFromUtcGuess(Date.UTC(y, mo - 1, d, f.h, f.mi, f.s), f.date);
+    const bymonth = list('BYMONTH').map(Number).filter(m => m >= 1 && m <= 12);
+    const bymonthday = list('BYMONTHDAY').map(Number).filter(d => d && Math.abs(d) <= 31);
+    const bysetpos = list('BYSETPOS').map(Number).filter(Boolean);
+    const wkst = Math.max(0, WEEKDAYS.indexOf(String(rule.WKST ?? 'MO').toUpperCase()));
+    const startDay = Date.UTC(f.y, f.mo - 1, f.d);
+    const startGuess = fieldsToUtcGuess(f);
+    const timeOfDay = startGuess - startDay;
+    const startWeekday = new Date(startDay).getUTCDay();
+    // The week that holds DTSTART starts on WKST, Monday unless the rule says.
+    const weekStart = startDay - ((startWeekday - wkst + 7) % 7) * DAY_MS;
+
+    const monthOf = t => new Date(t).getUTCMonth() + 1;
+    const lastDayOf = (y, mo) => new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    const onMonthDay = t => {
+        const d = new Date(t);
+        const lastDay = lastDayOf(d.getUTCFullYear(), d.getUTCMonth() + 1);
+        return bymonthday.some(x => x === d.getUTCDate() || lastDay + x + 1 === d.getUTCDate());
+    };
+    // The days of one month from BYDAY and BYMONTHDAY, or DTSTART's day.
+    const monthDays = (y, mo) => {
+        const lastDay = lastDayOf(y, mo);
+        if (byday.length) {
+            const days = weekdaysIn(byday, Date.UTC(y, mo - 1, 1), Date.UTC(y, mo - 1, lastDay));
+            return bymonthday.length ? days.filter(onMonthDay) : days;
+        }
+        if (bymonthday.length)
+            return bymonthday.map(d => (d < 0 ? lastDay + d + 1 : d)).filter(d => d >= 1 && d <= lastDay).map(d => Date.UTC(y, mo - 1, d));
+        // A day the month does not have, such as 29 February, is skipped.
+        return f.d <= lastDay ? [Date.UTC(y, mo - 1, f.d)] : [];
+    };
+    // The days of one step, as UTC midnights.
+    const stepDays = step => {
+        if (freq === 'DAILY') {
+            const t = startDay + step * interval * DAY_MS;
+            const keep = (!bymonth.length || bymonth.includes(monthOf(t)))
+                && (!bymonthday.length || onMonthDay(t))
+                && (!byday.length || byday.some(b => b.day === new Date(t).getUTCDay()));
+            return keep ? [t] : [];
+        }
+        if (freq === 'WEEKLY') {
+            const week = weekStart + step * interval * 7 * DAY_MS;
+            const weekdays = byday.length ? byday.map(b => b.day) : [startWeekday];
+            return weekdays.map(day => week + ((day - wkst + 7) % 7) * DAY_MS).filter(t => !bymonth.length || bymonth.includes(monthOf(t)));
+        }
+        if (freq === 'MONTHLY') {
+            const total = (f.mo - 1) + step * interval;
+            const mo = (total % 12) + 1;
+            return !bymonth.length || bymonth.includes(mo) ? monthDays(f.y + Math.floor(total / 12), mo) : [];
+        }
+        const y = f.y + step * interval;
+        // Weekdays without a month count within the whole year.
+        if (byday.length && !bymonth.length) {
+            const days = weekdaysIn(byday, Date.UTC(y, 0, 1), Date.UTC(y, 11, 31));
+            return bymonthday.length ? days.filter(onMonthDay) : days;
+        }
+        const months = bymonth.length ? bymonth : (bymonthday.length ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] : [f.mo]);
+        return months.flatMap(mo => monthDays(y, mo));
+    };
+
     // Without COUNT, steps long before the window can be skipped. COUNT needs
     // every occurrence from the start counted.
-    const unit = {DAILY: interval * DAY_MS, WEEKLY: interval * 7 * DAY_MS}[freq];
     let first = 0;
     if (!rule.COUNT && Number.isFinite(from)) {
         const fromDate = new Date(from);
-        if (unit)
-            first = Math.floor((from - startGuess) / unit) - 2;
+        if (freq === 'DAILY')
+            first = Math.floor((from - startDay) / (interval * DAY_MS)) - 2;
+        else if (freq === 'WEEKLY')
+            first = Math.floor((from - weekStart) / (interval * 7 * DAY_MS)) - 2;
         else if (freq === 'MONTHLY')
             first = Math.floor((fromDate.getUTCFullYear() * 12 + fromDate.getUTCMonth() - (f.y * 12 + f.mo - 1)) / interval) - 2;
-        else if (freq === 'YEARLY')
+        else
             first = Math.floor((fromDate.getUTCFullYear() - f.y) / interval) - 2;
         first = Math.max(0, first);
     }
-    if (!['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(freq)) {
-        // A rule this reader does not know, such as HOURLY: show the first one.
-        yield f;
-        return;
-    }
     const limit = rule.COUNT ? MAX_COUNT_STEPS : MAX_STEPS;
     for (let step = first; step < first + limit; step++) {
-        if (freq === 'DAILY') {
-            yield fieldsFromUtcGuess(startGuess + step * interval * DAY_MS, f.date);
-        } else if (freq === 'WEEKLY') {
-            const weekday = new Date(startGuess).getUTCDay();
-            const monday = startGuess - ((weekday + 6) % 7) * DAY_MS + step * interval * 7 * DAY_MS;
-            const days = byday.length ? byday.map(b => b.day) : [weekday];
-            for (const day of [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7))) {
-                const t = monday + ((day + 6) % 7) * DAY_MS;
-                if (t >= startGuess)
-                    yield fieldsFromUtcGuess(t, f.date);
-            }
-        } else if (freq === 'MONTHLY') {
-            const total = (f.mo - 1) + step * interval;
-            const y = f.y + Math.floor(total / 12);
-            const mo = (total % 12) + 1;
-            const lastDay = new Date(Date.UTC(y, mo, 0)).getUTCDate();
-            let days = [];
-            if (byday.length) {
-                // A weekday with a number is one day of the month; without, every such weekday.
-                for (const b of byday) {
-                    if (b.n) {
-                        days.push(nthWeekday(y, mo, b.day, b.n));
-                        continue;
-                    }
-                    for (let d = 1; d <= lastDay; d++) {
-                        if (new Date(Date.UTC(y, mo - 1, d)).getUTCDay() === b.day)
-                            days.push(d);
-                    }
-                }
-                days = [...new Set(days.filter(d => d >= 1 && d <= lastDay))].sort((a, b) => a - b);
-                const positions = (rule.BYSETPOS ?? '').split(',').filter(Boolean).map(Number);
-                if (positions.length)
-                    days = positions.map(p => (p > 0 ? days[p - 1] : days[days.length + p])).filter(Boolean);
-            } else if (bymonthday.length)
-                days = bymonthday.map(d => (d < 0 ? lastDay + d + 1 : d));
-            else
-                days = [f.d];
-            for (const d of days.filter(d => d >= 1 && d <= lastDay).sort((a, b) => a - b)) {
-                const out = withDay(y, mo, d);
-                if (fieldsToUtcGuess(out) >= startGuess)
-                    yield out;
-            }
-        } else if (freq === 'YEARLY') {
-            const y = f.y + step * interval;
-            const mo = rule.BYMONTH ? +rule.BYMONTH : f.mo;
-            const d = byday.length ? nthWeekday(y, mo, byday[0].day, byday[0].n || 1) : (bymonthday.length ? bymonthday[0] : f.d);
-            // A day the month does not have, such as 29 February, skips that year.
-            if (d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate())
-                continue;
-            const out = withDay(y, mo, d);
-            if (fieldsToUtcGuess(out) >= startGuess)
-                yield out;
-        } else {
+        if (--budget.left < 0)
             return;
+        let days = [...new Set(stepDays(step))].sort((a, b) => a - b);
+        if (bysetpos.length)
+            days = [...new Set(bysetpos.map(p => days[p > 0 ? p - 1 : days.length + p]).filter(t => t !== undefined))].sort((a, b) => a - b);
+        for (const day of days) {
+            // DTSTART came first, and days before it are not occurrences.
+            if (day + timeOfDay <= startGuess)
+                continue;
+            budget.left--;
+            yield fieldsFromUtcGuess(day + timeOfDay, f.date);
         }
     }
 }
 
 // Lists events that overlap [from, to), as {uid, title, start, end, allDay,
-// location, description, url, cancelled} with times in milliseconds.
+// location, description, url, cancelled} with times in milliseconds. Throws
+// for a feed too large to read.
 export function eventsBetween(text, from, to) {
-    const root = parseComponents(String(text ?? ''));
+    text = String(text ?? '');
+    if (text.length > MAX_ICS_LENGTH)
+        throw new Error(`calendar is larger than ${MAX_ICS_LENGTH / 1e6} MB`);
+    const root = parseComponents(text);
     const calendar = root.children.find(c => c.type === 'VCALENDAR') ?? root;
     const described = new Map();
     for (const tz of calendar.children.filter(c => c.type === 'VTIMEZONE')) {
@@ -364,13 +429,20 @@ export function eventsBetween(text, from, to) {
 
     const out = [];
     const add = (basics, startUtc) => {
-        const end = startUtc + basics.duration;
-        if (end > from && startUtc < to) {
-            const {start: _s, duration: _d, ...rest} = basics;
+        let end = startUtc + basics.duration;
+        if (basics.allDay) {
+            const s = new Date(startUtc);
+            end = new Date(s.getFullYear(), s.getMonth(), s.getDate() + basics.days).getTime();
+        }
+        if (end > from && startUtc < to && out.length < MAX_EVENTS) {
+            const {start: _s, duration: _d, days: _n, ...rest} = basics;
             out.push({...rest, start: startUtc, end});
         }
     };
+    const budget = {left: MAX_OCCURRENCES};
     for (const c of vevents) {
+        if (out.length >= MAX_EVENTS)
+            break;
         const basics = eventBasics(c, zones);
         if (!basics)
             continue;
@@ -396,7 +468,7 @@ export function eventsBetween(text, from, to) {
             }
         }
         let n = 0;
-        for (const fields of occurrences(basics.start, rule, from)) {
+        for (const fields of occurrences(basics.start, rule, from, budget)) {
             // All day occurrences start at local midnight, like a single all day event.
             const startUtc = fields.date ? new Date(fields.y, fields.mo - 1, fields.d).getTime()
                 : basics.start.fields.utc ? fieldsToUtcGuess(fields) : toUtc(fields, basics.start.resolver);

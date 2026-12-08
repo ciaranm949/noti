@@ -14,7 +14,7 @@ import {
 import {
     GITHUB_API, actionsReposUrl, actionsRunsUrl, githubQuery, parseActionRepos, parseFailedRuns, parsePullRequests, withFailedRuns,
 } from '../shared/core/github.js';
-import {parseSums} from '../shared/core/checksums.js';
+import {isMissingAsset, lacksSums, missingSumsMessage, sumsProblem} from '../shared/core/checksums.js';
 import {HOOK_APPS, hasHooks} from '../shared/core/hooks.js';
 import {OLLAMA_POLL_SECONDS, OLLAMA_URL, modelSize, parseOllama, summarizeOllama} from '../shared/core/ollama.js';
 import {eventsBetween} from '../shared/core/ics.js';
@@ -1628,33 +1628,30 @@ export class Model extends EventEmitter {
     // Saves a release asset into a folder, and returns its path. The
     // download must match the release's SHA256SUMS file.
     async downloadAsset(release, name, folder) {
-        const expected = (await this.releaseSums(release, folder)).get(name);
+        const sums = await this.releaseSums(release, name, folder);
         const file = await this.fetchAsset(release, name, folder);
-        if (!expected || await sha256File(file) !== expected) {
+        const problem = sumsProblem(sums, name, await sha256File(file));
+        if (problem) {
             fs.rmSync(file, {force: true});
-            throw new Error(expected ?
-                `The downloaded ${name} does not match the checksum in SHA256SUMS, so it was not installed` :
-                `SHA256SUMS does not list ${name}, so the download was not installed`);
+            throw new Error(problem);
         }
         return file;
     }
 
-    // The checksums of a release as a Map of name to hex. A release without
-    // them cannot be checked, so it is not installed.
-    async releaseSums(release, folder) {
-        const missing = new Error('The release has no SHA256SUMS, so it cannot be checked and was not installed');
-        if (release.assets.length && !release.assets.some(a => a.name === 'SHA256SUMS'))
-            throw missing;
+    // The text of a release's SHA256SUMS. A release without it cannot be
+    // checked, so the download called name is not installed.
+    async releaseSums(release, name, folder) {
+        if (lacksSums(release))
+            throw new Error(missingSumsMessage(name));
         let file;
         try {
             file = await this.fetchAsset(release, 'SHA256SUMS', folder);
         } catch (e) {
-            // Through the GitHub CLI, a release without the file says so.
-            if (/no assets match|not found/i.test(e.message))
-                throw missing;
+            if (isMissingAsset(e))
+                throw new Error(missingSumsMessage(name));
             throw e;
         }
-        return parseSums(fs.readFileSync(file, 'utf8'));
+        return fs.readFileSync(file, 'utf8');
     }
 
     // Saves one release asset into a folder, without checking it.

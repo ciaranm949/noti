@@ -4059,26 +4059,22 @@ export default class NotiWidget {
     // Throws unless the release's SHA256SUMS file lists the download with a
     // matching checksum. A release without the file is not installed.
     async _verifyAsset(release, name, file, folder) {
-        const missing = new Error(`The release has no SHA256SUMS, so ${name} was not installed`);
-        if (release.assets.length && !release.assets.some(a => a.name === 'SHA256SUMS'))
-            throw missing;
+        if (lacksSums(release))
+            throw new Error(missingSumsMessage(name));
         let sumsFile;
         try {
             sumsFile = await this._fetchAsset(release, 'SHA256SUMS', folder);
         } catch (e) {
-            // Through the GitHub CLI, a release without the file says so.
-            if (/no assets match|not found/i.test(e.message))
-                throw missing;
+            if (isMissingAsset(e))
+                throw new Error(missingSumsMessage(name));
             throw e;
         }
         try {
             const [, sumsBytes] = GLib.file_get_contents(sumsFile);
-            const expected = parseSums(new TextDecoder().decode(sumsBytes)).get(name);
-            if (!expected)
-                throw new Error(`SHA256SUMS does not list ${name}, so the download was not installed`);
             const [, bytes] = GLib.file_get_contents(file);
-            if (GLib.compute_checksum_for_data(GLib.ChecksumType.SHA256, bytes) !== expected)
-                throw new Error(`The downloaded ${name} does not match the checksum in SHA256SUMS, so it was not installed`);
+            const problem = sumsProblem(new TextDecoder().decode(sumsBytes), name, GLib.compute_checksum_for_data(GLib.ChecksumType.SHA256, bytes));
+            if (problem)
+                throw new Error(problem);
         } finally {
             try {
                 Gio.File.new_for_path(sumsFile).delete(null);

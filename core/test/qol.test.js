@@ -17,6 +17,19 @@ test('old size becomes layout', () => {
     assert.equal(q.layoutFromSize(undefined), 'standard');
 });
 
+test('a docked widget stays against its selected edge when the panel expands', () => {
+    const area = {x: -1200, y: 30, width: 1200, height: 900};
+    assert.deepEqual(q.dockPosition('top', 0, area, {width: 200, height: 20}), [-1200, 30]);
+    assert.deepEqual(q.dockPosition('bottom', 3, area, {width: 200, height: 20}), [-200, 910]);
+    assert.deepEqual(q.dockPosition('bottom', 3, area, {width: 300, height: 220}), [-300, 710]);
+    assert.equal(q.widgetDockEdge('compact', 'bottom'), 'bottom');
+    assert.equal(q.widgetDockEdge('tray', 'bottom'), null);
+    assert.equal(q.widgetDockEdge('docked', 'top'), null);
+    assert.deepEqual(q.PLACEMENT_CORNERS[q.placementCornerIndex('bottom', 1)], {
+        label: 'Bottom right (docked)', corner: 3, placement: 'bottom',
+    });
+});
+
 test('windows, including overnight', () => {
     assert.equal(q.inWindow(at(12, 30), '12:00', '13:00'), true);
     assert.equal(q.inWindow(at(13, 0), '12:00', '13:00'), false);

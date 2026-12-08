@@ -62,8 +62,8 @@ test('an old size becomes a layout, and the new settings round trip', () => {
     assert.equal(bad.skipped, 3);
 });
 
-test('an imported Dot layout becomes Standard', () => {
-    const read = readBundle(JSON.stringify({kind: 'noti-settings', version: 1, settings: {layout: 'dot'}, config: {}}));
+test('an imported Dot layout becomes Standard and retired settings are ignored', () => {
+    const read = readBundle(JSON.stringify({kind: 'noti-settings', version: 1, settings: {layout: 'dot', dodgeTyping: true}, config: {}}));
     assert.deepEqual(read.settings, {layout: 'standard'});
     assert.equal(read.skipped, 0);
 });

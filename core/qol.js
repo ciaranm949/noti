@@ -8,6 +8,29 @@ export const SNOOZES = {hour: 'For an hour', tomorrow: 'Until tomorrow'};
 // blocked agent, a failed build, an overdue task), or nothing.
 export const ALERT_RULES = {all: 'Everything new', urgent: 'Only urgent things', off: 'Nothing'};
 export const EDGES = {left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom'};
+export const DOCK_PLACEMENTS = {floating: 'Floating', top: 'Top edge', bottom: 'Bottom edge'};
+const CORNER_LABELS = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
+export const PLACEMENT_CORNERS = [
+    ...CORNER_LABELS.map((label, corner) => ({label, corner, placement: 'floating'})),
+    ...CORNER_LABELS.map((label, corner) => ({label: `${label} (docked)`, corner, placement: corner < 2 ? 'top' : 'bottom'})),
+];
+
+export function placementCornerIndex(placement, corner) {
+    if (placement === 'top' || placement === 'bottom')
+        return 4 + corner % 2 + (placement === 'bottom' ? 2 : 0);
+    return corner;
+}
+
+export function widgetDockEdge(layout, placement) {
+    return layout !== 'tray' && layout !== 'docked' && (placement === 'top' || placement === 'bottom') ? placement : null;
+}
+
+export function dockPosition(edge, corner, {x, y, width, height}, size) {
+    return [
+        x + (corner % 2 ? Math.max(0, width - size.width) : 0),
+        y + (edge === 'bottom' ? Math.max(0, height - size.height) : 0),
+    ];
+}
 
 // The old Size setting became the layout.
 export function layoutFromSize(size) {

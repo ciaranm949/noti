@@ -23,7 +23,7 @@ test('the GNOME widget keeps the System row\'s seen marks only while a problem s
 test('the GNOME widget places the corner and clamps drags in the work area', () => {
     assert.match(widget, /_area\(monitor\) \{\s*return Main\.layoutManager\.getWorkAreaForMonitor\(monitor\.index\)/);
     assert.match(widget, /const monitor = this\._area\(this\._monitor\(\)\);\s*const savedX/);
-    assert.match(widget, /const monitor = this\._area\(this\._monitorNear\(x \+ w \/ 2, y \+ h \/ 2\)\);\s*return \[/);
+    assert.match(widget, /const monitor = area \?\? this\._area\(this\._monitorNear\(x \+ w \/ 2, y \+ h \/ 2\)\);\s*return \[/);
 });
 
 test('the GNOME widget can record a settings file error before it first reads the file', () => {

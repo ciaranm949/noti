@@ -2,17 +2,17 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
-import {parseCaret} from '../lib/caret.js';
+import {parseRectangle} from '../lib/fullscreen-watcher.js';
 import {coversDisplay, fullscreenCommand} from '../lib/fullscreen.js';
 
 const left = {x: 0, y: 0, width: 1920, height: 1080};
 const right = {x: 1920, y: 0, width: 2560, height: 1440};
 
 test('a fullscreen window counts only on the screen the widget is on', () => {
-    assert.equal(coversDisplay(parseCaret('0 0 1920 1080'), left), true);
-    assert.equal(coversDisplay(parseCaret('1920 0 2560 1440'), left), false);
-    assert.equal(coversDisplay(parseCaret('1920 0 2560 1440'), right), true);
-    assert.equal(coversDisplay(parseCaret('none'), left), false);
+    assert.equal(coversDisplay(parseRectangle('0 0 1920 1080'), left), true);
+    assert.equal(coversDisplay(parseRectangle('1920 0 2560 1440'), left), false);
+    assert.equal(coversDisplay(parseRectangle('1920 0 2560 1440'), right), true);
+    assert.equal(coversDisplay(parseRectangle('none'), left), false);
     assert.equal(coversDisplay(null, left), false);
 });
 
@@ -46,11 +46,11 @@ test('the Linux helper prints the fullscreen window from xprop and xwininfo', ()
 });
 
 // Hide is off while auto hide is on, in the tray menu, the shortcut and on GNOME.
-test('Hide cannot be used while auto hide is on', () => {
+test('Hide is unavailable while auto hide controls the floating widget', () => {
     const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
-    assert.match(main, /if \(key === 'hidden' && this\.settings\.get\('autoHide'\)\)\r?\n\s+return;/);
-    assert.match(main, /label: 'Show widget', type: 'checkbox', visible: !tray, enabled: !s\.get\('autoHide'\)/);
+    assert.match(main, /if \(key === 'hidden' && !this\.dockEdge\(\) && this\.settings\.get\('autoHide'\)\)\r?\n\s+return;/);
+    assert.match(main, /label: 'Show widget', type: 'checkbox', visible: !tray, enabled: Boolean\(this\.dockEdge\(\)\) \|\| !s\.get\('autoHide'\)/);
     const gnome = readFileSync(new URL('../../gnome-extension/widget.js', import.meta.url), 'utf8');
-    assert.match(gnome, /if \(key === 'hidden' && this\._settings\.get_boolean\('auto-hide'\)\)\r?\n\s+return;/);
-    assert.match(gnome, /switches\.show\.setSensitive\(!this\._settings\.get_boolean\('auto-hide'\)\)/);
+    assert.match(gnome, /if \(key === 'hidden' && !this\._dockEdge\(\) && this\._settings\.get_boolean\('auto-hide'\)\)\r?\n\s+return;/);
+    assert.match(gnome, /switches\.show\.setSensitive\(docked \|\| !this\._settings\.get_boolean\('auto-hide'\)\)/);
 });

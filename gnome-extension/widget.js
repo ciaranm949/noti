@@ -1,4 +1,3 @@
-import Atspi from 'gi://Atspi';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -59,7 +58,6 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 // @include core/catalog.js
 // @include core/tour.js
 // @include core/unseen.js
-// @include core/typing.js
 
 // Updates are event driven. This slow poll only recovers from missed events.
 const SAFETY_POLL_SECONDS = 30;
@@ -90,7 +88,6 @@ const MODIFIER_NAMES = [
     [Clutter.ModifierType.SHIFT_MASK, 'Shift', 'Shift'],
 ];
 const HOVER_POLL_MS = 80;
-const TYPING_POLL_MS = 100;
 const DRAG_THRESHOLD = 6;
 const SNAP_DISTANCE = 70;
 const WEB_PORT = 47821;
@@ -142,9 +139,6 @@ const TRAY_BLINKS = 4;
 const TRAY_BLINK_MS = 350;
 // How long a call to another program on the accessibility bus may wait, and
 // the library's own limits, put back when the watch stops.
-const ATSPI_TIMEOUT_MS = 150;
-const ATSPI_DEFAULT_TIMEOUT_MS = 800;
-const ATSPI_DEFAULT_STARTUP_MS = 15000;
 const SLIVER = 4;
 const GLOW_WIDTH = 90;
 
@@ -411,6 +405,16 @@ export default class NotiWidget {
             'changed::hide-above-apps', () => this._applyCover(),
             'changed::show-for-calls', () => this._applyMode(),
             'changed::corner', () => this._reposition(),
+            'changed::position-locked', () => {
+                this._reposition();
+                this._syncMenu?.();
+            },
+            'changed::placement', () => {
+                this._clearEdgeFocus();
+                this._openList = null;
+                this._refresh();
+                this._applyMode();
+            },
             'changed::margin', () => this._reposition(),
             'changed::x', () => this._reposition(),
             'changed::y', () => this._reposition(),
@@ -432,6 +436,7 @@ export default class NotiWidget {
             'changed::color-icons', () => this._refresh(),
             'changed::layout', () => {
                 this._trayOpen = false;
+                this._clearEdgeFocus();
                 this._refresh();
                 this._applyMode();
             },
@@ -442,7 +447,6 @@ export default class NotiWidget {
                     this._settings.set_boolean('hidden', false);
                 this._applyMode();
             },
-            'changed::dodge-typing', () => this._applyMode(),
             'changed::row-order', () => this._refresh(),
             'changed::multiplexer', () => this._applyMux(),
             'changed::snoozed', () => this._refresh(),
@@ -521,7 +525,6 @@ export default class NotiWidget {
         this._armTimer = 0;
         this._stopRinging();
         this._stopHoverWatch();
-        this._stopTypingWatch();
         this._stopAutoHide();
         if (this._collapseTimer) {
             GLib.source_remove(this._collapseTimer);
@@ -687,12 +690,12 @@ export default class NotiWidget {
 
     // Registers an actor as clickable. It stays unreactive in click through mode.
     _hit(actor, onClick) {
-        actor.reactive = !this._settings.get_boolean('ghost') && !this._typing;
+        actor.reactive = !this._settings.get_boolean('ghost');
         this._hits.set(actor, onClick);
     }
 
     _buildActor() {
-        this._actor = new St.BoxLayout({style_class: 'noti-widget', vertical: true, reactive: true, track_hover: false});
+        this._actor = new St.BoxLayout({style_class: 'noti-widget', vertical: true, reactive: true, track_hover: false, can_focus: true});
         this._actor.connect('notify::x', () => this._clipSlide());
 
         this._mini = new St.BoxLayout({style_class: 'noti-mini'});
@@ -743,6 +746,23 @@ export default class NotiWidget {
             this._mini.add_child(box);
             this._minis[key] = {box, icon: miniIcon, count: miniCount, chip: miniChip};
         }
+        this._edgeToggle = new St.Label({style_class: 'noti-edge-toggle', y_align: Clutter.ActorAlign.CENTER});
+        this._mini.add_child(this._edgeToggle);
+        this._hit(this._edgeToggle, () => this._toggleEdgePanel(!this._edgeExpanded));
+        this._actor.connect('key-press-event', (_actor, event) => {
+            if (!this._edgeExpanded || event.get_key_symbol() !== Clutter.KEY_Escape)
+                return Clutter.EVENT_PROPAGATE;
+            this._toggleEdgePanel(false);
+            return Clutter.EVENT_STOP;
+        });
+        global.stage.connectObject('captured-event', (_stage, event) => {
+            if (this._edgeExpanded && (event.type() === Clutter.EventType.BUTTON_PRESS || event.type() === Clutter.EventType.TOUCH_BEGIN)) {
+                const target = global.stage.get_event_actor(event);
+                if (!target || !this._actor.contains(target))
+                    this._toggleEdgePanel(false);
+            }
+            return Clutter.EVENT_PROPAGATE;
+        }, this._actor);
 
         this._actor.connect('button-press-event', (_a, event) => this._onPress(event));
         this._actor.connect('notify::width', () => this._reposition());
@@ -1220,10 +1240,13 @@ export default class NotiWidget {
         const savedX = this._settings.get_int('x');
         const savedY = this._settings.get_int('y');
         const [w, h] = this._actor.get_size();
-        if (savedX >= 0 && savedY >= 0)
-            return this._clamped(savedX, savedY);
         const margin = this._settings.get_int('margin');
         const corner = this._settings.get_int('corner');
+        const edge = this._dockEdge();
+        if (edge)
+            return dockPosition(edge, corner, monitor, {width: w, height: h});
+        if (savedX >= 0 && savedY >= 0)
+            return this._clamped(savedX, savedY, this._settings.get_boolean('position-locked') ? monitor : undefined);
         const right = corner === 1 || corner === 3;
         const bottom = corner === 2 || corner === 3;
         return [
@@ -1238,7 +1261,9 @@ export default class NotiWidget {
             return;
         const [x, y] = this._shownPosition();
         const [w] = this._actor.get_size();
-        this._actor.set_position(this._slideGoal === 1 && this._settings.get_boolean('auto-hide') ? this._awayX(x, y, w).x : x, y);
+        const docked = this._dockEdge();
+        this._mini.x_align = docked ? (this._settings.get_int('corner') % 2 ? Clutter.ActorAlign.END : Clutter.ActorAlign.START) : Clutter.ActorAlign.FILL;
+        this._actor.set_position(!docked && this._slideGoal === 1 && this._settings.get_boolean('auto-hide') ? this._awayX(x, y, w).x : x, y);
         this._clipSlide();
         this._coverSoon();
     }
@@ -1253,7 +1278,7 @@ export default class NotiWidget {
 
     _toggle(key) {
         // With auto hide on, Hide does nothing: the widget is already out of the way.
-        if (key === 'hidden' && this._settings.get_boolean('auto-hide'))
+        if (key === 'hidden' && !this._dockEdge() && this._settings.get_boolean('auto-hide'))
             return;
         this._settings.set_boolean(key, !this._settings.get_boolean(key));
         // Toggling click through while hidden should reveal the widget.
@@ -1272,7 +1297,6 @@ export default class NotiWidget {
                 actor.reactive = true;
             this._actor.opacity = 255;
             this._stopHoverWatch();
-            this._stopTypingWatch();
             this._stopAutoHide();
             this._paint();
             this._reposition();
@@ -1287,24 +1311,19 @@ export default class NotiWidget {
         const fullscreen = Boolean(this._monitor()?.inFullscreen) || this._covering;
         this._actor.visible = widgetShown({hidden, fullscreen, ringing: this._ringing, showForCalls: this._settings.get_boolean('show-for-calls')});
         // Every clickable child must be unreactive too, or it would catch clicks.
-        // Faded for typing counts as click through.
-        this._actor.reactive = !ghost && !this._typing;
+        this._actor.reactive = !ghost;
         for (const actor of this._hits.keys())
-            actor.reactive = !ghost && !this._typing;
+            actor.reactive = !ghost;
         this._paint();
         this._actor.remove_all_transitions();
         this._hovered = false;
         // A click through widget looks as usual, and fades away under the pointer.
-        this._actor.opacity = this._typing ? 0 : 255;
+        this._actor.opacity = 255;
         if (ghost && !hidden)
             this._startHoverWatch();
         else
             this._stopHoverWatch();
-        if (this._settings.get_boolean('dodge-typing') && this._actor.visible)
-            this._startTypingWatch();
-        else
-            this._stopTypingWatch();
-        if (this._settings.get_boolean('auto-hide') && this._actor.visible)
+        if (!this._dockEdge() && this._settings.get_boolean('auto-hide') && this._actor.visible)
             this._startAutoHide();
         else
             this._stopAutoHide();
@@ -1324,7 +1343,7 @@ export default class NotiWidget {
             if (inside !== this._hovered) {
                 this._hovered = inside;
                 this._actor.ease({
-                    opacity: inside || this._typing ? 0 : 255,
+                    opacity: inside ? 0 : 255,
                     duration: 120,
                     mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                 });
@@ -1338,172 +1357,6 @@ export default class NotiWidget {
             GLib.source_remove(this._hoverTimer);
             this._hoverTimer = 0;
         }
-    }
-
-    // Out of the way of typing. Apps tell the accessibility bus when their
-    // text cursor moves, as the screen magnifier uses; the widget fades while
-    // that cursor is behind it, until it moves on or the pointer moves.
-    _startTypingWatch() {
-        if (this._typingTimer)
-            return;
-        this._dodge ??= new TypingDodge();
-        this._dodge.reset();
-        this._caret = null;
-        this._shellPid ??= new Gio.Credentials().get_unix_pid();
-        const events = ['object:text-caret-moved', 'object:state-changed:focused'];
-        const registered = [];
-        try {
-            Atspi.init();
-            // The calls below wait on another program; a short wait keeps a
-            // stuck editor from freezing the shell for long.
-            Atspi.set_timeout(ATSPI_TIMEOUT_MS, ATSPI_TIMEOUT_MS);
-            this._caretListener = Atspi.EventListener.new(event => this._onCaretEvent(event));
-            for (const name of events) {
-                this._caretListener.register(name);
-                registered.push(name);
-            }
-        } catch (e) {
-            console.warn(`Noti: the accessibility bus is not available, so the widget does not fade for typing (${e.message})`);
-            for (const name of registered) {
-                try {
-                    this._caretListener.deregister(name);
-                } catch (_e) {
-                    // The bus may be gone already.
-                }
-            }
-            this._caretListener = null;
-            this._restoreAtspiTimeout();
-            return;
-        }
-        // Another window: its text cursor is unknown until it moves. A
-        // window that moves takes its text cursor with it.
-        this._followCaretWindow();
-        this._focusSignal = global.display.connect('notify::focus-window', () => {
-            this._caret = null;
-            this._followCaretWindow();
-        });
-        this._typingTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TYPING_POLL_MS, () => {
-            const [px, py] = global.get_pointer();
-            const [x, y] = this._actor.get_transformed_position();
-            const [width, height] = this._actor.get_transformed_size();
-            const keep = Boolean(this._ringing || this._openList || this._dragging);
-            if (keep)
-                this._dodge.reset();
-            const now = GLib.get_monotonic_time() / 1000;
-            this._setTyping(!keep && this._dodge.update(this._caret, {x, y, width, height}, {x: px, y: py}, now));
-            return GLib.SOURCE_CONTINUE;
-        });
-    }
-
-    _followCaretWindow() {
-        this._caretWindow?.disconnectObject(this);
-        this._caretWindow = global.display.focus_window;
-        const forget = () => {
-            this._caret = null;
-        };
-        this._caretWindow?.connectObject('position-changed', forget, 'size-changed', forget, this);
-    }
-
-    _restoreAtspiTimeout() {
-        try {
-            Atspi.set_timeout(ATSPI_DEFAULT_TIMEOUT_MS, ATSPI_DEFAULT_STARTUP_MS);
-        } catch (_e) {
-            // Nothing to restore.
-        }
-    }
-
-    _stopTypingWatch() {
-        if (this._typingTimer) {
-            GLib.source_remove(this._typingTimer);
-            this._typingTimer = 0;
-        }
-        if (this._caretListener) {
-            try {
-                this._caretListener.deregister('object:text-caret-moved');
-                this._caretListener.deregister('object:state-changed:focused');
-            } catch (_e) {
-                // The bus may be gone already.
-            }
-            this._caretListener = null;
-        }
-        if (this._focusSignal) {
-            global.display.disconnect(this._focusSignal);
-            this._focusSignal = 0;
-            this._restoreAtspiTimeout();
-        }
-        this._caretWindow?.disconnectObject(this);
-        this._caretWindow = null;
-        this._caret = null;
-        this._dodge?.reset();
-        this._setTyping(false);
-    }
-
-    _onCaretEvent(event) {
-        try {
-            const source = event.source;
-            // The shell's own text fields: asking about them from inside the
-            // shell would wait on itself.
-            const pid = source.get_process_id();
-            if (pid === this._shellPid)
-                return;
-            // Only the app being typed in drives the widget; others change
-            // their text cursors in the background.
-            if (pid !== global.display.focus_window?.get_pid())
-                return;
-            if (event.type.startsWith('object:state-changed:focused') && !event.detail1) {
-                this._caret = null;
-                return;
-            }
-            if (!source.get_state_set().contains(Atspi.StateType.EDITABLE)) {
-                this._caret = null;
-                return;
-            }
-            this._caret = this._caretRect(source);
-        } catch (_e) {
-            // The app went away, or does not answer.
-            this._caret = null;
-        }
-    }
-
-    // Where the text cursor is on screen. A Wayland app only knows places in
-    // its own window, so the window's place is added; an X11 app knows the screen.
-    _caretRect(source) {
-        const text = source.get_text_iface();
-        if (!text)
-            return null;
-        const window = global.display.focus_window;
-        const wayland = window && window.get_client_type() === Meta.WindowClientType.WAYLAND;
-        const kind = wayland ? Atspi.CoordType.WINDOW : Atspi.CoordType.SCREEN;
-        const offset = text.get_caret_offset();
-        let box = text.get_character_extents(offset, kind);
-        let x = box.x;
-        // After the last character there is none: use the end of the one before.
-        if ((box.height <= 0 || (box.x === 0 && box.y === 0)) && offset > 0) {
-            box = text.get_character_extents(offset - 1, kind);
-            x = box.x + box.width;
-        }
-        if (box.height <= 0 || box.height > 400 || (box.x === 0 && box.y === 0))
-            return null;
-        let y = box.y;
-        if (wayland) {
-            const frame = window.get_buffer_rect();
-            x += frame.x;
-            y += frame.y;
-        }
-        return {x, y, width: Math.max(box.width, 1), height: box.height};
-    }
-
-    // Faded for typing, clicks go to the app underneath, as in click through.
-    _setTyping(on) {
-        if (Boolean(this._typing) === on || !this._actor)
-            return;
-        this._typing = on;
-        const through = on || this._settings.get_boolean('ghost');
-        this._actor.reactive = !through;
-        for (const actor of this._hits.keys())
-            actor.reactive = !through;
-        this._actor.remove_all_transitions();
-        this._actor.ease({opacity: on || this._hovered ? 0 : 255, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
     }
 
     // Press starts a possible drag. If the pointer barely moves before release
@@ -1528,7 +1381,8 @@ export default class NotiWidget {
         global.stage.connectObject(
             'motion-event', () => {
                 const [x, y] = global.get_pointer();
-                if (!dragging && !this._isTray() && Math.hypot(x - px, y - py) > DRAG_THRESHOLD) {
+                if (!dragging && !this._isTray() && !this._dockEdge() && !this._settings.get_boolean('position-locked') &&
+                    Math.hypot(x - px, y - py) > DRAG_THRESHOLD) {
                     dragging = true;
                     this._dragging = true;
                 }
@@ -1539,9 +1393,10 @@ export default class NotiWidget {
             'button-release-event', () => {
                 global.stage.disconnectObject(this);
                 this._dragging = false;
+                const [x, y] = global.get_pointer();
                 if (dragging)
                     this._finishDrag();
-                else
+                else if (Math.hypot(x - px, y - py) <= DRAG_THRESHOLD)
                     onClick?.();
                 return Clutter.EVENT_PROPAGATE;
             },
@@ -1549,9 +1404,9 @@ export default class NotiWidget {
         return Clutter.EVENT_STOP;
     }
 
-    _clamped(x, y) {
+    _clamped(x, y, area) {
         const [w, h] = this._actor.get_size();
-        const monitor = this._area(this._monitorNear(x + w / 2, y + h / 2));
+        const monitor = area ?? this._area(this._monitorNear(x + w / 2, y + h / 2));
         return [
             Math.round(Math.min(Math.max(x, monitor.x), monitor.x + monitor.width - w)),
             Math.round(Math.min(Math.max(y, monitor.y), monitor.y + monitor.height - h))];
@@ -1830,7 +1685,9 @@ export default class NotiWidget {
         const hiddenRows = this._settings.get_strv('hidden-rows');
         const hideEmpty = this._settings.get_strv('hide-empty-rows');
         // The tray layout shows the rows in full when they open under the icon.
-        const layout = this._isTray() ? 'standard' : this._settings.get_string('layout');
+        const edge = this._dockEdge();
+        const savedLayout = this._settings.get_string('layout');
+        const layout = this._isTray() ? 'standard' : edge && savedLayout !== 'compact' ? 'strip' : savedLayout;
         const snoozed = pruneSnoozed(this._json('snoozed'), Date.now());
         if (Object.keys(snoozed).length !== Object.keys(this._json('snoozed')).length)
             this._settings.set_string('snoozed', JSON.stringify(snoozed));
@@ -1906,8 +1763,14 @@ export default class NotiWidget {
             this._applyMode();
         }
 
-        this._full.visible = layout === 'standard';
+        const expanded = Boolean(edge && (this._edgeExpanded || (call && this._settings.get_boolean('show-for-calls'))));
+        this._full.visible = layout === 'standard' || expanded;
         this._mini.visible = layout === 'compact' || layout === 'strip';
+        this._edgeToggle.visible = Boolean(edge);
+        this._edgeToggle.text = (edge === 'top') !== expanded ? '⌄' : '⌃';
+        const miniIndex = edge === 'bottom' ? 2 : 0;
+        if (this._actor.get_child_at_index(miniIndex) !== this._mini)
+            this._actor.set_child_at_index(this._mini, miniIndex);
         for (const name of ['compact', 'strip'])
             this._actor.remove_style_class_name(name);
         if (layout !== 'standard')
@@ -2198,6 +2061,27 @@ export default class NotiWidget {
         return this._settings.get_string('layout') === 'tray';
     }
 
+    _dockEdge() {
+        return widgetDockEdge(this._settings.get_string('layout'), this._settings.get_string('placement'));
+    }
+
+    _clearEdgeFocus() {
+        this._edgeExpanded = false;
+        if (global.stage.get_key_focus() === this._actor)
+            global.stage.set_key_focus(null);
+    }
+
+    _toggleEdgePanel(open) {
+        if (open) {
+            this._edgeExpanded = true;
+            this._actor.grab_key_focus();
+        } else {
+            this._clearEdgeFocus();
+        }
+        this._openList = null;
+        this._refresh();
+    }
+
     _toggleTrayOpen() {
         this._trayOpen = !this._trayOpen;
         this._openList = null;
@@ -2248,6 +2132,8 @@ export default class NotiWidget {
         const layout = this._settings.get_string('layout');
         if (layout === 'tray')
             return this._trayOpen;
+        if (this._dockEdge())
+            return this._edgeExpanded || Boolean(this._openList);
         return (layout === 'compact' || layout === 'strip') && Boolean(this._openList);
     }
 
@@ -2267,7 +2153,7 @@ export default class NotiWidget {
             const now = GLib.get_monotonic_time();
             const keyList = this._keyList && this._openList === this._keyList;
             const onIcon = this._isTray() && this._nearIndicator(x, y);
-            if (near || onIcon || keyList || this._dragging || this._openList === 'quick' || this._tour || (this._isTray() && this._ringing))
+            if (near || onIcon || keyList || this._edgeExpanded || this._dragging || this._openList === 'quick' || this._tour || (this._isTray() && this._ringing))
                 this._collapseLeftAt = now;
             if (now - this._collapseLeftAt > COLLAPSE_DELAY_US) {
                 this._trayOpen = false;
@@ -2421,6 +2307,17 @@ export default class NotiWidget {
         this._settings.connectObject('changed::layout', showLayout, this);
         showLayout();
 
+        const placementMenu = new PopupMenu.PopupSubMenuMenuItem('Placement');
+        const placements = Object.entries(DOCK_PLACEMENTS).map(([key, label]) => {
+            const item = new PopupMenu.PopupMenuItem(label);
+            item.connect('activate', () => this._settings.set_string('placement', key));
+            placementMenu.menu.addMenuItem(item);
+            return [key, item];
+        });
+        placementMenu.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        addSwitch(placementMenu.menu, 'Lock position', 'position', state => this._settings.set_boolean('position-locked', state));
+        menu.addMenuItem(placementMenu);
+
         // Only what is used often. Everything else, integrations included,
         // is in Settings. Shortcuts stay, as only the shell can record them.
         addSwitch(menu, 'Show widget', 'show', state => this._settings.set_boolean('hidden', !state));
@@ -2476,8 +2373,15 @@ export default class NotiWidget {
                 return;
             for (const key of ['show', 'ghost', 'autohide'])
                 switches[key].visible = !this._isTray();
+            const docked = Boolean(this._dockEdge());
+            placementMenu.visible = !this._isTray();
+            for (const [key, item] of placements)
+                item.setOrnament(key === this._settings.get_string('placement') ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NONE);
+            switches.position.setToggleState(this._settings.get_boolean('position-locked'));
+            switches.position.setSensitive(!docked);
+            switches.autohide.visible = !this._isTray() && !docked;
             switches.show.setToggleState(!this._settings.get_boolean('hidden'));
-            switches.show.setSensitive(!this._settings.get_boolean('auto-hide'));
+            switches.show.setSensitive(docked || !this._settings.get_boolean('auto-hide'));
             switches.ghost.setToggleState(this._settings.get_boolean('ghost'));
             switches.autohide.setToggleState(this._settings.get_boolean('auto-hide'));
             switches.dnd.setToggleState(this._settings.get_boolean('dnd'));

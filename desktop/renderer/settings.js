@@ -354,7 +354,7 @@ const SECTIONS = {
             el('div', {class: 'card'},
                 field('Theme', 'Point at a theme to preview it. Click to keep it.', themePicker(), true),
                 settingToggle('Colour icons', 'Show each app in its own brand colour. Off keeps the icons in the theme\'s text colour.', 'colorIcons'),
-                field('Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. Docked opens a full height, normal resizable window that can be snapped to the side of the display. System tray keeps Noti in the tray: its icon blinks when something new arrives, a click opens the rows under it, and a call opens them by itself.',
+                field('Layout', 'Choose how Noti is displayed.',
                     select(data.layouts, data.settings.layout, v => setSetting('layout', v))),
                 field('Widget size', 'Scale the widget. 100% is the current size.',
                     (() => {
@@ -377,7 +377,6 @@ const SECTIONS = {
                         await setSetting('autoHide', v);
                         show(current);
                     })),
-                data.typingAvailable ? settingToggle('Out of the way of typing', 'The widget fades while the text cursor you are typing with is behind it, and comes back when the cursor moves on or you move the pointer. Clicks go to the app underneath while it is faded. It works in apps that say where their text cursor is; code editors such as VS Code only with their accessibility support on.', 'dodgeTyping') : null,
                 field('Background opacity', 'How see through the widget is.',
                     (() => {
                         const value = data.settings.opacity;
@@ -398,7 +397,7 @@ const SECTIONS = {
                         return el('div', {class: 'row-actions', style: 'padding:0'}, shown, range, reset);
                     })()),
                 colorField('Border colour', 'The widget\'s outline.', 'borderColor', '#808080'),
-                field('Click through', 'Clicks pass through the widget to what is under it, and it fades away while the pointer is over it. The border turns to the locked colour. Leave it with the keyboard shortcut or the tray menu. Turns off auto hide.',
+                field('Click through', 'Fade on hover and pass clicks to the window underneath.',
                     toggle(data.settings.ghost, async v => {
                         await act('click-through', v);
                         data = await window.noti.invoke('settings:get');
@@ -406,12 +405,14 @@ const SECTIONS = {
                 colorField('Locked border colour', 'The outline while the widget is click through, so you can tell it is locked.', 'lockedBorderColor', '#5ac8fa'),
                 settingToggle('Show for incoming calls', 'A hidden widget appears while a Teams call rings.', 'showForCalls')),
             el('div', {class: 'card'},
+                settingToggle('Lock position', 'Prevents dragging the floating widget. Its controls still work.', 'positionLocked'),
                 field('Display', 'Which screen the widget is on. You can also drag it onto another screen.',
                     select([['', 'Main display'], ...data.displays.map(d => [d.id, d.label])], data.settings.display ?? '',
                         v => setSetting('display', v === '' ? null : Number(v)).then(() => setSetting('x', null)).then(() => setSetting('y', null)))),
-                field('Corner', 'Where on that screen.',
-                    select([[0, 'Top left'], [1, 'Top right'], [2, 'Bottom left'], [3, 'Bottom right']], data.settings.corner,
-                        v => setSetting('corner', Number(v)).then(() => setSetting('x', null)).then(() => setSetting('y', null))))),
+                field('Corner', 'Docked corners keep the strip against the screen edge.',
+                    select(data.corners, data.selectedCorner, async value => {
+                        data = await act('widget-corner', Number(value));
+                    }))),
         ],
     },
     general: {
@@ -1222,6 +1223,16 @@ window.noti.on('multiplexer', value => {
 
 window.noti.on('section', key => {
     openPage(key);
+});
+
+window.noti.on('ticktick-status', ({text, action, kind}) => {
+    if (!data || data.status.ticktick?.text === text)
+        return;
+    data.status.ticktick = {text, action};
+    const card = data.integrations.find(item => item.key === 'ticktick');
+    if (card)
+        Object.assign(card, {text, kind});
+    drawNav();
 });
 
 // Escape on an integration page goes back to All integrations.

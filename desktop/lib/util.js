@@ -186,7 +186,7 @@ export function pressTarget(target) {
 
 // The settings that say where the widget sits. A change to any of them,
 // from Settings, a drop or an import, moves the widget.
-export const PLACEMENT_SETTINGS = ['corner', 'margin', 'x', 'y', 'display'];
+export const PLACEMENT_SETTINGS = ['corner', 'margin', 'x', 'y', 'display', 'placement'];
 
 // Where the widget sits: at the saved spot, kept inside the display nearest
 // its centre, or in its corner of the chosen work area. Saved coordinates

@@ -145,7 +145,7 @@ export function statusKind(text) {
     const value = String(text ?? '');
     if (value === 'off')
         return 'off';
-    if (value === 'on')
+    if (value === 'on' || value === 'ready')
         return 'on';
     if (/^(set up|add a token|sign in|connect)$/.test(value) || value === '')
         return 'todo';

@@ -1,8 +1,7 @@
 // The widget steps aside while a window fills the screen it is on, such as
 // a fullscreen video, game or slideshow. On Windows and on Linux under X11 a
-// small helper in native/ reports the screen the focused window fills, in
-// the same line format as the caret helper, and CaretWatcher runs it. On
-// macOS the widget simply does not join fullscreen Spaces (main.js).
+// small helper in native/ reports the screen the focused window fills.
+// On macOS the widget does not join fullscreen Spaces (main.js).
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 

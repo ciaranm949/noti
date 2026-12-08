@@ -25,6 +25,7 @@
 .noti-agent-title { font-size: 11px; }
 .noti-agent-status { font-size: 9px; font-weight: bold; }
 .noti-mini { spacing: 14px; height: 22px; }
+.noti-edge-toggle { padding: 0 4px; }
 .noti-mini-item { spacing: 5px; }
 .noti-mini-count { min-width: 0; font-size: 11px; padding: 0 6px; }
 .noti-chip { spacing: 3px; padding: 1px 6px; border-radius: 9px; }

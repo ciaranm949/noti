@@ -112,6 +112,37 @@ export default class ShotsDriver extends Extension {
             pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
             await sleep(400);
         };
+        s.set_boolean('position-locked', true);
+        const [lockedX, lockedY] = ext._actor.get_transformed_position();
+        pointer.notify_absolute_motion(now(), lockedX + 10, lockedY + 10);
+        await sleep(80);
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        await sleep(80);
+        pointer.notify_absolute_motion(now(), lockedX + 50, lockedY + 50);
+        await sleep(80);
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+        const [afterX, afterY] = ext._actor.get_transformed_position();
+        const locked = afterX === lockedX && afterY === lockedY;
+        s.set_boolean('position-locked', false);
+        ext._openList = null;
+        s.set_string('placement', 'bottom');
+        await sleep(300);
+        const area = ext._area(ext._monitor());
+        const atEdge = () => {
+            const [, y] = ext._actor.get_transformed_position();
+            const [, height] = ext._actor.get_transformed_size();
+            return Math.round(y + height) === area.y + area.height;
+        };
+        const collapsed = ext._mini.visible && !ext._full.visible && atEdge();
+        await click(ext._edgeToggle);
+        const expanded = ext._full.visible && atEdge();
+        const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        keyboard.notify_keyval(now(), Clutter.KEY_Escape, Clutter.KeyState.PRESSED);
+        keyboard.notify_keyval(now(), Clutter.KEY_Escape, Clutter.KeyState.RELEASED);
+        await sleep(250);
+        const dismissed = !ext._full.visible && atEdge();
+        s.set_string('placement', 'floating');
+        report(`placement test: ${locked && collapsed && expanded && dismissed ? 'PASS' : 'FAIL'} (locked=${locked}, collapsed=${collapsed}, expanded=${expanded}, Escape=${dismissed})`);
         const shot = async (name, actor = ext._actor, pad = 20) => {
             await sleep(600);
             const [x, y] = actor.get_transformed_position();
@@ -251,8 +282,6 @@ export default class ShotsDriver extends Extension {
             `(hidden before=${hiddenBefore}, shown for call=${shownForCall}, hidden after=${hiddenAfter})`);
         await sleep(300);
         report(`chat test: ${await this._chatTest(ext)}`);
-        report(`typing test: ${await this._typingTest(ext, pointer, now)}`);
-        report(`typing app test: ${await this._typingAppTest(ext)}`);
         report(`cover test: ${await this._coverTest(ext)}`);
 
         // Show a pending update in the menu.
@@ -1136,77 +1165,10 @@ export default class ShotsDriver extends Extension {
         return `${ok && refused ? 'PASS' : 'FAIL'} (command=${received}, web page refused=${refused})`;
     }
 
-    // Out of the way of typing, with a text cursor set by hand: it fades the
-    // widget and lets clicks through; moving the pointer brings it back
-    // until the cursor moves again; switching the setting off ends it.
-    async _typingTest(ext, pointer, now) {
-        const s = ext._settings;
-        s.set_boolean('dodge-typing', true);
-        pointer.notify_absolute_motion(now(), 40, 760);
-        await sleep(300);
-        const [x, y] = ext._actor.get_transformed_position();
-        ext._caret = {x: x + 30, y: y + 20, width: 1, height: 16};
-        await sleep(500);
-        const faded = ext._typing === true && ext._actor.opacity < 30 && !ext._actor.reactive;
-        pointer.notify_absolute_motion(now(), 120, 700);
-        await sleep(400);
-        const back = !ext._typing && ext._actor.opacity > 220 && ext._actor.reactive;
-        ext._caret = {x: x + 38, y: y + 20, width: 1, height: 16};
-        await sleep(300);
-        const again = ext._typing === true;
-        ext._caret = null;
-        await sleep(800);
-        const left = !ext._typing;
-        s.set_boolean('dodge-typing', false);
-        await sleep(200);
-        const off = !ext._typing && !ext._typingTimer;
-        s.set_boolean('dodge-typing', true);
-        const ok = faded && back && again && left && off;
-        return `${ok ? 'PASS' : 'FAIL'} (faded=${faded}, pointer brings back=${back}, next key=${again}, cursor gone=${left}, off=${off})`;
-    }
-
-    // A real app types into a text field: the widget hears the text cursor
-    // move on the accessibility bus and knows where it is on screen.
-    async _typingAppTest(ext) {
-        const app = GLib.build_filenamev([GLib.getenv('NOTI_TEST_TOOLS') ?? '', 'typing-app.py']);
-        const python = GLib.find_program_in_path('python3');
-        if (!python || !GLib.file_test(app, GLib.FileTest.EXISTS))
-            return 'SKIP (no python3 or test app)';
-        let child = null;
-        try {
-            // With the shell's environment for apps, so it finds the display.
-            const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
-            launcher.set_environ(global.create_app_launch_context(0, -1).get_environment());
-            child = launcher.spawnv([python, app]);
-        } catch (e) {
-            return `SKIP (${e.message})`;
-        }
-        let seen = null;
-        let window = null;
-        const xs = [];
-        for (let i = 0; i < 100; i++) {
-            await sleep(100);
-            window = global.display.focus_window;
-            if (ext._caret && window?.get_title() === 'Noti typing test') {
-                seen = {...ext._caret};
-                if (!xs.includes(seen.x))
-                    xs.push(seen.x);
-                if (xs.length >= 3)
-                    break;
-            }
-        }
-        const frame = window?.get_frame_rect();
-        const inside = Boolean(seen && frame) && seen.x >= frame.x && seen.x <= frame.x + frame.width && seen.y >= frame.y && seen.y <= frame.y + frame.height;
-        const moves = xs.length >= 3 && xs[xs.length - 1] > xs[0];
-        child.force_exit();
-        const ok = inside && moves;
-        return `${ok ? 'PASS' : 'FAIL'} (cursor=${JSON.stringify(seen)}, window=${frame ? `${frame.x},${frame.y} ${frame.width}x${frame.height}` : 'none'}, moved through x=${xs.join(',')}, wayland=${window?.get_client_type() === 0})`;
-    }
-
     // The widget hides while it sits above a window of an app in hide-above-apps,
     // shows again when the window is somewhere else, and when the list is empty.
     async _coverTest(ext) {
-        const app = GLib.build_filenamev([GLib.getenv('NOTI_TEST_TOOLS') ?? '', 'typing-app.py']);
+        const app = GLib.build_filenamev([GLib.getenv('NOTI_TEST_TOOLS') ?? '', 'window-app.py']);
         const python = GLib.find_program_in_path('python3');
         if (!python || !GLib.file_test(app, GLib.FileTest.EXISTS))
             return 'SKIP (no python3 or test app)';
@@ -1223,7 +1185,7 @@ export default class ShotsDriver extends Extension {
             let win = null;
             for (let i = 0; i < 100 && !win; i++) {
                 await sleep(100);
-                win = global.get_window_actors().map(a => a.meta_window).find(w => w.get_title() === 'Noti typing test') ?? null;
+                win = global.get_window_actors().map(a => a.meta_window).find(w => w.get_title() === 'Noti cover test') ?? null;
             }
             if (!win)
                 return 'FAIL (the test window did not open)';

@@ -42,6 +42,23 @@ html, body {
 #widget.docked .name { font-size: 14px; }
 #widget.compact, #widget.strip { padding: 4px 11px; }
 #widget.strip { padding: 3px 9px; border-radius: 14px; }
+.edge-dock {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+}
+.edge-dock.edge-bottom { top: auto; bottom: 1px; }
+.edge-dock.edge-right { left: auto; right: 1px; }
+.edge-bottom .mini { order: 1; }
+.edge-right .mini { align-self: flex-end; }
+.edge-toggle {
+  border: 0;
+  padding: 0 4px;
+  color: var(--ui);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
 .strip .mini { gap: 10px; height: 20px; }
 .strip-count { font-size: 12px; font-weight: bold; margin-left: -1px; }
 .full { width: 176px; display: flex; flex-direction: column; gap: 2px; }

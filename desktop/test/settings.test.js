@@ -149,13 +149,14 @@ test('a saved Dot layout, which was removed, becomes Standard', () => {
     }
 });
 
-test('the retired fade-on-hover settings are dropped', () => {
+test('retired settings are dropped', () => {
     const box = sandbox();
     try {
-        fs.writeFileSync(path.join(box.data, 'settings.json'), JSON.stringify({fadeOnHover: true, fadeOnHoverDefault: true}));
+        fs.writeFileSync(path.join(box.data, 'settings.json'), JSON.stringify({fadeOnHover: true, fadeOnHoverDefault: true, dodgeTyping: true}));
         const s = new Settings(box.data);
         assert.equal(s.get('fadeOnHover'), undefined);
         assert.equal(s.get('fadeOnHoverDefault'), undefined);
+        assert.equal(s.get('dodgeTyping'), undefined);
     } finally {
         box.restore();
     }

@@ -7,11 +7,10 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-import {BrowserWindow, app, desktopCapturer, globalShortcut, screen, systemPreferences} from 'electron';
+import {app, desktopCapturer, globalShortcut, screen} from 'electron';
 import WebSocket from 'ws';
 
 import {setHooks} from '../cli.js';
-import {CaretWatcher} from './caret.js';
 import {updateMedia} from '../shared/core/media.js';
 import {SOURCES} from '../shared/core/common.js';
 import {Settings} from './settings.js';
@@ -20,7 +19,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function waitFor(condition, timeout) {
     const deadline = Date.now() + timeout;
-    while (!condition() && Date.now() < deadline)
+    while (!(await condition()) && Date.now() < deadline)
         await sleep(50);
     return condition();
 }
@@ -112,8 +111,6 @@ export async function selfTest(noti, dir) {
         }
     };
     const {model, settings, win, port} = noti;
-    // A real text cursor must not fade the widget during the other checks.
-    settings.set('dodgeTyping', false);
     const base = `http://127.0.0.1:${port}`;
     const screenshots = process.env.NOTI_SELF_TEST_SCREENSHOTS !== '0';
     const capture = async (contents, name) => {
@@ -181,6 +178,37 @@ export async function selfTest(noti, dir) {
         noti.settings.set('corner', 3);
         const back = await waitFor(() => win.getBounds().x + win.getBounds().width === area.x + area.width - 8, 3000);
         report('corner setting', moved && back, `top left ${atTopLeft}, back=${back}`);
+    });
+
+    await attempt('placement', async () => {
+        let locked = false;
+        let clicked = false;
+        let expanded = false;
+        let collapsed = false;
+        try {
+            settings.set('positionLocked', true);
+            noti.onPress({row: 'claude'});
+            locked = !noti.dragTimer;
+            noti.onRelease();
+            clicked = model.openList === 'claude';
+            settings.set('placement', 'bottom');
+            const panel = open => win.webContents.executeJavaScript(
+                `(() => {
+                    const dock = document.querySelector("#widget.edge-bottom.strip");
+                    return Boolean(dock) && Math.abs(dock.getBoundingClientRect().bottom - (innerHeight - 1)) <= 2 &&
+                        Boolean(dock.querySelector(".full")) === ${open};
+                })()`);
+            if (await waitFor(() => panel(false), 3000)) {
+                await win.webContents.executeJavaScript('document.querySelector(".edge-toggle").click()');
+                expanded = await waitFor(() => panel(true), 3000);
+                win.webContents.sendInputEvent({type: 'keyDown', keyCode: 'Escape'});
+                collapsed = await waitFor(() => panel(false), 3000);
+            }
+        } finally {
+            settings.set('placement', 'floating');
+            settings.set('positionLocked', false);
+        }
+        report('placement', locked && clicked && expanded && collapsed, `locked=${locked} clicked=${clicked} expanded=${expanded} Escape=${collapsed}`);
     });
 
     await attempt('row shortcut', async () => {
@@ -427,82 +455,6 @@ export async function selfTest(noti, dir) {
 
     // The rows page: the arrows reorder, the page shows the new order at
     // once, and a search narrows the list with the arrows passing what it hides.
-    // Out of the way of typing: a text cursor behind the widget fades it and
-    // lets clicks through; moving the pointer brings it back until the next
-    // key; a cursor elsewhere leaves it. A fake cursor stands in for the helper.
-    await attempt('typing', async () => {
-        if (!noti.settingsData().typingAvailable) {
-            report('typing', true, 'no text cursor helper on this system, skipped');
-            return;
-        }
-        const cursor = screen.getCursorScreenPoint;
-        let pointer = {x: -10000, y: -10000};
-        screen.getCursorScreenPoint = () => pointer;
-        const fake = {caret: null, start() {}, stop() {}};
-        noti.stopTypingWatch();
-        noti.caretWatcher = fake;
-        settings.set('dodgeTyping', false);
-        settings.set('dodgeTyping', true);
-        const opacity = () => win.webContents.executeJavaScript('getComputedStyle(document.getElementById("widget")).opacity');
-        const b = win.getBounds();
-        fake.caret = {x: b.x - 300, y: b.y + 20, width: 2, height: 16};
-        await sleep(300);
-        const away = !model.typing;
-        fake.caret = {x: b.x + 30, y: b.y + 20, width: 2, height: 16};
-        await sleep(500);
-        const faded = model.typing && Number(await opacity()) < 0.1;
-        pointer = {x: -9000, y: -10000};
-        await sleep(400);
-        const back = !model.typing && Number(await opacity()) > 0.9;
-        fake.caret = {x: b.x + 38, y: b.y + 20, width: 2, height: 16};
-        await sleep(300);
-        const again = model.typing;
-        settings.set('dodgeTyping', false);
-        await sleep(200);
-        const off = !model.typing && !noti.typingTimer;
-        screen.getCursorScreenPoint = cursor;
-        noti.caretWatcher = null;
-        report('typing', away && faded && back && again && off, `away=${away} faded=${faded} pointer brings back=${back} next key=${again} off=${off}`);
-    });
-
-    // The real helper finds the text cursor in a text box: a window of
-    // Noti's own with a focused text area, where text is then typed.
-    await attempt('text cursor', async () => {
-        const command = noti.caretCommand;
-        if (!command || (process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false))) {
-            report('text cursor', true, command ? 'no Accessibility permission here, skipped' : 'no text cursor helper on this system, skipped');
-            return;
-        }
-        const box = new BrowserWindow({x: 200, y: 200, width: 640, height: 360, show: false, title: 'Noti text cursor test',
-            webPreferences: {contextIsolation: true, sandbox: true}});
-        await box.loadURL(`data:text/html,${encodeURIComponent('<body style="margin:0"><textarea id="t" style="position:absolute;left:40px;top:40px;width:540px;height:200px;font-size:20px">hello</textarea></body>')}`);
-        box.show();
-        app.focus({steal: true});
-        box.focus();
-        await box.webContents.executeJavaScript('(() => { const t = document.getElementById("t"); t.focus(); t.setSelectionRange(5, 5); })()');
-        // The helper ignores Noti's own windows, and this text box is one,
-        // so the test runs it as if Noti had no pid.
-        const watcher = new CaretWatcher({file: command.file, args: command.args.map(a => a === String(process.pid) ? '0' : a)});
-        watcher.start();
-        const wait = async (test, ms) => {
-            for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
-                if (test())
-                    return true;
-            }
-            return false;
-        };
-        const found = await wait(() => watcher.caret, 15000);
-        const first = noti.caretInPoints(watcher.caret);
-        const area = box.getContentBounds();
-        const inside = Boolean(first) && first.x >= area.x && first.x <= area.x + area.width && first.y >= area.y && first.y <= area.y + area.height;
-        await box.webContents.insertText(' world, typed');
-        const moved = await wait(() => watcher.caret && noti.caretInPoints(watcher.caret).x > first.x + 20, 5000);
-        const second = noti.caretInPoints(watcher.caret);
-        watcher.stop();
-        box.destroy();
-        report('text cursor', found && inside && moved, `found=${found} at=${JSON.stringify(first)} window=${JSON.stringify(area)} moves when typing=${moved} to=${JSON.stringify(second)}`);
-    });
-
     await attempt('rows page', async () => {
         await sleep(1000);
         settings.set('rowOrder', []);

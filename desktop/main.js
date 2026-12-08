@@ -11,7 +11,7 @@ import {
 } from 'electron';
 
 import {setHooks, updateOutdatedHooks} from './cli.js';
-import {CaretWatcher, TypingDodge, caretCommand} from './lib/caret.js';
+import {FullscreenWatcher} from './lib/fullscreen-watcher.js';
 import {coversDisplay, fullscreenCommand} from './lib/fullscreen.js';
 import {removeIntegrations} from './lib/cleanup.js';
 import {desktopReader} from './lib/desktop/index.js';
@@ -31,7 +31,8 @@ import {CHROME_STORE_URL, DEFAULT_CONFIG, SOURCES} from './shared/core/common.js
 import {HOOK_APPS, HOOK_APP_KEYS} from './shared/core/hooks.js';
 import {PROVIDER_LIST} from './shared/core/providers.js';
 import {
-    ALERT_RULES, LAYOUTS, SNOOZES, assignShortcut, isSnoozed, moveRow, nextLayout, orderRows, rowShortcutName, shortcutRow, widgetShown,
+    ALERT_RULES, DOCK_PLACEMENTS, LAYOUTS, PLACEMENT_CORNERS, SNOOZES, assignShortcut, dockPosition, isSnoozed, moveRow, nextLayout, orderRows,
+    placementCornerIndex, rowShortcutName, shortcutRow, widgetDockEdge, widgetShown,
 } from './shared/core/qol.js';
 import {THEMES, paletteFor} from './shared/core/themes.js';
 import {TOUR_STEPS, stepText} from './shared/core/tour.js';
@@ -46,23 +47,18 @@ const isMac = process.platform === 'darwin';
 const isWindows = process.platform === 'win32';
 const isLinux = process.platform === 'linux';
 const HOVER_POLL_MS = 80;
-// The helper that reports where the text cursor is, for this system (lib/caret.js).
-const CARET_COMMAND = caretCommand(
-    app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked', 'native') : path.join(here, 'native'),
-    app.isPackaged ? path.join(process.resourcesPath, 'bin') : path.join(here, 'shared', 'bin'));
-const TYPING_POLL_MS = 100;
 // The helper that reports a fullscreen window (lib/fullscreen.js).
 const FULLSCREEN_COMMAND = fullscreenCommand(app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked', 'native') : path.join(here, 'native'));
 const FULLSCREEN_POLL_MS = 500;
 
 // The Windows and Linux helpers report pixels; Electron places windows in points.
-function caretInPoints(caret) {
-    if (!caret || isMac)
-        return caret;
+function rectangleInPoints(rectangle) {
+    if (!rectangle || isMac)
+        return rectangle;
     if (process.platform === 'win32')
-        return screen.screenToDipRect(null, caret);
+        return screen.screenToDipRect(null, rectangle);
     const scale = screen.getPrimaryDisplay().scaleFactor || 1;
-    return {x: caret.x / scale, y: caret.y / scale, width: caret.width / scale, height: caret.height / scale};
+    return {x: rectangle.x / scale, y: rectangle.y / scale, width: rectangle.width / scale, height: rectangle.height / scale};
 }
 const DRAG_THRESHOLD = 6;
 const SNAP_DISTANCE = 70;
@@ -175,6 +171,7 @@ class NotiApp {
             if (this.keyList && this.model.openList !== this.keyList)
                 this.keyList = null;
             this.sendView();
+            this.sendTickTickStatus();
             this.watchCollapse();
             if (this.quickOn && this.model.openList !== 'quick')
                 this.quickKeys(false);
@@ -192,7 +189,7 @@ class NotiApp {
         if (this.settings.get('ghost') && this.settings.get('autoHide'))
             this.settings.set('autoHide', false);
         // Auto hide already puts the widget away, so it is never hidden as well.
-        if (this.settings.get('autoHide') && this.settings.get('hidden'))
+        if (!this.dockEdge() && this.settings.get('autoHide') && this.settings.get('hidden'))
             this.settings.set('hidden', false);
         this.settings.on('changed', key => {
             if (key === 'ghost' && this.settings.get('ghost'))
@@ -210,10 +207,24 @@ class NotiApp {
                 this.repositionSoon();
             if (key === 'layout') {
                 this.model.trayOpen = false;
+                this.edgeExpanded = false;
+                if (!this.windowDocked)
+                    this.win.setFocusable(false);
                 this.model.refresh();
                 if (this.windowDocked !== this.isDocked())
                     this.recreateWindow();
             }
+            if (key === 'placement') {
+                this.edgeExpanded = false;
+                if (!this.windowDocked)
+                    this.win.setFocusable(false);
+                this.model.openList = null;
+                this.model.refresh();
+            }
+            if (key === 'corner' && this.dockEdge())
+                this.sendView();
+            if (key === 'positionLocked')
+                this.repositionSoon();
             if (key === 'theme') {
                 // A saved theme ends any preview.
                 this.setThemePreview(null);
@@ -257,10 +268,9 @@ class NotiApp {
         clearInterval(this.collapseTimer);
         this.collapseTimer = null;
         clearInterval(this.trayFlashTimer);
-        for (const timer of [this.autoTimer, this.slideTimer, this.hoverTimer, this.dragTimer, this.typingTimer, this.fullscreenTimer])
+        for (const timer of [this.autoTimer, this.slideTimer, this.hoverTimer, this.dragTimer, this.fullscreenTimer])
             clearInterval(timer);
-        this.typingTimer = this.fullscreenTimer = null;
-        this.caretWatcher?.stop();
+        this.fullscreenTimer = null;
         this.fullscreenWatcher?.stop();
         clearTimeout(this.glowTimer);
         clearTimeout(this.menuTimer);
@@ -335,6 +345,16 @@ class NotiApp {
         this.win.loadFile(path.join(here, 'renderer', 'index.html'));
         this.win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
         this.win.webContents.on('will-navigate', event => event.preventDefault());
+        this.win.webContents.on('before-input-event', (event, input) => {
+            if (this.edgeExpanded && input.type === 'keyDown' && input.key === 'Escape') {
+                event.preventDefault();
+                this.toggleEdgePanel(false);
+            }
+        });
+        this.win.on('blur', () => {
+            if (this.edgeExpanded)
+                this.toggleEdgePanel(false);
+        });
 
         if (!this.widgetIpcBound) {
             this.widgetIpcBound = true;
@@ -357,10 +377,6 @@ class NotiApp {
                 this.applyMode();
                 this.emitSized?.();
             });
-            ipcMain.on('ghost', event => {
-                if (this.isWidgetSender(event.sender) && !this.isDocked())
-                    this.toggle('ghost');
-            });
             ipcMain.on('press', (event, target) => {
                 if (this.isWidgetSender(event.sender))
                     this.onPress(pressTarget(target));
@@ -374,6 +390,11 @@ class NotiApp {
                 if (this.isWidgetSender(event.sender))
                     this.onRelease();
             });
+            ipcMain.on('toggle-edge-panel', event => {
+                if (this.isWidgetSender(event.sender))
+                    this.toggleEdgePanel(!this.edgeExpanded);
+            });
+            screen.on('display-added', () => this.reposition());
             screen.on('display-metrics-changed', () => this.reposition());
             screen.on('display-removed', () => this.reposition());
         }
@@ -384,7 +405,6 @@ class NotiApp {
         this.ready = false;
         this.stopAutoHide();
         this.stopHoverWatch();
-        this.stopTypingWatch();
         this.stopFullscreenWatch();
         clearInterval(this.collapseTimer);
         clearInterval(this.slideTimer);
@@ -405,8 +425,15 @@ class NotiApp {
     }
 
     sendView() {
-        if (this.ready && !this.win.isDestroyed())
-            this.win.webContents.send('view', this.model.view());
+        if (this.ready && !this.win.isDestroyed()) {
+            const view = this.model.view();
+            const edge = this.dockEdge();
+            this.win.webContents.send('view', edge ? {
+                ...view, layout: view.layout === 'compact' ? 'compact' : 'strip',
+                edge, edgeRight: this.settings.get('corner') % 2 === 1,
+                edgeExpanded: this.edgeExpanded || Boolean(this.model.ringing && this.settings.get('showForCalls')),
+            } : view);
+        }
         this.updateTray();
         if (Boolean(this.model.ringing) !== this.wasRinging) {
             this.wasRinging = Boolean(this.model.ringing);
@@ -425,16 +452,39 @@ class NotiApp {
         return this.display().workArea;
     }
 
+    dockEdge() {
+        return widgetDockEdge(this.settings.get('layout'), this.settings.get('placement'));
+    }
+
+    toggleEdgePanel(open) {
+        if (!this.dockEdge())
+            return;
+        this.edgeExpanded = open;
+        this.win.setFocusable(open);
+        if (open)
+            this.win.focus();
+        else if (this.win.isFocused())
+            this.win.blur();
+        this.model.openList = null;
+        this.model.refresh();
+    }
+
     // Where the widget sits when shown: its saved spot or its corner.
     shownBounds() {
         if (this.isDocked())
             return this.win && !this.win.isDestroyed() ? this.win.getBounds() : this.dockedBounds();
         if (this.isTray())
             return this.trayBounds();
+        const edge = this.dockEdge();
+        const area = this.workArea();
+        if (edge) {
+            const [x, y] = dockPosition(edge, this.settings.get('corner'), area, this.size);
+            return {x, y, ...this.size};
+        }
         return widgetBounds({
-            x: this.settings.get('x'), y: this.settings.get('y'), size: this.size, area: this.workArea(),
+            x: this.settings.get('x'), y: this.settings.get('y'), size: this.size, area,
             margin: this.settings.get('margin'), corner: this.settings.get('corner'),
-            areaAt: point => screen.getDisplayNearestPoint(point).workArea,
+            areaAt: point => this.settings.get('positionLocked') ? area : screen.getDisplayNearestPoint(point).workArea,
         });
     }
 
@@ -526,6 +576,8 @@ class NotiApp {
         const layout = this.settings.get('layout');
         if (layout === 'tray')
             return this.model.trayOpen;
+        if (this.dockEdge())
+            return this.edgeExpanded || Boolean(this.model.openList);
         return (layout === 'compact' || layout === 'strip') && Boolean(this.model.openList);
     }
 
@@ -550,10 +602,15 @@ class NotiApp {
             // Where the tray icon is not known, as on Linux, the pointer may never have been over the
             // panel, so the away time only counts once it has been.
             const waiting = this.isTray() && !this.pointerEntered && !this.trayIconKnown();
-            if (waiting || near || onIcon || keyList || this.press?.dragging || this.model.openList === 'quick' || this.model.tour || (this.isTray() && this.model.ringing))
+            if (waiting || near || onIcon || keyList || (this.edgeExpanded && this.win.isFocused()) ||
+                this.press?.dragging || this.model.openList === 'quick' || this.model.tour || (this.isTray() && this.model.ringing))
                 this.collapseLeftAt = Date.now();
             if (Date.now() - this.collapseLeftAt > COLLAPSE_DELAY_MS) {
                 this.model.trayOpen = false;
+                if (this.edgeExpanded) {
+                    this.toggleEdgePanel(false);
+                    return;
+                }
                 this.model.openList = null;
                 this.model.refresh();
                 this.applyMode();
@@ -634,7 +691,6 @@ class NotiApp {
             this.win.setIgnoreMouseEvents(false);
             this.stopAutoHide();
             this.stopHoverWatch();
-            this.stopTypingWatch();
             this.stopFullscreenWatch();
             const hidden = this.settings.get('hidden');
             const visible = !hidden || Boolean(this.model.ringing && this.settings.get('showForCalls'));
@@ -650,7 +706,6 @@ class NotiApp {
             this.win.setIgnoreMouseEvents(false);
             this.stopAutoHide();
             this.stopHoverWatch();
-            this.stopTypingWatch();
             this.stopFullscreenWatch();
             if (open && this.placed) {
                 this.reposition();
@@ -669,14 +724,12 @@ class NotiApp {
         else
             this.startFullscreenWatch();
         const visible = widgetShown({hidden, fullscreen: this.fullscreen, ringing: this.model.ringing, showForCalls: this.settings.get('showForCalls')});
-        // Faded for typing, clicks go to the app underneath, as in click through.
-        const passThrough = ghost || Boolean(this.model.typing);
-        this.win.setIgnoreMouseEvents(passThrough, passThrough ? {forward: true} : undefined);
+        this.win.setIgnoreMouseEvents(ghost, ghost ? {forward: true} : undefined);
         if (visible && this.placed && !this.win.isVisible())
             this.win.showInactive();
         else if (!visible && this.win.isVisible())
             this.win.hide();
-        if (visible && this.settings.get('autoHide'))
+        if (visible && !this.dockEdge() && this.settings.get('autoHide'))
             this.startAutoHide();
         else
             this.stopAutoHide();
@@ -684,42 +737,18 @@ class NotiApp {
             this.startHoverWatch();
         else
             this.stopHoverWatch();
-        if (visible && this.settings.get('dodgeTyping') && Boolean(CARET_COMMAND))
-            this.startTypingWatch();
-        else
-            this.stopTypingWatch();
-    }
-
-    // Out of the way of typing: the widget fades while the text cursor is
-    // behind it, until the cursor leaves or the pointer moves. A call, an
-    // open list or a drag keeps it in view.
-    startTypingWatch() {
-        if (this.typingTimer)
-            return;
-        this.caretWatcher ??= new CaretWatcher(CARET_COMMAND);
-        this.dodge ??= new TypingDodge();
-        this.dodge.reset();
-        this.caretWatcher.start();
-        this.typingTimer = setInterval(() => {
-            if (!this.win || this.win.isDestroyed())
-                return;
-            const keep = Boolean(this.model.ringing || this.model.openList || this.press || this.model.tour);
-            if (keep)
-                this.dodge.reset();
-            this.setTyping(!keep && this.dodge.update(caretInPoints(this.caretWatcher.caret), this.win.getBounds(), screen.getCursorScreenPoint(), Date.now()));
-        }, TYPING_POLL_MS);
     }
 
     // Out of the way of a fullscreen window on the widget's screen.
     startFullscreenWatch() {
         if (this.fullscreenTimer || !FULLSCREEN_COMMAND)
             return;
-        this.fullscreenWatcher ??= new CaretWatcher(FULLSCREEN_COMMAND);
+        this.fullscreenWatcher ??= new FullscreenWatcher(FULLSCREEN_COMMAND);
         this.fullscreenWatcher.start();
         this.fullscreenTimer = setInterval(() => {
             if (!this.win || this.win.isDestroyed())
                 return;
-            const area = caretInPoints(this.fullscreenWatcher.caret);
+            const area = rectangleInPoints(this.fullscreenWatcher.rectangle);
             this.setFullscreen(coversDisplay(area, screen.getDisplayMatching(this.win.getBounds()).bounds));
         }, FULLSCREEN_POLL_MS);
     }
@@ -740,44 +769,9 @@ class NotiApp {
         this.applyMode();
     }
 
-    stopTypingWatch() {
-        if (!this.typingTimer)
-            return;
-        clearInterval(this.typingTimer);
-        this.typingTimer = null;
-        this.caretWatcher?.stop();
-        this.dodge?.reset();
-        this.setTyping(false);
-    }
-
     // For the self test.
     get fullscreenCommand() {
         return FULLSCREEN_COMMAND;
-    }
-
-    // For the self test.
-    get caretCommand() {
-        return CARET_COMMAND;
-    }
-
-    caretInPoints(caret) {
-        return caretInPoints(caret);
-    }
-
-    setTyping(on) {
-        if (Boolean(this.model.typing) === on || !this.win || this.win.isDestroyed())
-            return;
-        if (this.isDocked()) {
-            this.model.typing = false;
-            this.win.setIgnoreMouseEvents(false);
-            this.sendView();
-            return;
-        }
-        this.model.typing = on;
-        // The tray is never click through, and a list or call there must stay clickable.
-        const passThrough = !this.isTray() && (on || this.settings.get('ghost'));
-        this.win.setIgnoreMouseEvents(passThrough, passThrough ? {forward: true} : undefined);
-        this.sendView();
     }
 
     // In click through mode the widget fades away while the pointer is over it.
@@ -811,7 +805,7 @@ class NotiApp {
             return;
         }
         // With auto hide on, Hide does nothing: the widget is already out of the way.
-        if (key === 'hidden' && this.settings.get('autoHide'))
+        if (key === 'hidden' && !this.dockEdge() && this.settings.get('autoHide'))
             return;
         this.settings.toggle(key);
         // Toggling click through while hidden should reveal the widget.
@@ -823,16 +817,15 @@ class NotiApp {
     // release, it is a click on the row or item under it.
     onPress(target) {
         clearInterval(this.dragTimer);
-        if (this.isDocked()) {
-            this.press = {target, dragging: false};
-            return;
-        }
+        this.dragTimer = null;
         const start = screen.getCursorScreenPoint();
+        this.press = {target, start, dragging: false};
+        if (this.isDocked() || this.isTray() || this.dockEdge() || this.settings.get('positionLocked'))
+            return;
         const [wx, wy] = this.win.getPosition();
-        this.press = {target, dragging: false};
         this.dragTimer = setInterval(() => {
             const point = screen.getCursorScreenPoint();
-            if (!this.press.dragging && !this.isTray() && Math.hypot(point.x - start.x, point.y - start.y) > DRAG_THRESHOLD)
+            if (!this.press.dragging && Math.hypot(point.x - start.x, point.y - start.y) > DRAG_THRESHOLD)
                 this.press.dragging = true;
             if (this.press.dragging)
                 this.moveTo(wx + point.x - start.x, wy + point.y - start.y);
@@ -841,13 +834,19 @@ class NotiApp {
 
     onRelease() {
         clearInterval(this.dragTimer);
+        this.dragTimer = null;
         const press = this.press;
         this.press = null;
         if (!press)
             return;
-        if (press.dragging)
+        if (press.dragging) {
             this.finishDrag();
-        else if (press.target?.item)
+            return;
+        }
+        const point = screen.getCursorScreenPoint();
+        if (Math.hypot(point.x - press.start.x, point.y - press.start.y) > DRAG_THRESHOLD)
+            return;
+        if (press.target?.item)
             this.model.clickItem(press.target.item);
         else if (press.target?.row)
             this.model.clickRow(press.target.row);
@@ -1105,6 +1104,7 @@ class NotiApp {
     menuTemplate() {
         const s = this.settings;
         const tray = this.isTray();
+        const floatingLayout = !tray && !this.isDocked();
         const update = this.model.update;
         const notes = {
             idle: '', checking: ' · checking…', current: ' · up to date', available: ` · ${update.latest} available`,
@@ -1125,12 +1125,23 @@ class NotiApp {
                     {label: 'Docked column', type: 'radio', checked: s.get('layout') === 'docked', click: () => s.set('layout', 'docked')},
                 ],
             },
+            {
+                label: 'Placement', visible: floatingLayout,
+                submenu: [
+                    ...Object.entries(DOCK_PLACEMENTS).map(([key, label]) => ({
+                        label, type: 'radio', checked: s.get('placement') === key, click: () => s.set('placement', key),
+                    })),
+                    {type: 'separator'},
+                    {label: 'Lock position', type: 'checkbox', enabled: !this.dockEdge(), checked: s.get('positionLocked'),
+                        click: () => s.toggle('positionLocked')},
+                ],
+            },
             {type: 'separator'},
             // Linux tray icons give no left click, so the rows open from here.
             {label: 'Show the rows', visible: tray && isLinux, click: () => this.toggleTrayOpen()},
-            {label: 'Show widget', type: 'checkbox', visible: !tray, enabled: !s.get('autoHide'), checked: !s.get('hidden'), click: () => this.toggle('hidden')},
+            {label: 'Show widget', type: 'checkbox', visible: !tray, enabled: Boolean(this.dockEdge()) || !s.get('autoHide'), checked: !s.get('hidden'), click: () => this.toggle('hidden')},
             {label: 'Click through', type: 'checkbox', visible: !tray, checked: s.get('ghost'), click: () => this.toggle('ghost')},
-            {label: 'Auto hide at the screen edge', type: 'checkbox', visible: !tray, checked: s.get('autoHide'), click: () => s.toggle('autoHide')},
+            {label: 'Auto hide at the screen edge', type: 'checkbox', visible: !tray && !this.dockEdge(), checked: s.get('autoHide'), click: () => s.toggle('autoHide')},
             {label: 'Do not disturb', type: 'checkbox', checked: s.get('dnd').on, click: () => this.toggleDnd()},
             {
                 label: 'Snooze a row', submenu: Object.entries(SOURCES).filter(([key]) => this.model.rows[key]?.visible || isSnoozed(s.get('snoozed'), key, Date.now()))
@@ -1272,6 +1283,7 @@ class NotiApp {
             webPreferences: {preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false},
         });
         this.settingsWindow = win;
+        this.lastTickTickStatus = null;
         win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
         win.webContents.on('will-navigate', event => event.preventDefault());
         win.loadFile(path.join(here, 'renderer', 'settings.html'), {query: section ? {section} : {}});
@@ -1495,6 +1507,17 @@ class NotiApp {
         });
     }
 
+    sendTickTickStatus() {
+        const win = this.settingsWindow;
+        if (!win || win.isDestroyed() || win.webContents.isLoadingMainFrame())
+            return;
+        const [text, action] = this.model.integrationStatus('ticktick');
+        if (this.lastTickTickStatus === text)
+            return;
+        this.lastTickTickStatus = text;
+        win.webContents.send('ticktick-status', {text, action: Boolean(action), kind: statusKind(text)});
+    }
+
     // The choice of multiplexer on the Agents page: the programs this system
     // can use, what "auto" finds, and the state of the one in use.
     multiplexerData() {
@@ -1536,8 +1559,9 @@ class NotiApp {
             themes: Object.entries(THEMES).map(([id, t]) => [id, t.name, t.bg, t.text, t.accent]),
             // Only rows this system can read.
             rows: orderRows(Object.keys(SOURCES), this.settings.get('rowOrder')).filter(key => rowAvailable(key, process.platform)).map(key => [key, SOURCES[key].name]),
-            typingAvailable: Boolean(CARET_COMMAND),
             layouts: [...Object.entries(LAYOUTS).filter(([key]) => key !== 'tray'), ['docked', 'Docked column'], ['tray', LAYOUTS.tray]],
+            corners: PLACEMENT_CORNERS.map(({label}, index) => [index, label]),
+            selectedCorner: placementCornerIndex(this.settings.get('placement'), this.settings.get('corner')),
             alertRules: Object.entries(ALERT_RULES),
             displays: displays.map((d, i) => ({id: d.id, label: `Display ${i + 1} (${d.bounds.width}×${d.bounds.height})${d.id === primary ? ', main' : ''}`})),
             status,
@@ -1627,6 +1651,16 @@ class NotiApp {
 
     async settingsAction(name, arg) {
         switch (name) {
+        case 'widget-corner': {
+            const choice = Number.isInteger(arg) ? PLACEMENT_CORNERS[arg] : undefined;
+            if (choice) {
+                this.settings.set('x', null);
+                this.settings.set('y', null);
+                this.settings.set('corner', choice.corner);
+                this.settings.set('placement', choice.placement);
+            }
+            return this.settingsData();
+        }
         case 'export-settings': {
             const problem = passwordProblem(arg?.password, arg?.again);
             if (problem)

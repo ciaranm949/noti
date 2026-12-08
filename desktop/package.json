@@ -43,8 +43,6 @@
       "package.json",
       "native/media.js",
       "native/media.ps1",
-      "native/caret.ps1",
-      "native/caret.py",
       "native/fullscreen.ps1",
       "native/fullscreen.sh"
     ],
@@ -76,16 +74,7 @@
         "LSUIElement": true,
         "NSAppleEventsUsageDescription": "Noti reads the Teams and Outlook badges from the Dock, due reminders, and playback from Music and Spotify when enabled."
       },
-      "hardenedRuntime": false,
-      "extraResources": [
-        {
-          "from": "shared/bin",
-          "to": "bin",
-          "filter": [
-            "noti-caret"
-          ]
-        }
-      ]
+      "hardenedRuntime": false
     },
     "win": {
       "target": [

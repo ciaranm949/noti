@@ -8,7 +8,7 @@
 
 import {DEFAULT_CONFIG} from './common.js';
 import {MULTIPLEXER_CHOICES} from './multiplexers.js';
-import {ALERT_RULES, LAYOUTS, layoutFromSize, minutesOf} from './qol.js';
+import {ALERT_RULES, DOCK_PLACEMENTS, LAYOUTS, layoutFromSize, minutesOf} from './qol.js';
 import {OPACITY_MIN, THEMES, validHex} from './themes.js';
 
 export const BUNDLE_KIND = 'noti-settings'; // version 1, plain JSON
@@ -60,12 +60,13 @@ export function passwordProblem(password, again) {
 const SETTINGS = {
     theme: v => typeof v === 'string' && Object.hasOwn(THEMES, v),
     layout: v => typeof v === 'string' && Object.hasOwn(LAYOUTS, v),
+    placement: v => typeof v === 'string' && Object.hasOwn(DOCK_PLACEMENTS, v),
+    positionLocked: v => typeof v === 'boolean',
     dnd: v => typeof v?.on === 'boolean' && typeof v.schedule === 'boolean' && minutesOf(v.from) !== null && minutesOf(v.to) !== null,
     quiet: v => typeof v?.on === 'boolean' && minutesOf(v.from) !== null && minutesOf(v.to) !== null,
     alertRules: v => v !== null && typeof v === 'object' && Object.values(v).every(r => typeof r === 'string' && Object.hasOwn(ALERT_RULES, r)),
     rowOrder: v => Array.isArray(v) && v.every(s => typeof s === 'string'),
     autoHide: v => typeof v === 'boolean',
-    dodgeTyping: v => typeof v === 'boolean',
     digest: v => typeof v?.on === 'boolean' && Number.isInteger(v.hour) && v.hour >= 0 && v.hour <= 23,
     showForCalls: v => typeof v === 'boolean',
     corner: v => Number.isInteger(v) && v >= 0 && v <= 3,
@@ -198,8 +199,8 @@ export function readBundle(text) {
     if (data.settings.layout === 'dot')
         data.settings.layout = 'standard';
     for (const [name, value] of Object.entries(data.settings)) {
-        // Older exports have the fade setting, which click through now includes.
-        if (name === 'fadeOnHover')
+        // These settings from older exports no longer need to be restored.
+        if (name === 'fadeOnHover' || name === 'dodgeTyping')
             continue;
         if (Object.hasOwn(SETTINGS, name) && SETTINGS[name](value))
             settings[name] = value;

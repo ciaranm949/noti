@@ -101,7 +101,6 @@ export async function capture(noti, dir) {
         model.desktop.state = {...model.desktop.state, teams: {running: true, count: 3, call: caller ? {caller} : null}};
         model.refresh();
     };
-    settings.set('dodgeTyping', false);
     settings.set('hiddenRows', []);
     settings.set('colorIcons', true);
     settings.set('theme', 'dark');

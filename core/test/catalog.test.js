@@ -39,7 +39,7 @@ test('Apple Reminders is only offered on a Mac', () => {
 });
 
 test('status texts sort into on, todo, off, missing and problem', () => {
-    for (const text of ['connected', '3 pull requests', '0 issues', 'checking…', 'all fine', 'Outlook + 2 links', 'none due'])
+    for (const text of ['connected', 'ready', '3 pull requests', '0 issues', 'checking…', 'all fine', 'Outlook + 2 links', 'none due'])
         assert.equal(statusKind(text), 'on', text);
     for (const text of ['set up', 'add a token', 'sign in', 'connect', ''])
         assert.equal(statusKind(text), 'todo', text);

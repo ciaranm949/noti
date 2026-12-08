@@ -160,12 +160,15 @@ function render(view) {
     const t = view.theme;
     const layout = view.layout;
     widget.className = layout === 'standard' ? '' : layout;
+    widget.classList.toggle('edge-dock', Boolean(view.edge));
+    widget.classList.toggle('edge-bottom', view.edge === 'bottom');
+    widget.classList.toggle('edge-right', Boolean(view.edgeRight));
     widget.style.backgroundColor = t.bg;
     widget.style.setProperty('--ui', t.ui);
     widget.style.borderColor = view.border;
     // In click through mode the widget fades away under the pointer, and
-    // looks as usual elsewhere. It also fades while you type behind it.
-    widget.style.opacity = view.hover || view.typing ? 0 : 1;
+    // looks as usual elsewhere.
+    widget.style.opacity = view.hover ? 0 : 1;
     // A scrolled list stays where it was when the view updates.
     const scrolled = widget.querySelector('.dropdown')?.scrollTop ?? 0;
     widget.replaceChildren();
@@ -197,8 +200,19 @@ function render(view) {
             }
             mini.append(item);
         }
+        if (view.edge) {
+            const toggle = el('button', 'edge-toggle');
+            toggle.type = 'button';
+            toggle.setAttribute('aria-expanded', String(Boolean(view.edgeExpanded)));
+            toggle.setAttribute('aria-label', view.edgeExpanded ? 'Collapse Noti' : 'Expand Noti');
+            toggle.textContent = (view.edge === 'top') !== Boolean(view.edgeExpanded) ? '⌄' : '⌃';
+            toggle.addEventListener('mousedown', event => event.stopPropagation());
+            toggle.addEventListener('click', () => window.noti.send('toggle-edge-panel'));
+            mini.append(toggle);
+        }
         widget.append(mini);
-    } else {
+    }
+    if ((layout !== 'compact' && layout !== 'strip') || view.edgeExpanded) {
         const full = el('div', 'full');
         for (const row of view.rows) {
             const line = el('div', 'row');
@@ -277,10 +291,6 @@ window.noti.on('view', render);
 // A press may become a drag; the app decides, because it can follow the
 // pointer outside this small window.
 widget.addEventListener('mousedown', event => {
-    if (event.button === 2) {
-        window.noti.send('ghost');
-        return;
-    }
     if (event.button !== 0)
         return;
     const target = event.target.closest('[data-row], [data-item]');

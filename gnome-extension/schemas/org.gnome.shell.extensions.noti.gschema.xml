@@ -7,6 +7,15 @@
       <summary>Click through mode</summary>
       <description>The widget ignores clicks. Its border shows it is locked.</description>
     </key>
+    <key name="placement" type="s">
+      <default>'floating'</default>
+      <choices><choice value="floating"/><choice value="top"/><choice value="bottom"/></choices>
+      <summary>Floating or docked to the top or bottom of the work area</summary>
+    </key>
+    <key name="position-locked" type="b">
+      <default>false</default>
+      <summary>Prevent dragging the floating widget</summary>
+    </key>
     <key name="color-icons" type="b">
       <default>false</default>
       <summary>Show each app's icon in its brand colour</summary>
@@ -55,10 +64,6 @@
     <key name="layout" type="s">
       <default>'standard'</default>
       <summary>Widget layout: standard, compact, strip or tray</summary>
-    </key>
-    <key name="dodge-typing" type="b">
-      <default>false</default>
-      <summary>Fade while the text cursor you are typing with is behind the widget</summary>
     </key>
     <key name="auto-hide" type="b">
       <default>false</default>

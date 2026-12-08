@@ -1488,7 +1488,7 @@ export class Model extends EventEmitter {
             list = {key: this.openList, title: this.openList === 'quick' ? 'Waiting' : SOURCES[this.openList].name, groups: out, more: hidden};
         }
         return {
-            theme: t, ghost, border, hover: this.hover && ghost, typing: Boolean(this.typing),
+            theme: t, ghost, border, hover: this.hover && ghost,
             // The tray layout shows the rows in full when they open under the icon.
             layout: this.settings.get('layout') === 'tray' ? 'standard' : this.settings.get('layout'),
             size: this.settings.get('size'),

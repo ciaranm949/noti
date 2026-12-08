@@ -44,7 +44,6 @@ const PAGE_FILE = () => GLib.build_filenamev([GLib.get_user_cache_dir(), 'noti',
 const ROW_CHECK_FILE = () => GLib.build_filenamev([GLib.get_user_cache_dir(), 'noti', 'prefs-row-check']);
 const CONFIG_FILE = () => GLib.build_filenamev([GLib.get_user_config_dir(), 'noti', 'config.json']);
 const OWN_SHORTCUT_KEYS = ['toggle-hidden', 'toggle-ghost', 'toggle-teams', 'toggle-agents', 'quick', 'toggle-dnd', 'toggle-auto-hide'];
-const CORNERS = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
 
 function readConfigStrict() {
     if (!GLib.file_test(CONFIG_FILE(), GLib.FileTest.EXISTS))
@@ -559,10 +558,9 @@ export default class NotiPreferences extends ExtensionPreferences {
         const look = new Adw.PreferencesGroup({title: 'Look'});
         this._setting(look, 'Colour icons', 'Show each app in its own brand colour. Off keeps the icons in the theme\'s text colour.', 'color-icons');
         const layoutIds = Object.keys(LAYOUTS);
-        this._combo(look, 'Layout', 'Standard lists every row. Compact is a row of icons. Strip is a slim bar of icons and counts. System tray keeps Noti in the top bar: its icon blinks when something new arrives, a click opens the rows under it, and a call opens them by itself.',
+        this._combo(look, 'Layout', 'Choose how Noti is displayed.',
             layoutIds.map(id => LAYOUTS[id]), Math.max(0, layoutIds.indexOf(this._settings.get_string('layout'))),
             i => this._settings.set_string('layout', layoutIds[i]));
-        this._setting(look, 'Out of the way of typing', 'The widget fades while the text cursor you are typing with is behind it, and comes back when the cursor moves on or you move the pointer. Clicks go to the app underneath while it is faded. Works with apps that report their text cursor, as GTK and Qt apps do; Chrome and apps built on Electron report it only with accessibility on.', 'dodge-typing');
         const autoHideRow = this._setting(look, 'Auto hide at the screen edge', 'The widget slides to the side of the screen and comes back when the pointer touches it. When something new arrives, that edge glows softly. Turns off click through.', 'auto-hide');
 
         const opacity = new Adw.ActionRow({title: 'Background opacity', subtitle: 'How see through the widget is.'});
@@ -594,7 +592,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         look.add(opacity);
 
         this._colour(look, 'Border colour', 'The widget\'s outline.', 'border-color', '#808080');
-        const ghostRow = this._setting(look, 'Click through', 'Clicks pass through the widget to what is under it, and it fades away while the pointer is over it. The border turns to the locked colour. Leave it with the keyboard shortcut or the tray menu. Turns off auto hide.', 'ghost');
+        const ghostRow = this._setting(look, 'Click through', 'Fade on hover and pass clicks to the window underneath.', 'ghost');
         // The two switches exclude each other, also when the shell or a shortcut changes one.
         this._settings.connect('changed::auto-hide', () => autoHideRow.set_active(this._settings.get_boolean('auto-hide')));
         this._settings.connect('changed::ghost', () => ghostRow.set_active(this._settings.get_boolean('ghost')));
@@ -604,6 +602,7 @@ export default class NotiPreferences extends ExtensionPreferences {
         page.add(look);
 
         const position = new Adw.PreferencesGroup({title: 'Position', description: 'You can also drag the widget onto another screen.'});
+        this._setting(position, 'Lock position', 'Prevents dragging the floating widget. Its controls still work.', 'position-locked');
         const monitors = this._monitorLabels();
         const chosen = this._settings.get_int('monitor');
         this._combo(position, 'Display', 'Which screen the widget is on.', ['Main display', ...monitors], chosen >= 0 && chosen < monitors.length ? chosen + 1 : 0, i => {
@@ -611,11 +610,14 @@ export default class NotiPreferences extends ExtensionPreferences {
             this._settings.set_int('y', -1);
             this._settings.set_int('monitor', i - 1);
         });
-        this._combo(position, 'Corner', 'Where on that screen.', CORNERS, this._settings.get_int('corner'), i => {
-            this._settings.set_int('x', -1);
-            this._settings.set_int('y', -1);
-            this._settings.set_int('corner', i);
-        });
+        this._combo(position, 'Corner', 'Docked corners keep the strip against the screen edge.', PLACEMENT_CORNERS.map(choice => choice.label),
+            placementCornerIndex(this._settings.get_string('placement'), this._settings.get_int('corner')), i => {
+                const {corner, placement} = PLACEMENT_CORNERS[i];
+                this._settings.set_int('x', -1);
+                this._settings.set_int('y', -1);
+                this._settings.set_int('corner', corner);
+                this._settings.set_string('placement', placement);
+            });
         page.add(position);
         page.add(this._hideAboveGroup());
         return page;
@@ -1339,10 +1341,11 @@ export default class NotiPreferences extends ExtensionPreferences {
         const opacity = s.get_double('opacity');
         return {
             theme: s.get_string('theme'), layout: s.get_string('layout'), showForCalls: s.get_boolean('show-for-calls'),
+            placement: s.get_string('placement'), positionLocked: s.get_boolean('position-locked'),
             corner: s.get_int('corner'), margin: s.get_int('margin'), hiddenRows: s.get_strv('hidden-rows'),
             hideEmpty: s.get_strv('hide-empty-rows'), opacity: opacity >= 0 ? opacity : null,
             borderColor: s.get_string('border-color'), lockedBorderColor: s.get_string('locked-border-color'),
-            autoHide: s.get_boolean('auto-hide'), dodgeTyping: s.get_boolean('dodge-typing'), colorIcons: s.get_boolean('color-icons'),
+            autoHide: s.get_boolean('auto-hide'), colorIcons: s.get_boolean('color-icons'),
             dnd: {on: s.get_boolean('dnd'), schedule: s.get_boolean('dnd-schedule'), from: s.get_string('dnd-from'), to: s.get_string('dnd-to')},
             quiet: {on: s.get_boolean('quiet-hours'), from: s.get_string('quiet-from'), to: s.get_string('quiet-to')},
             alertRules: this._readJson('alert-rules'), rowOrder: s.get_strv('row-order'), multiplexer: s.get_string('multiplexer'),
@@ -1354,8 +1357,9 @@ export default class NotiPreferences extends ExtensionPreferences {
         const s = this._settings;
         const keys = {
             theme: 'theme', layout: 'layout', autoHide: 'auto-hide', showForCalls: 'show-for-calls', corner: 'corner', margin: 'margin',
+            placement: 'placement', positionLocked: 'position-locked',
             hiddenRows: 'hidden-rows', hideEmpty: 'hide-empty-rows', opacity: 'opacity', borderColor: 'border-color',
-            lockedBorderColor: 'locked-border-color', colorIcons: 'color-icons', dodgeTyping: 'dodge-typing', multiplexer: 'multiplexer',
+            lockedBorderColor: 'locked-border-color', colorIcons: 'color-icons', multiplexer: 'multiplexer',
         };
         for (const [name, value] of Object.entries(values)) {
             if (name === 'dnd') {

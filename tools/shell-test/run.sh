@@ -42,7 +42,7 @@ env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
 cat "$work/shots/report.txt" 2>/dev/null || { tail -20 "$work/shots/shell.log"; exit 1; }
 # The socket test needs port 47821, which a running Noti holds on a desktop,
 # so it may be skipped locally but must pass in CI.
-required='rows|welcome|click|teams|media|shortcut|call|menu|seen|tray layout|chat|reload|multiplexer|typing|typing app|cover|terminal sessions|row move|update check'
+required='rows|placement|welcome|click|teams|media|shortcut|call|menu|seen|tray layout|chat|reload|multiplexer|cover|terminal sessions|row move|update check'
 if [ -n "${CI:-}" ]; then
     required="$required|socket|endpoints"
 fi

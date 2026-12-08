@@ -20,6 +20,8 @@ export const DEFAULT_SETTINGS = {
     x: null,
     y: null,
     layout: 'standard',
+    placement: 'floating',
+    positionLocked: false,
     // Scale for the floating widget. 100% preserves its original dimensions.
     size: 100,
     // Do not disturb: on by hand or by schedule. Quiet hours keep the widget
@@ -32,8 +34,6 @@ export const DEFAULT_SETTINGS = {
     rowOrder: [],
     // Slide to the screen edge until the pointer touches it.
     autoHide: false,
-    // Fade while the text cursor you are typing with is behind the widget.
-    dodgeTyping: false,
     digest: {on: false, hour: 17, last: ''},
     theme: 'dark',
     // The one program Noti takes agents from: "auto", "none" or a key from
@@ -106,6 +106,7 @@ export class Settings extends EventEmitter {
         // Fading under the pointer is part of click through now.
         delete saved.fadeOnHover;
         delete saved.fadeOnHoverDefault;
+        delete saved.dodgeTyping;
         // A saved row order from before Weather existed gets it at the top.
         if (Array.isArray(saved.rowOrder))
             saved.rowOrder = putRowFirst(saved.rowOrder, 'weather');

@@ -1636,36 +1636,33 @@ export class Model extends EventEmitter {
         return {tag: out.trim(), assets: []};
     }
 
-    // Saves a release asset into a folder, and returns its path. When the
-    // release has a SHA256SUMS file, the download must match it.
+    // Saves a release asset into a folder, and returns its path. The
+    // download must match the release's SHA256SUMS file.
     async downloadAsset(release, name, folder) {
+        const expected = (await this.releaseSums(release, folder)).get(name);
         const file = await this.fetchAsset(release, name, folder);
-        const sums = await this.releaseSums(release, folder);
-        const expected = sums?.get(name);
-        if (sums && !expected)
-            throw new Error(`SHA256SUMS does not list ${name}, so the download was not installed`);
-        if (expected) {
-            const actual = await sha256File(file);
-            if (actual !== expected) {
-                fs.rmSync(file, {force: true});
-                throw new Error(`The downloaded ${name} does not match the checksum in SHA256SUMS, so it was not installed`);
-            }
+        if (!expected || await sha256File(file) !== expected) {
+            fs.rmSync(file, {force: true});
+            throw new Error(expected ?
+                `The downloaded ${name} does not match the checksum in SHA256SUMS, so it was not installed` :
+                `SHA256SUMS does not list ${name}, so the download was not installed`);
         }
         return file;
     }
 
-    // The checksums of a release as a Map of name to hex, or null for a
-    // release that has none (older releases).
+    // The checksums of a release as a Map of name to hex. A release without
+    // them cannot be checked, so it is not installed.
     async releaseSums(release, folder) {
+        const missing = new Error('The release has no SHA256SUMS, so it cannot be checked and was not installed');
         if (release.assets.length && !release.assets.some(a => a.name === 'SHA256SUMS'))
-            return null;
+            throw missing;
         let file;
         try {
             file = await this.fetchAsset(release, 'SHA256SUMS', folder);
         } catch (e) {
             // Through the GitHub CLI, a release without the file says so.
             if (/no assets match|not found/i.test(e.message))
-                return null;
+                throw missing;
             throw e;
         }
         return parseSums(fs.readFileSync(file, 'utf8'));

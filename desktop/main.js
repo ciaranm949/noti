@@ -78,9 +78,11 @@ const INTEGRATIONS = [
     ...PROVIDER_LIST.map(p => [p.key, p.name]),
     ['desktop', 'Teams and Outlook apps'],
 ];
-const selfTestDir = process.argv.find(a => a.startsWith('--self-test='))?.slice('--self-test='.length) ?? null;
+// The test modes only run from source: the installers leave out their code.
+const sampleFlag = name => (app.isPackaged ? null : process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null);
+const selfTestDir = sampleFlag('self-test');
 // --capture=FOLDER draws the README and store images from sample data (lib/capture.js).
-const captureDir = process.argv.find(a => a.startsWith('--capture='))?.slice('--capture='.length) ?? null;
+const captureDir = sampleFlag('capture');
 // Both modes run on a throwaway data folder, without the real integrations.
 const sampleMode = Boolean(selfTestDir || captureDir);
 

@@ -112,3 +112,14 @@ test('clicking a herdr desktop agent without its focus command does not mark it 
     assert.equal(agent.status, 'idle');
     fs.rmSync(dir, {recursive: true});
 });
+
+test('the installers leave out the self-test and capture code, and a packaged app ignores their flags', () => {
+    // Regression: both shipped in every installer, and --self-test= saved a full-screen screenshot from a packaged app.
+    const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8'));
+    for (const file of ['lib/selftest.js', 'lib/capture.js'])
+        assert.ok(pkg.build.files.includes(`!${file}`), file);
+    const main = fs.readFileSync(path.join(import.meta.dirname, '..', 'main.js'), 'utf8');
+    assert.match(main, /const sampleFlag = name => \(app\.isPackaged \? null : /);
+    assert.match(main, /const selfTestDir = sampleFlag\('self-test'\);/);
+    assert.match(main, /const captureDir = sampleFlag\('capture'\);/);
+});

@@ -14,6 +14,10 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 Gio._promisify(Gio.DBusConnection.prototype, 'call');
 Gio._promisify(Gio.File.prototype, 'read_async');
+Gio._promisify(Gio.File.prototype, 'enumerate_children_async');
+Gio._promisify(Gio.File.prototype, 'query_filesystem_info_async');
+Gio._promisify(Gio.File.prototype, 'replace_contents_bytes_async', 'replace_contents_finish');
+Gio._promisify(Gio.FileEnumerator.prototype, 'next_files_async');
 Gio._promisify(Gio.InputStream.prototype, 'read_bytes_async');
 Gio._promisify(Gio.InputStream.prototype, 'close_async');
 Gio._promisify(Soup.Session.prototype, 'send_async');
@@ -316,6 +320,7 @@ export default class NotiWidget {
         this._seen = this._loadSeen();
         // Items seen in each row's list, so its badge counts only new ones.
         this._seenItems = this._loadSeenItems();
+        this._seenItemsSaved = JSON.stringify(this._seenItems);
         this._working = 0;
         // Which list shows below the rows: 'agents', 'teams' or null.
         this._openList = null;
@@ -2625,6 +2630,7 @@ export default class NotiWidget {
         // Save now rather than after the usual short delay.
         this._writeData('sessions.json', Object.fromEntries(this._sessions));
         this._writeData('jobs.json', Object.fromEntries(this._jobs));
+        this._saveSeenItems(true);
     }
 
     // Settings file, shared with the Windows and Mac app: ~/.config/noti/config.json
@@ -2765,7 +2771,7 @@ export default class NotiWidget {
                 this._reply(msg, 404);
                 return;
             }
-            const app = route === 'codex' ? resolveCodexApp(this._codexApps, this._sessions, payload, p => this._readCodexMeta(p)) : route;
+            const app = route === 'codex' ? resolveCodexApp(this._codexApps, this._sessions, payload, p => this._lookUpCodexApp(p)) : route;
             if (applyHookEvent(this._sessions, app, payload, Date.now(), pane, event)) {
                 this._seeHerdrSessions();
                 this._saveLater('sessions.json', this._sessions);
@@ -2777,10 +2783,29 @@ export default class NotiWidget {
         }
     }
 
+    // Reads a Codex session's rollout file in the background and returns
+    // null, so the hook is answered at once and counts as Codex for now.
+    // Once read, the session moves to its row and later events go there.
+    _lookUpCodexApp(payload) {
+        const id = String(payload.session_id ?? payload.sessionId ?? '');
+        this._codexLookups ??= new Set();
+        if (this._codexLookups.has(id))
+            return null;
+        this._codexLookups.add(id);
+        this._readCodexMeta(payload).then(meta => {
+            if (!meta || this._cancellable.is_cancelled())
+                return;
+            resolveCodexApp(this._codexApps, this._sessions, payload, () => meta);
+            this._saveLater('sessions.json', this._sessions);
+            this._refresh();
+        }).catch(e => console.error(`noti: cannot read the Codex session: ${e.message}`)).finally(() => this._codexLookups.delete(id));
+        return null;
+    }
+
     // The session_meta of the session a Codex hook reports, from its rollout
     // file: the payload's transcript_path inside ~/.codex, or the file found by
     // session id in the last days' folders. Null when it cannot be read yet.
-    _readCodexMeta(payload) {
+    async _readCodexMeta(payload) {
         const codexDir = GLib.build_filenamev([GLib.get_home_dir(), '.codex']);
         let path = null;
         const given = payload.transcript_path;
@@ -2791,20 +2816,22 @@ export default class NotiWidget {
             const day = new Date(Date.now() - back * 86400000);
             const pad = n => String(n).padStart(2, '0');
             const dir = GLib.build_filenamev([codexDir, 'sessions', String(day.getFullYear()), pad(day.getMonth() + 1), pad(day.getDate())]);
-            const name = this._listDir(dir).find(f => f.startsWith('rollout-') && f.endsWith(`-${id}.jsonl`));
+            const name = (await this._listDirAsync(dir)).find(f => f.startsWith('rollout-') && f.endsWith(`-${id}.jsonl`));
             if (name)
                 path = GLib.build_filenamev([dir, name]);
         }
         if (!path)
             return null;
+        let stream;
         try {
             // The first line holds Codex's long instructions; read up to 256 KB of it.
-            const stream = Gio.File.new_for_path(path).read(null);
-            const bytes = stream.read_bytes(256 * 1024, null);
-            stream.close(null);
+            stream = await Gio.File.new_for_path(path).read_async(GLib.PRIORITY_DEFAULT, this._cancellable);
+            const bytes = await stream.read_bytes_async(256 * 1024, GLib.PRIORITY_DEFAULT, this._cancellable);
             return parseSessionMeta(new TextDecoder().decode(bytes.get_data() ?? new Uint8Array()));
         } catch (_e) {
             return null;
+        } finally {
+            stream?.close_async(GLib.PRIORITY_DEFAULT, null).catch(() => {});
         }
     }
 
@@ -3445,7 +3472,7 @@ export default class NotiWidget {
     // Low battery, low disk space and a VPN that dropped, read from /sys and
     // the file system. A VPN counts as dropped once seen and then gone, and
     // fades after 15 minutes so an intended disconnect does not linger.
-    _pollSystem() {
+    async _pollSystem() {
         const config = this._config?.system;
         if (!config || config.enabled === false) {
             this._localData.system = null;
@@ -3465,16 +3492,9 @@ export default class NotiWidget {
             if (battery)
                 break;
         }
-        const disks = [];
-        try {
-            const info = Gio.File.new_for_path(GLib.get_home_dir()).query_filesystem_info('filesystem::free,filesystem::size', null);
-            const free = info.get_attribute_uint64('filesystem::free');
-            const size = info.get_attribute_uint64('filesystem::size');
-            if (size > 0)
-                disks.push({name: '/', freePercent: free / size * 100, freeGb: free / 1e9});
-        } catch (_e) {
-            // No disk information.
-        }
+        const disks = await this._homeDisk();
+        if (this._cancellable.is_cancelled())
+            return;
         const up = this._listDir('/sys/class/net').filter(n => read(`/sys/class/net/${n}/operstate`).trim() !== 'down');
         const vpn = vpnFromInterfaces(up);
         const now = Date.now();
@@ -3493,6 +3513,41 @@ export default class NotiWidget {
         // The row only appears when something needs a look.
         this._localData.system = result.attention > 0 ? result : null;
         this._refresh();
+    }
+
+    // The home folder's free space, asked without blocking the shell, as a
+    // stale network home can hang. While a question is still out, the last
+    // answer is used.
+    async _homeDisk() {
+        if (this._diskQuery)
+            return this._disks ?? [];
+        this._diskQuery = true;
+        try {
+            const info = await Gio.File.new_for_path(GLib.get_home_dir()).query_filesystem_info_async('filesystem::free,filesystem::size',
+                GLib.PRIORITY_DEFAULT, this._cancellable);
+            const free = info.get_attribute_uint64('filesystem::free');
+            const size = info.get_attribute_uint64('filesystem::size');
+            this._disks = size > 0 ? [{name: '/', freePercent: free / size * 100, freeGb: free / 1e9}] : [];
+        } catch (_e) {
+            // No disk information.
+            this._disks = [];
+        } finally {
+            this._diskQuery = false;
+        }
+        return this._disks;
+    }
+
+    async _listDirAsync(path) {
+        try {
+            const names = [];
+            const enumerator = await Gio.File.new_for_path(path).enumerate_children_async('standard::name', Gio.FileQueryInfoFlags.NONE,
+                GLib.PRIORITY_DEFAULT, this._cancellable);
+            for (let batch; (batch = await enumerator.next_files_async(100, GLib.PRIORITY_DEFAULT, this._cancellable)).length > 0;)
+                names.push(...batch.map(info => info.get_name()));
+            return names;
+        } catch (_e) {
+            return [];
+        }
     }
 
     _listDir(path) {
@@ -4188,14 +4243,29 @@ export default class NotiWidget {
                 changed = true;
             }
         }
-        if (!changed)
+        if (changed)
+            this._later('save seen-items', 1000, () => this._saveSeenItems());
+    }
+
+    // Written without blocking the shell. With sync, as disable() does, the
+    // write happens now.
+    async _saveSeenItems(sync = false) {
+        const text = JSON.stringify(this._seenItems);
+        if (text === this._seenItemsSaved)
             return;
         const path = this._seenItemsPath();
         try {
             GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o700);
-            GLib.file_set_contents(path, JSON.stringify(this._seenItems));
+            if (sync) {
+                GLib.file_set_contents(path, text);
+            } else {
+                await Gio.File.new_for_path(path).replace_contents_bytes_async(new GLib.Bytes(new TextEncoder().encode(text)),
+                    null, false, Gio.FileCreateFlags.REPLACE_DESTINATION, this._cancellable);
+            }
+            this._seenItemsSaved = text;
         } catch (e) {
-            console.error(`noti: cannot save seen items: ${e.message}`);
+            if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                console.error(`noti: cannot save seen items: ${e.message}`);
         }
     }
 
@@ -4642,7 +4712,11 @@ export default class NotiWidget {
 
     _trackWindow(win) {
         const sync = () => this._later('windows', EVENT_DEBOUNCE_MS, () => this._pollWindows());
-        win.connectObject('notify::title', sync, 'unmanaged', sync, this);
+        // A Meta.Window is not an actor, so its handlers stay until disconnected.
+        win.connectObject('notify::title', sync, 'unmanaged', () => {
+            win.disconnectObject(this);
+            sync();
+        }, this);
         sync();
     }
 

@@ -33,7 +33,7 @@ export const DEFAULT_SETTINGS = {
     // Slide to the screen edge until the pointer touches it.
     autoHide: false,
     // Fade while the text cursor you are typing with is behind the widget.
-    dodgeTyping: true,
+    dodgeTyping: false,
     digest: {on: false, hour: 17, last: ''},
     theme: 'dark',
     // The one program Noti takes agents from: "auto", "none" or a key from

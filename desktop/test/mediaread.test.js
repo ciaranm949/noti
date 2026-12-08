@@ -16,6 +16,6 @@ test('artwork is read through the platform file URL and returned as image data',
     assert.equal(await mediaArtwork('http://127.0.0.1/art'), null);
 });
 
-test('Windows PowerShell can enumerate system media sessions', {skip: process.platform !== 'win32'}, async () => {
+test('Windows PowerShell can enumerate system media sessions', {skip: process.platform !== 'win32', timeout: 30000}, async () => {
     assert.ok(Array.isArray(await readMedia()));
 });

@@ -25,7 +25,8 @@ async function nativeMedia(...args) {
     const command = windows ? 'powershell.exe' : '/usr/bin/osascript';
     const flags = windows ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script('media.ps1')] :
         ['-l', 'JavaScript', script('media.js')];
-    const {stdout} = await exec(command, [...flags, ...args], {timeout: 7000, maxBuffer: MEDIA_ART_LIMIT * 3, windowsHide: true});
+    // A cold Windows PowerShell that loads the media APIs can take longer than 7 seconds on a slow or busy computer.
+    const {stdout} = await exec(command, [...flags, ...args], {timeout: windows ? 20000 : 7000, maxBuffer: MEDIA_ART_LIMIT * 3, windowsHide: true});
     return stdout.trim() ? JSON.parse(stdout) : [];
 }
 

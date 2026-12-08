@@ -91,6 +91,7 @@ export default class ShotsDriver extends Extension {
         await sleep(600);
         report(`rows test: ${await this._rowsTest(ext)}`);
         report(`multiplexer test: ${await this._multiplexerTest(ext)}`);
+        report(`update check test: ${await this._updateCheckTest(ext)}`);
 
         // Click the Agents row through the real input path.
         const seat = Clutter.get_default_backend().get_default_seat();
@@ -435,6 +436,47 @@ export default class ShotsDriver extends Extension {
     // its agents show, and clicking one asks the fake herdr-app to show it and
     // marks it seen. herdr's TUI (the fake herdr) has agents too, but runs no
     // command until it is chosen. "none" empties the Agents row.
+    // An update is installed only when the release's SHA256SUMS lists the
+    // download with a matching checksum. Without the file it is refused.
+    async _updateCheckTest(ext) {
+        const folder = GLib.dir_make_tmp('noti-test-XXXXXX');
+        const name = 'noti.shell-extension.zip';
+        const zip = GLib.build_filenamev([folder, name]);
+        GLib.file_set_contents(zip, 'zip');
+        const digest = GLib.compute_checksum_for_string(GLib.ChecksumType.SHA256, 'zip', -1);
+        let sums = '';
+        const fetchAsset = ext._fetchAsset;
+        ext._fetchAsset = (_release, asset, dir) => {
+            const file = GLib.build_filenamev([dir, asset]);
+            GLib.file_set_contents(file, sums);
+            return Promise.resolve(file);
+        };
+        const outcome = async (assets, text) => {
+            sums = text;
+            try {
+                await ext._verifyAsset({tag: 'v9.9.9', assets: assets.map(n => ({name: n}))}, name, zip, folder);
+                return 'installed';
+            } catch (e) {
+                return /SHA256SUMS/.test(e.message) ? 'refused' : `error ${e.message}`;
+            }
+        };
+        let results;
+        try {
+            results = {
+                noSums: await outcome([name], ''),
+                match: await outcome([name, 'SHA256SUMS'], `${digest}  ${name}\n`),
+                mismatch: await outcome([name, 'SHA256SUMS'], `${'0'.repeat(64)}  ${name}\n`),
+                unlisted: await outcome([name, 'SHA256SUMS'], `${digest}  other.zip\n`),
+            };
+        } finally {
+            ext._fetchAsset = fetchAsset;
+            GLib.unlink(zip);
+            GLib.rmdir(folder);
+        }
+        const ok = results.noSums === 'refused' && results.match === 'installed' && results.mismatch === 'refused' && results.unlisted === 'refused';
+        return `${ok ? 'PASS' : 'FAIL'} (${JSON.stringify(results)})`;
+    }
+
     async _multiplexerTest(ext) {
         const mux = ext._muxes.find(m => m.spec.key === 'herdr-core');
         const waitFor = async done => {

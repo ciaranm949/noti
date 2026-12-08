@@ -4066,18 +4066,19 @@ export default class NotiWidget {
         return file;
     }
 
-    // Throws when the release has a SHA256SUMS file and the download does not
-    // match it. A release without one (an older release) is accepted as before.
+    // Throws unless the release's SHA256SUMS file lists the download with a
+    // matching checksum. A release without the file is not installed.
     async _verifyAsset(release, name, file, folder) {
+        const missing = new Error(`The release has no SHA256SUMS, so ${name} was not installed`);
         if (release.assets.length && !release.assets.some(a => a.name === 'SHA256SUMS'))
-            return;
+            throw missing;
         let sumsFile;
         try {
             sumsFile = await this._fetchAsset(release, 'SHA256SUMS', folder);
         } catch (e) {
             // Through the GitHub CLI, a release without the file says so.
             if (/no assets match|not found/i.test(e.message))
-                return;
+                throw missing;
             throw e;
         }
         try {

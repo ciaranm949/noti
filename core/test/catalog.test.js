@@ -73,3 +73,13 @@ test('Noti for Chrome opens from its Chrome Web Store page', async () => {
     assert.match(CHROME_EXTENSION_ID, /^[a-p]{32}$/);
     assert.equal(CHROME_STORE_URL, `https://chromewebstore.google.com/detail/noti-for-chrome/${CHROME_EXTENSION_ID}`);
 });
+
+test('the README integration list names every catalogue entry and nothing else', () => {
+    const readme = fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
+    const section = readme.slice(readme.indexOf('## Integrations'), readme.indexOf('## Privacy'));
+    // "- Name (platforms): what it shows"; the platform note is not part of the name.
+    const listed = section.split('\n').filter(line => line.startsWith('- ')).map(line => line.slice(2).split(':')[0].replace(/ \([^)]*\)$/, ''));
+    const named = CATALOG.map(item => item.name);
+    assert.deepEqual(named.filter(name => !listed.includes(name)), [], 'missing from the README');
+    assert.deepEqual(listed.filter(name => !named.includes(name)), [], 'in the README but not the catalogue');
+});

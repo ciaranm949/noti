@@ -70,7 +70,7 @@ The next meeting counts down and turns orange ten minutes before it starts, with
 
 ### Weather
 
-The temperature and today's forecast for a place you choose appear at the top of the widget. A small detail beside it, such as the chance of rain, the high or the low, changes every few seconds. Only the place's coordinates are sent, to Open-Meteo.
+The temperature and today's forecast for a place you choose appear at the top of the widget. A small detail beside it, such as the chance of rain, the high or the low, changes every few seconds. The place name you type goes to Open-Meteo's search to find it, and after that only its coordinates are sent.
 
 <p align="center">
   <img src="docs/media/weather.gif" alt="The weather row for Dublin rotating through rain, high and low" width="300">
@@ -177,7 +177,7 @@ The extension reads Teams and Outlook on the web, and Gmail, Slack, Discord, Wha
 
 ## Integrations
 
-Generated from `core/catalog.js`. Each one has its own page in Settings with a guide, and [Integrations](docs/integrations.md) has the steps.
+Checked against `core/catalog.js` by a test. Each one has its own page in Settings with a guide, and [Integrations](docs/integrations.md) has the steps.
 
 **Chat and mail**
 
@@ -243,10 +243,11 @@ Generated from `core/catalog.js`. Each one has its own page in Settings with a g
 **Everyday**
 
 - Weather: The temperature and today's forecast where you are, at the top of the widget.
+- Media: See what is playing and control it from the widget.
 
 ## Privacy
 
-Noti runs on your computer and talks directly to the services you set up. The only other call it makes is to Open-Meteo for weather, which receives the coordinates of the place you chose. Noti also checks GitHub for new releases of itself. The Chrome extension sends what it reads, such as unread counts, meeting titles and times and a caller's name, only to Noti on `127.0.0.1`, and nothing to any server. Credentials are kept in a file only you can read, and are never exported unless you choose to include them in an encrypted backup. Read the [privacy policy](https://ciaranm949.github.io/noti/privacy.html) and [Security](SECURITY.md).
+Noti runs on your computer and talks directly to the services you set up. The only other call it makes is to Open-Meteo for weather, which receives the name of the place you type to find it and then its coordinates. The desktop app also checks GitHub for new releases of itself, which needs a GitHub token set in Settings. The Chrome extension sends what it reads, such as unread counts, meeting titles and times and a caller's name, only to Noti on `127.0.0.1`, and nothing to any server. Credentials are kept in a file only you can read, and are never exported unless you choose to include them in an encrypted backup. Read the [privacy policy](https://ciaranm949.github.io/noti/privacy.html) and [Security](SECURITY.md).
 
 ## Documentation
 

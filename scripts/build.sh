@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the GNOME Shell, Chrome and Firefox extension packages into dist/.
+# Builds the GNOME Shell, Chrome and Firefox extension packages into dist/, each a separate zip.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

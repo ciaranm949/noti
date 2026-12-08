@@ -12,6 +12,7 @@ import WebSocket from 'ws';
 
 import {setHooks} from '../cli.js';
 import {CaretWatcher} from './caret.js';
+import {updateMedia} from '../shared/core/media.js';
 import {SOURCES} from '../shared/core/common.js';
 import {Settings} from './settings.js';
 
@@ -1123,6 +1124,35 @@ export async function selfTest(noti, dir) {
         model.localData.system = null;
         model.refresh();
         report('system', shown && !model.rows.system.visible && model.config.system.batteryPercent === 20, `shown=${shown}`);
+    });
+
+    await attempt('media', async () => {
+        model.config.media.enabled = true;
+        model.nativeMedia = updateMedia(new Map(), [{id: 'media-test', title: 'Sample Track', artist: 'Sample Artist',
+            position: 10, duration: 60, playing: true, commands: ['PlayPause']}]);
+        model.refresh();
+        const row = model.view().rows.find(row => row.key === 'media');
+        model.clickRow('media');
+        try {
+            await sleep(400);
+            const first = await win.webContents.executeJavaScript(`(() => {
+                const card = document.querySelector('.media-card');
+                return {title: card?.querySelector('.media-title')?.textContent,
+                    artist: card?.querySelector('.media-artist')?.textContent,
+                    time: card?.querySelector('progress')?.value,
+                    enabled: card?.querySelectorAll('button:not(:disabled)').length};
+            })()`);
+            await sleep(1400);
+            const later = await win.webContents.executeJavaScript("document.querySelector('.media-progress')?.value");
+            report('media', row?.name === 'Sample Track · Sample Artist' && row.count === '' &&
+                first.title === 'Sample Track' && first.artist === 'Sample Artist' && first.enabled === 1 && later > first.time,
+            `row=${JSON.stringify(row)} card=${JSON.stringify(first)} progress=${later}`);
+        } finally {
+            model.config.media.enabled = false;
+            model.nativeMedia.clear();
+            model.openList = null;
+            model.refresh();
+        }
     });
 
     // A row with a list counts only what is new: opening the list takes the

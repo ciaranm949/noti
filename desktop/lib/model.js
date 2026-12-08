@@ -28,6 +28,8 @@ import {HOOK_ROUTES, SESSION_APPS, applyHookEvent, forgetOldSessions, herdrPanes
 import {
     digestDue, digestText, dndActive, isSnoozed, mayAlert, mostUrgent, orderRows, pruneSnoozed, quietActive, snoozeEnd, waitingRows,
 } from '../shared/core/qol.js';
+import {controlMedia, mediaArtwork, readMedia} from './mediaread.js';
+import {MEDIA_COMMANDS, MEDIA_POLL_SECONDS, browserMediaCommand, currentMedia, mediaTitle, updateBrowserMedia, updateMedia} from '../shared/core/media.js';
 import {readReminders, readSystem} from './localread.js';
 import {REMINDERS_SCRIPT, droppedVpns, parseReminders, systemItems} from '../shared/core/localrows.js';
 import {
@@ -72,7 +74,7 @@ export class Model extends EventEmitter {
     // the Teams and Outlook desktop apps. host: notify, openUri, editConfig
     // and the other things only the Electron side can do.
     // offline skips the polled integrations, for the self-test.
-    constructor({settings, dir, version, desktop, herdr, agents, host, port = PORT, offline = false, readers = {readSystem, readReminders}}) {
+    constructor({settings, dir, version, desktop, herdr, agents, host, port = PORT, offline = false, readers = {readSystem, readReminders, readMedia, controlMedia, mediaArtwork}}) {
         super();
         // How System and Reminders are read from this computer; tests give fakes.
         this.readers = readers;
@@ -106,6 +108,9 @@ export class Model extends EventEmitter {
         this.jenkins = null;
         // The forecast for the chosen place, from Open-Meteo.
         this.weather = null;
+        this.nativeMedia = new Map();
+        this.browserMedia = new Map();
+        this.mediaArt = null;
         this.providerData = {};
         // System and Reminders, read from this computer.
         this.localData = {};
@@ -157,6 +162,7 @@ export class Model extends EventEmitter {
                 this.every(provider.poll, () => this.pollProvider(provider.key));
             this.every(POLLS.ticktick, () => this.pollTickTick());
             this.every(60, () => this.pollSystem());
+            this.every(MEDIA_POLL_SECONDS, () => this.pollMedia());
             this.every(OLLAMA_POLL_SECONDS, () => this.pollOllama());
             this.every(WEATHER_POLL_SECONDS, () => this.pollWeather());
             this.every(300, () => this.pollMsTodo());
@@ -243,6 +249,7 @@ export class Model extends EventEmitter {
         this.pollTickTick();
         this.pollCalendars();
         this.pollSystem();
+        this.pollMedia();
         this.pollWeather();
         this.pollMsTodo();
         if (process.platform === 'darwin')
@@ -346,6 +353,10 @@ export class Model extends EventEmitter {
 
     // The Chrome extension posts {"teams": {"open": true, "count": 2}, ...}.
     onState(data) {
+        if (this.config.media.enabled) {
+            updateBrowserMedia(this.browserMedia, data);
+            this.loadMediaArtwork();
+        }
         for (const key of WEB_KEYS)
             this.web[key] = parseWebEntry(data?.[key]);
         for (const key of Object.keys(WEB_APPS))
@@ -644,6 +655,49 @@ export class Model extends EventEmitter {
     }
 
     // Low battery, low disk space and a VPN that dropped.
+    mediaPlayer() {
+        return this.config.media.enabled ? currentMedia(this.nativeMedia, this.browserMedia) : null;
+    }
+
+    async loadMediaArtwork() {
+        const player = this.mediaPlayer();
+        const key = player?.artData || player?.artwork;
+        if (this.mediaArt?.key === key)
+            return;
+        const entry = this.mediaArt = {key, image: null};
+        if (key) {
+            entry.image = await this.readers.mediaArtwork?.(player.artwork, player.artData).catch(() => null);
+            if (this.mediaArt === entry && this.openList === 'media')
+                this.changed();
+        }
+    }
+
+    pollMedia() {
+        return this.poll('media', async () => {
+            if (!this.config.media.enabled) {
+                this.nativeMedia.clear();
+                this.browserMedia.clear();
+                this.mediaArt = null;
+                return;
+            }
+            const readings = await this.readers.readMedia?.().catch(() => []);
+            this.nativeMedia = updateMedia(this.nativeMedia, readings ?? []);
+            this.loadMediaArtwork();
+        });
+    }
+
+    async mediaControl(id, command) {
+        const player = this.mediaPlayer();
+        if (player?.id !== id || !player.commands.includes(command))
+            return;
+        if (id.startsWith('browser:')) {
+            this.tellChrome(browserMediaCommand(id, command));
+        } else {
+            await this.readers.controlMedia?.(id, command).catch(() => {});
+            await this.pollMedia();
+        }
+    }
+
     pollSystem() {
         return this.poll('system', async () => {
             const config = this.config.system;
@@ -977,6 +1031,12 @@ export class Model extends EventEmitter {
     }
 
     rowState(key, call) {
+        if (key === 'media') {
+            const player = this.mediaPlayer();
+            return player ? {available: true, count: 0, kind: 'info', noCount: true, hasContent: true, name: mediaTitle(player),
+                mediaTrack: player.playing ? JSON.stringify([player.id, player.title, player.artist]) : null} :
+                {available: false, count: 0, kind: 'idle'};
+        }
         // A ringing call takes over its row, with the caller's name.
         if (call?.key === key)
             return {available: true, count: 0, kind: 'ringing', badge: 'CALL', name: call.caller || 'Incoming call', icon: 'call'};
@@ -1046,6 +1106,16 @@ export class Model extends EventEmitter {
             return lines && [{title: null, items: lines.map(([text, note, status]) => item(text, text, note, status, () => {}))}];
         }
         switch (key) {
+        case 'media': {
+            const player = this.mediaPlayer();
+            if (!player)
+                return null;
+            const {id, title, artist, duration, position, playing, rate, sampledAt, commands} = player;
+            const image = this.mediaArt?.key === (player.artData || player.artwork) ? this.mediaArt?.image : null;
+            return [{title: null, items: [{id: 'now-playing', text: title, status: 'idle', icon: 'media', image,
+                media: {artist, duration, position, playing, rate, sampledAt, commands},
+                control: command => this.mediaControl(id, command)}]}];
+        }
         case 'weather': {
             if (!this.weather)
                 return null;
@@ -1246,6 +1316,13 @@ export class Model extends EventEmitter {
                 if (!this.dndNow() && mayAlert(this.settings.get('alertRules'), key, state.kind === 'urgent' || state.kind === 'ringing'))
                     this.pulse(key);
             }
+            if (key === 'media') {
+                if (this.pulseArmed && visible && state.mediaTrack && state.mediaTrack !== this.mediaTrack &&
+                    !this.dndNow() && mayAlert(this.settings.get('alertRules'), key, false))
+                    this.pulse(key);
+                if (state.mediaTrack || !state.available)
+                    this.mediaTrack = state.mediaTrack;
+            }
             this.prevCounts[key] = state.count;
         }
         this.total = total;
@@ -1396,7 +1473,11 @@ export class Model extends EventEmitter {
                     }
                     const color = entry.status === 'idle' && entry.icon !== 'status-idle' ? t.dim : this.statusColor(t, entry.status);
                     this.actions.set(entry.id, entry.action);
-                    items.push({id: entry.id, text: entry.text, note: entry.note ?? '', icon: entry.icon, image: entry.image ?? null, color});
+                    if (entry.media) {
+                        for (const command of Object.keys(MEDIA_COMMANDS))
+                            this.actions.set(`${entry.id}:${command}`, () => entry.control(command));
+                    }
+                    items.push({media: entry.media, id: entry.id, text: entry.text, note: entry.note ?? '', icon: entry.icon, image: entry.image ?? null, color});
                 }
                 out.push({title: group.title, items});
             }
@@ -1469,6 +1550,11 @@ export class Model extends EventEmitter {
 
     // Goes to what a row is about: its first item, or the row's own action.
     jumpTo(key) {
+        if (key === 'media') {
+            this.openList = this.mediaPlayer() ? key : null;
+            this.refresh();
+            return;
+        }
         this.openList = null;
         const first = this.listFor(key)?.flatMap(g => g.items).find(i => i.id !== 'open');
         if (first)
@@ -1698,6 +1784,8 @@ export class Model extends EventEmitter {
             if (this.settings.get('hiddenRows').includes('weather'))
                 return ['off', () => this.host.openSettings('weather')];
             return weatherPlaceSet(this.config.weather) && this.config.weather.enabled !== false ? ['on', () => this.host.openSettings('weather')] : ['set up', () => this.host.openSettings('weather')];
+        case 'media':
+            return [this.config.media.enabled ? 'on' : 'off', () => this.host.openSettings('media')];
         case 'system':
             return this.config.system.enabled === false ? ['off', () => this.host.openSettings('system')] : [this.localData.system ? `${this.localData.system.attention} to look at` : 'all fine', null];
         case 'reminders':

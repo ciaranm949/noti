@@ -2,6 +2,46 @@ const firefox = typeof globalThis.browser?.runtime.getBrowserInfo === 'function'
 const extensionApi = firefox ? globalThis.browser : chrome;
 const ENDPOINT = 'http://127.0.0.1:47821/state';
 const EVENTS = 'ws://127.0.0.1:47821/events';
+const MEDIA_HOSTS = new Set(['www.youtube.com', 'music.youtube.com', 'open.spotify.com']);
+const MEDIA_STALE_MS = 45000;
+
+function webOrigin(url) {
+    try {
+        const {protocol, hostname} = new URL(url);
+        return protocol === 'http:' || protocol === 'https:' ? `${protocol}//${hostname}/*` : null;
+    } catch (_e) {
+        return null;
+    }
+}
+
+// These sites ship enabled. The toolbar button lets the user grant access to
+// any other site's Media Session without giving Noti access to every page.
+extensionApi.action.onClicked.addListener(async tab => {
+    const origin = webOrigin(tab.url);
+    if (!origin || MEDIA_HOSTS.has(new URL(tab.url).hostname))
+        return;
+    if (!await extensionApi.permissions.request({origins: [origin]}))
+        return;
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(origin)));
+    const id = 'media-' + [...hash].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    const existing = await extensionApi.scripting.getRegisteredContentScripts({ids: [id + '-page', id + '-content']});
+    if (existing.length === 0) {
+        await extensionApi.scripting.registerContentScripts([
+            {id: id + '-page', matches: [origin], js: ['media-page.js'], runAt: 'document_start', world: 'MAIN'},
+            {id: id + '-content', matches: [origin], js: ['media-content.js'], runAt: 'document_idle'},
+        ]);
+    }
+    const target = {tabId: tab.id};
+    await extensionApi.scripting.executeScript({target, files: ['media-page.js'], world: 'MAIN'}).catch(() => {});
+    await extensionApi.scripting.executeScript({target, files: ['media-content.js']}).catch(() => {});
+});
+async function mediaClient() {
+    return (await extensionApi.storage.session.get('mediaClient')).mediaClient;
+}
+const mediaReady = (async () => {
+    if (!await mediaClient())
+        await extensionApi.storage.session.set({mediaClient: crypto.randomUUID().replaceAll('-', '')});
+})();
 const PATTERNS = {
     teams: [
         'https://teams.microsoft.com/*',
@@ -72,6 +112,17 @@ async function report() {
         if (meetings)
             state[app].meetings = meetings;
     }
+    await mediaReady;
+    state.mediaClient = await mediaClient();
+    const mediaTabs = Object.values(readings).some(entry => entry.media) ? await extensionApi.tabs.query({}) : [];
+    state.media = mediaTabs.flatMap(({id, url}) => {
+        const entry = readings[id]?.media;
+        if (!entry || entry.url !== url || Date.now() - entry.at > MEDIA_STALE_MS)
+            return [];
+        const {artData, ...player} = entry.player;
+        return [{...player, tab: id, artData,
+            position: Number.isFinite(player.position) && player.playing ? player.position + (Date.now() - entry.at) / 1000 * (player.rate || 1) : player.position}];
+    }).sort((a, b) => Number(b.playing) - Number(a.playing) || b.activeAt - a.activeAt).slice(0, 8);
     state.version = extensionApi.runtime.getManifest().version;
     let reply;
     try {
@@ -97,6 +148,14 @@ async function report() {
 // openTeams with a section name, such as Calls, when one is clicked in its
 // Teams list, or an empty name to just show Teams.
 async function runCommand(command) {
+    if (command.media?.client && command.media.client === await mediaClient() &&
+        Number.isInteger(command.media.tab) && ['Previous', 'PlayPause', 'Next'].includes(command.media.command)) {
+        const {tab, command: action} = command.media;
+        const reading = (await loadReadings())[tab]?.media;
+        const current = await extensionApi.tabs.get(tab).catch(() => null);
+        if (reading?.url === current?.url && Date.now() - reading.at <= MEDIA_STALE_MS)
+            await extensionApi.tabs.sendMessage(tab, {mediaCommand: action}).catch(() => {});
+    }
     if (command.focusCall) {
         const tab = await ringingTab();
         if (tab)
@@ -208,12 +267,29 @@ function changeReadings(change) {
 }
 
 extensionApi.runtime.onMessage.addListener((message, sender) => {
+    if (sender.tab && sender.frameId === 0 && message && Object.hasOwn(message, 'media')) {
+        const url = sender.url;
+        if (!webOrigin(url))
+            return;
+        const player = message.media;
+        if (player && typeof player.title !== 'string')
+            return;
+        changeReadings(readings => {
+            if (player)
+                readings[sender.tab.id] = {...readings[sender.tab.id], media: {url, player, at: Date.now()}};
+            else if (readings[sender.tab.id]?.app)
+                delete readings[sender.tab.id].media;
+            else
+                delete readings[sender.tab.id];
+        }).then(report);
+        return;
+    }
     // Only a content script in a supported page may report, and only what it should.
     if (!sender.tab || !message || !Object.hasOwn(PATTERNS, message.app))
         return;
     const count = Number.isInteger(message.count) && message.count > 0 ? message.count : 0;
     changeReadings(readings => {
-        readings[sender.tab.id] = {app: message.app, count, call: message.call ?? null, callAt: Date.now(),
+        readings[sender.tab.id] = {...readings[sender.tab.id], app: message.app, count, call: message.call ?? null, callAt: Date.now(),
             sections: Array.isArray(message.sections) ? message.sections.slice(0, 12) : [],
             meetings: Array.isArray(message.meetings) ? message.meetings.slice(0, 50) : null};
     }).then(report);
@@ -233,8 +309,14 @@ async function reportForTab(tab) {
 }
 extensionApi.tabs.onCreated.addListener(reportForTab);
 extensionApi.tabs.onUpdated.addListener((_id, change, tab) => {
-    if (change.url || change.status === 'complete')
+    if (change.url) {
+        changeReadings(readings => {
+            if (readings[tab.id]?.media && readings[tab.id].media.url !== change.url)
+                delete readings[tab.id].media;
+        }).then(() => reportForTab(tab));
+    } else if (change.status === 'complete') {
         reportForTab(tab);
+    }
 });
 extensionApi.alarms.create('heartbeat', {periodInMinutes: 0.5});
 extensionApi.alarms.onAlarm.addListener(report);

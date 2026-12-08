@@ -62,6 +62,7 @@ export default class ShotsDriver extends Extension {
         ext._pulseArmed = false;
         // This computer's own battery and disk must not change what the test sees.
         ext._pollSystem = () => {};
+        ext._pollMedia = () => {};
         ext._pollMsTodo = () => {};
         ext._localData.system = null;
         s.set_string('theme', 'dark');
@@ -143,6 +144,7 @@ export default class ShotsDriver extends Extension {
         await click(ext._rows.teams.row);
         const teamsClosed = !ext._openList && !ext._dropdown.visible;
         report(`teams test: ${teamsOpened && teamsClosed ? 'PASS' : 'FAIL'} (opened=${teamsOpened}, closed again=${teamsClosed})`);
+        report(`media test: ${await this._mediaTest(ext, click)}`);
         report(`socket test: ${socketResult}`);
         report(`endpoints test: ${await this._endpointsTest(ext)}`);
         report(`terminal sessions test: ${await this._terminalSessionsTest(ext)}`);
@@ -268,6 +270,61 @@ export default class ShotsDriver extends Extension {
         await this._trayTest(ext, shot);
 
         await this._reloadTest();
+    }
+
+    async _mediaTest(ext, click) {
+        const name = 'org.mpris.MediaPlayer2.NotiTest';
+        const busName = Gio.bus_own_name_on_connection(Gio.DBus.session, name, Gio.BusNameOwnerFlags.NONE, null, null);
+        const xml = `<node><interface name="org.mpris.MediaPlayer2.Player">
+            <method name="PlayPause"/>
+            <property name="Metadata" type="a{sv}" access="read"/>
+            <property name="PlaybackStatus" type="s" access="read"/>
+            <property name="Position" type="x" access="read"/>
+            <property name="CanControl" type="b" access="read"/>
+            <property name="CanPause" type="b" access="read"/>
+        </interface></node>`;
+        let presses = 0;
+        const service = Gio.DBusExportedObject.wrapJSObject(xml, {
+            PlayPause() { presses++; },
+            Metadata: {'xesam:title': new GLib.Variant('s', 'Sample Track'), 'xesam:artist': new GLib.Variant('as', ['Sample Artist']),
+                'mpris:length': new GLib.Variant('x', 60000000)},
+            PlaybackStatus: 'Playing', Position: 10000000, CanControl: true, CanPause: true,
+        });
+        service.export(Gio.DBus.session, '/org/mpris/MediaPlayer2');
+        try {
+            await sleep(200);
+            const readings = await ext._readMpris();
+            const player = readings.find(reading => reading.id === name);
+            if (!player)
+                return `FAIL (readings=${JSON.stringify(readings)})`;
+            ext._config.media.enabled = true;
+            ext._nativeMedia = new Map([[name, {...player, sampledAt: Date.now(), activeAt: Date.now()}]]);
+            ext._refresh();
+            const row = ext._rows.media.row;
+            // A newly visible row is picked only after Clutter allocates it.
+            await sleep(250);
+            const shown = row.visible;
+            const bounds = [row.get_transformed_position(), row.get_transformed_size()];
+            await click(row);
+            const card = ext._dropdown.get_child_at_index(1);
+            const controls = card?.get_child_at_index(3);
+            const progress = card?.get_child_at_index(2);
+            const initial = progress?.text;
+            if (controls)
+                await click(controls.get_child_at_index(1));
+            await sleep(1500);
+            const later = progress?.text;
+            const ok = shown && ext._openList === 'media' && presses === 1 && initial && later !== initial &&
+                player.title === 'Sample Track' && player.artist === 'Sample Artist';
+            return `${ok ? 'PASS' : 'FAIL'} (row=${shown} bounds=${JSON.stringify(bounds)} open=${ext._openList} presses=${presses} time=${initial}/${later} player=${JSON.stringify(player)})`;
+        } finally {
+            ext._openList = null;
+            ext._config.media.enabled = false;
+            ext._nativeMedia.clear();
+            ext._refresh();
+            service.unexport();
+            Gio.bus_unown_name(busName);
+        }
     }
 
     // The System tray layout: hidden until the top bar icon is clicked,

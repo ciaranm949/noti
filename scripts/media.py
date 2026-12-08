@@ -226,7 +226,7 @@ def site_media(capture):
         # Standard on the left, compact and strip stacked on the right.
         std = scaled(still('widget-standard'), 0.5)
         small = [scaled(still(n), 0.5) for n in ('widget-compact', 'widget-strip')]
-        pad, gap = 56, 44
+        pad, gap = 20, 36
         right = sum(p.height for p in small) + gap
         height = max(std.height, right)
         width = std.width + gap + max(p.width for p in small)
@@ -237,37 +237,6 @@ def site_media(capture):
             place(canvas, part, (pad + std.width + gap, y), blur=14, drop=8)
             y += part.height + gap
         save(canvas.convert('RGB'), SITE / f'layouts{suffix}.png')
-
-        # Pictures for the cards that were text only.
-        def on_paper(image, name, pad=40, blur=14, drop=8):
-            canvas = Image.new('RGBA', (image.width + 2 * pad, image.height + 2 * pad), colour)
-            place(canvas, image, (pad, pad), blur=blur, drop=drop)
-            save(canvas.convert('RGB'), SITE / f'{name}{suffix}.png')
-
-        on_paper(typing_scene(still('widget-standard'), colour), 'typing')
-        on_paper(scaled(still('widget-list-agents'), 1.0), 'multiplexer')
-        on_paper(rounded(fit(still('settings-alerts'), width=900), 14), 'quiet')
-        on_paper(rounded(fit(still('settings-system'), width=900), 14), 'sync')
-
-
-def typing_scene(widget, paper):
-    """A text editor with the widget faded over the line being typed."""
-    light = sum(paper) > 450
-    bg, fg, dim = ((250, 249, 246), (60, 62, 72), (190, 190, 196)) if light else ((30, 31, 40), (205, 208, 220), (80, 82, 96))
-    w, h = 900, 560
-    scene = Image.new('RGBA', (w, h), bg)
-    draw = ImageDraw.Draw(scene)
-    lines = [(0.55, 0.0), (0.9, 0.0), (0.4, 0.0), (0.7, 0.0), (0.62, 0.0), (0.3, 0.0), (0.5, 0.0)]
-    y = 60
-    for frac, _ in lines:
-        draw.rounded_rectangle([60, y, 60 + int((w - 120) * frac), y + 14], 7, fill=dim)
-        y += 44
-    caret_x, caret_y = 60 + int((w - 120) * 0.9) + 8, 60 + 44 - 6
-    draw.rectangle([caret_x, caret_y, caret_x + 3, caret_y + 26], fill=ACCENT)
-    faded = scaled(widget, 0.5)
-    faded.putalpha(faded.getchannel('A').point(lambda v: int(v * 0.4)))
-    scene.alpha_composite(faded, (w - faded.width - 50, 50))
-    return rounded(scene, 14)
 
 
 # ---- main ------------------------------------------------------------------

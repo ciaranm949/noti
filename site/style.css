@@ -232,6 +232,10 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink); font: 
 .lead { color: var(--dim); font-size: 1.0625rem; margin: 0; }
 
 .panel { max-width: 46rem; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem; align-items: start; }
+.col h3 { margin: 0 0 6px; font-size: 1.125rem; }
+.col-lead { margin: 0 0 1.25rem; color: var(--dim); font-size: 0.9375rem; }
+@media (max-width: 56rem) { .cols { grid-template-columns: 1fr; } }
 .panel[hidden] { display: none; }
 .panel > p { margin-top: 14px; color: var(--dim); font-size: 0.9375rem; }
 .no-js .chips[role="tablist"] { display: none; }

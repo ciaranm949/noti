@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Noti: a small widget for what needs your attention</title>
+<title>Noti: Streamline your notifications</title>
 <meta name="description" content="Noti is a small widget for the corner of your screen. It shows unread Teams and Outlook, your next meeting, coding agents, builds, pull requests and tasks. Free and open source, for macOS, Windows and Linux.">
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="noti.svg" type="image/svg+xml">
@@ -22,9 +22,8 @@
     <a class="brand" href="./"><img src="noti.svg" width="26" height="26" alt=""><span>Noti</span></a>
     <nav aria-label="Main">
       <a href="#install">Install</a>
-      <a href="#integrations">Integrations</a>
       <a href="#features">Features</a>
-      <a href="#themes">Themes</a>
+      <a href="#integrations">Integrations</a>
       <a href="#privacy">Privacy</a>
     </nav>
     <div class="bar-end">
@@ -38,8 +37,8 @@
 
 <section class="hero wrap" aria-labelledby="hero-h">
   <div class="hero-text">
-    <h1 id="hero-h">What needs your attention, in one corner of the screen.</h1>
-    <p class="lede">Noti is a small widget that sits on top of your windows. It counts unread Teams and Outlook, counts down to your next meeting, and shows whether your coding agents, builds and pull requests are running, waiting for you or done.</p>
+    <h1 id="hero-h">Streamline your notifications</h1>
+    <p class="lede">One small widget that stays on top of your windows. See your unread Teams and Outlook, your next meeting, and the coding agents, builds and pull requests that are running, waiting for you or done, without checking five apps.</p>
     <div class="quick card">
       <div class="quick-head"><span class="label" data-quick-label>Install on macOS</span><a class="other" href="#install">Other systems</a></div>
       <div class="cmd"><code id="quick-cmd">curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh</code><button type="button" class="button primary" data-copy="quick-cmd">Copy</button></div>
@@ -97,9 +96,10 @@
   <div class="section-head">
     <h2 id="install-h">Install Noti</h2>
     <p class="lead">One command downloads the latest release, checks it against the published checksums and installs it. The first time Noti starts, a welcome window helps you connect your agents and apps.</p>
-    <p>To connect web apps, <a href="#browser-addons">install the add-on for your browser</a> too.</p>
   </div>
 
+  <div class="cols">
+  <div class="col" id="app-col">
   <div class="chips" id="app-tabs" role="tablist" aria-label="System">
     <button type="button" class="chip" role="tab" id="t-macos" data-panel="p-macos" aria-controls="p-macos" aria-selected="true">macOS</button>
     <button type="button" class="chip" role="tab" id="t-windows" data-panel="p-windows" aria-controls="p-windows" aria-selected="false" tabindex="-1">Windows</button>
@@ -139,14 +139,10 @@
   </div>
 
   <p class="release" data-release>Every build is on the <a href="https://github.com/ciaranm949/noti/releases/latest">releases page</a>, with a SHA256SUMS file.</p>
-</section>
-
-<section class="section wrap" id="browser-addons" aria-labelledby="browser-addons-h">
-  <div class="section-head">
-    <h2 id="browser-addons-h">Browser add-ons</h2>
-    <p class="lead">Noti needs a browser add-on to show unread counts, calls and meetings from supported web apps. Install the add-on for Chrome or Firefox separately from Noti.</p>
   </div>
-
+  <div class="col" id="browser-addons" aria-labelledby="browser-addons-h">
+    <h3 id="browser-addons-h">Browser add-ons</h3>
+    <p class="col-lead">Noti needs a browser add-on to show unread counts, calls and meetings from supported web apps. Install it for Chrome or Firefox separately from Noti.</p>
   <div class="chips" id="browser-tabs" role="tablist" aria-label="Browser">
     <button type="button" class="chip" role="tab" id="t-chrome" data-panel="p-chrome" aria-controls="p-chrome" aria-selected="true">Chrome</button>
     <button type="button" class="chip" role="tab" id="t-firefox" data-panel="p-firefox" aria-controls="p-firefox" aria-selected="false" tabindex="-1">Firefox</button>
@@ -165,7 +161,77 @@
   <div class="panel" id="p-firefox" role="tabpanel" aria-labelledby="t-firefox">
     <p>Noti for Firefox is on Mozilla Add-ons, and Firefox keeps it up to date. The listing is awaiting review, so it is not there yet. Use Noti with Chrome in the meantime.</p>
   </div>
+  </div>
+  </div>
+</section>
 
+<section class="section wrap" id="features" aria-labelledby="features-h">
+  <div class="section-head">
+    <h2 id="features-h">How it behaves</h2>
+    <p class="lead">The widget stays small and quiet until something needs you, and keeps out of the way of your work.</p>
+  </div>
+
+  <div class="features">
+    <article class="feature wide">
+      <div class="feature-text">
+        <h3>Four layouts</h3>
+        <p>Standard lists every row. Compact is a row of icons with counts, and strip is a slimmer bar. System tray puts Noti in the tray: click the icon to open the rows under it, and they open by themselves when a call comes in.</p>
+      </div>
+      <figure class="media"><img data-light="img/layouts.png" data-dark="img/layouts-dark.png" src="img/layouts-dark.png" width="892" height="207" loading="lazy" alt="Two layouts, one above the other: compact, a long bar of icons with counts, and strip, a slightly shorter bar."></figure>
+    </article>
+
+    <article class="feature">
+      <div class="feature-text">
+        <h3>Calls</h3>
+        <p>An incoming Teams call takes over its row with the caller's name and a pulsing green border, even when the widget is hidden. One click brings the call forward. WhatsApp and FaceTime calls work the same way.</p>
+      </div>
+      <figure class="media"><img data-light="img/call.gif" data-dark="img/call-dark.gif" src="img/call-dark.gif" width="488" height="412" loading="lazy" alt="The Teams row turns into a call from Jordan Lee with a green pulsing border, then the call is answered."></figure>
+    </article>
+
+    <article class="feature">
+      <div class="feature-text">
+        <h3>Sessions, one click away</h3>
+        <p>Click a row to open its list: each Claude Code or Codex session with its folder and state, each pull request with its checks. Click an item to go to it. Noti connects to the agents with their own hooks and needs nothing else installed.</p>
+      </div>
+      <figure class="media"><img data-light="img/list.gif" data-dark="img/list-dark.gif" src="img/list-dark.gif" width="488" height="564" loading="lazy" alt="The Claude row is clicked and opens a list of sessions marked waiting, done and running, then closes."></figure>
+    </article>
+
+    <article class="feature">
+      <div class="feature-text">
+        <h3>Click through and auto hide</h3>
+        <p>Click through lets clicks pass to the window underneath, and the widget fades while the pointer is over it. Auto hide slides it to the nearest screen edge, leaves a thin sliver that glows when something new arrives, and brings it back when the pointer touches it. A fullscreen video or game hides the widget until you leave fullscreen.</p>
+      </div>
+      <figure class="media"><img data-light="img/click-through.gif" data-dark="img/click-through-dark.gif" src="img/click-through-dark.gif" width="488" height="412" loading="lazy" alt="The widget fades as the pointer moves over it, with a window visible through it."></figure>
+    </article>
+
+    <article class="feature">
+      <div class="feature-text">
+        <h3>Weather</h3>
+        <p>The temperature where you are sits at the top, with the chance of rain, the high and the low taking turns beside it. Open-Meteo receives the place name you type to find it, then only its coordinates.</p>
+      </div>
+      <figure class="media"><img data-light="img/weather.gif" data-dark="img/weather-dark.gif" src="img/weather-dark.gif" width="448" height="381" loading="lazy" alt="The weather row for Dublin changing its detail between rain, high and low."></figure>
+    </article>
+
+    <article class="feature text-only">
+      <h3>Out of the way while you type</h3>
+      <p>When the text cursor you are typing with goes behind the widget, the widget fades and lets clicks through. It comes back half a second after the cursor moves on, or as soon as you move the pointer. A call, an open list or a drag keeps it in view.</p>
+    </article>
+
+    <article class="feature text-only">
+      <h3>Your multiplexer</h3>
+      <p>If you run agents in herdr, Orca, agent-deck, cmux or Rex, pick it in Settings or let Noti find it. Its agents get an Agents row, and a session open there shows once, in that row.</p>
+    </article>
+
+    <article class="feature text-only">
+      <h3>Quiet when you need quiet</h3>
+      <p>Do not disturb, on a schedule if you like, and quiet hours. Snooze one row until tomorrow. Choose what each row may alert you about, get a daily digest, and use keyboard shortcuts to hide the widget or turn on Do not disturb.</p>
+    </article>
+
+    <article class="feature text-only">
+      <h3>The same on every computer</h3>
+      <p>Export your settings to a file locked with a password, and import it on another Mac, Windows PC or GNOME desktop. Tokens and sign ins are left out unless you ask for them.</p>
+    </article>
+  </div>
 </section>
 
 <section class="section wrap" id="integrations" aria-labelledby="integrations-h">
@@ -271,84 +337,6 @@
 <!-- integrations:end -->
   </div>
   <p class="none" data-none hidden>No integration matches. <a href="https://github.com/ciaranm949/noti/issues">Ask for one</a>.</p>
-</section>
-
-<section class="section wrap" id="features" aria-labelledby="features-h">
-  <div class="section-head">
-    <h2 id="features-h">How it behaves</h2>
-    <p class="lead">The widget stays small and quiet until something needs you, and keeps out of the way of your work.</p>
-  </div>
-
-  <div class="features">
-    <article class="feature wide">
-      <div class="feature-text">
-        <h3>Four layouts</h3>
-        <p>Standard lists every row. Compact is a row of icons with counts, and strip is a slimmer bar. System tray puts Noti in the tray: click the icon to open the rows under it, and they open by themselves when a call comes in.</p>
-      </div>
-      <figure class="media"><img data-light="img/layouts.png" data-dark="img/layouts-dark.png" src="img/layouts-dark.png" width="892" height="207" loading="lazy" alt="Two layouts, one above the other: compact, a long bar of icons with counts, and strip, a slightly shorter bar."></figure>
-    </article>
-
-    <article class="feature">
-      <div class="feature-text">
-        <h3>Calls</h3>
-        <p>An incoming Teams call takes over its row with the caller's name and a pulsing green border, even when the widget is hidden. One click brings the call forward. WhatsApp and FaceTime calls work the same way.</p>
-      </div>
-      <figure class="media"><img data-light="img/call.gif" data-dark="img/call-dark.gif" src="img/call-dark.gif" width="488" height="412" loading="lazy" alt="The Teams row turns into a call from Jordan Lee with a green pulsing border, then the call is answered."></figure>
-    </article>
-
-    <article class="feature">
-      <div class="feature-text">
-        <h3>Sessions, one click away</h3>
-        <p>Click a row to open its list: each Claude Code or Codex session with its folder and state, each pull request with its checks. Click an item to go to it. Noti connects to the agents with their own hooks and needs nothing else installed.</p>
-      </div>
-      <figure class="media"><img data-light="img/list.gif" data-dark="img/list-dark.gif" src="img/list-dark.gif" width="488" height="564" loading="lazy" alt="The Claude row is clicked and opens a list of sessions marked waiting, done and running, then closes."></figure>
-    </article>
-
-    <article class="feature">
-      <div class="feature-text">
-        <h3>Click through and auto hide</h3>
-        <p>Click through lets clicks pass to the window underneath, and the widget fades while the pointer is over it. Auto hide slides it to the nearest screen edge, leaves a thin sliver that glows when something new arrives, and brings it back when the pointer touches it. A fullscreen video or game hides the widget until you leave fullscreen.</p>
-      </div>
-      <figure class="media"><img data-light="img/click-through.gif" data-dark="img/click-through-dark.gif" src="img/click-through-dark.gif" width="488" height="412" loading="lazy" alt="The widget fades as the pointer moves over it, with a window visible through it."></figure>
-    </article>
-
-    <article class="feature">
-      <div class="feature-text">
-        <h3>Weather</h3>
-        <p>The temperature where you are sits at the top, with the chance of rain, the high and the low taking turns beside it. Open-Meteo receives the place name you type to find it, then only its coordinates.</p>
-      </div>
-      <figure class="media"><img data-light="img/weather.gif" data-dark="img/weather-dark.gif" src="img/weather-dark.gif" width="448" height="381" loading="lazy" alt="The weather row for Dublin changing its detail between rain, high and low."></figure>
-    </article>
-
-    <article class="feature text-only">
-      <h3>Out of the way while you type</h3>
-      <p>When the text cursor you are typing with goes behind the widget, the widget fades and lets clicks through. It comes back half a second after the cursor moves on, or as soon as you move the pointer. A call, an open list or a drag keeps it in view.</p>
-    </article>
-
-    <article class="feature text-only">
-      <h3>Your multiplexer</h3>
-      <p>If you run agents in herdr, Orca, agent-deck, cmux or Rex, pick it in Settings or let Noti find it. Its agents get an Agents row, and a session open there shows once, in that row.</p>
-    </article>
-
-    <article class="feature text-only">
-      <h3>Quiet when you need quiet</h3>
-      <p>Do not disturb, on a schedule if you like, and quiet hours. Snooze one row until tomorrow. Choose what each row may alert you about, get a daily digest, and use keyboard shortcuts to hide the widget or turn on Do not disturb.</p>
-    </article>
-
-    <article class="feature text-only">
-      <h3>The same on every computer</h3>
-      <p>Export your settings to a file locked with a password, and import it on another Mac, Windows PC or GNOME desktop. Tokens and sign ins are left out unless you ask for them.</p>
-    </article>
-  </div>
-</section>
-
-<section class="section wrap" id="themes" aria-labelledby="themes-h">
-  <div class="section-head">
-    <h2 id="themes-h"><span data-themes>16</span> themes</h2>
-    <p class="lead">Point at a theme to see it on this page, and click to keep it. The app works the same way in Settings, Appearance, where you can also set the opacity and the border colour.</p>
-  </div>
-  <div class="themes" data-themes-grid role="group" aria-label="Theme"></div>
-  <p class="theme-note"><button type="button" class="link" data-theme-reset>Follow my system's light or dark setting</button></p>
 </section>
 
 <section class="section wrap" id="privacy" aria-labelledby="privacy-h">

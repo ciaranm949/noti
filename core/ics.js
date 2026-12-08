@@ -434,7 +434,8 @@ export function eventsBetween(text, from, to) {
             const s = new Date(startUtc);
             end = new Date(s.getFullYear(), s.getMonth(), s.getDate() + basics.days).getTime();
         }
-        if (end > from && startUtc < to && out.length < MAX_EVENTS) {
+        const overlaps = end === startUtc ? startUtc >= from : end > from;
+        if (overlaps && startUtc < to && out.length < MAX_EVENTS) {
             const {start: _s, duration: _d, days: _n, ...rest} = basics;
             out.push({...rest, start: startUtc, end});
         }
@@ -468,7 +469,8 @@ export function eventsBetween(text, from, to) {
             }
         }
         let n = 0;
-        for (const fields of occurrences(basics.start, rule, from, budget)) {
+        const lookback = basics.allDay ? basics.days * DAY_MS : basics.duration;
+        for (const fields of occurrences(basics.start, rule, from - Math.max(0, lookback), budget)) {
             // All day occurrences start at local midnight, like a single all day event.
             const startUtc = fields.date ? new Date(fields.y, fields.mo - 1, fields.d).getTime()
                 : basics.start.fields.utc ? fieldsToUtcGuess(fields) : toUtc(fields, basics.start.resolver);

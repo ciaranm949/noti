@@ -575,6 +575,9 @@ def main():
         send_job({**base, 'status': 'working', 'detail': args.detail or ''})
         try:
             code = subprocess.call(argv)
+            if code < 0:
+                # subprocess reports a signal as a negative number. Shells use 128 + signal.
+                code = 128 - code
         except OSError as e:
             print(f'noti: {e}', file=sys.stderr)
             code = 127

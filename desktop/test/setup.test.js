@@ -1,10 +1,24 @@
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import {setShell} from '../lib/setup.js';
+import {copyAppImageCli, setShell} from '../lib/setup.js';
+import {sandbox} from './support.js';
+
+test('the AppImage CLI runs outside the mount with the shipped modules', t => {
+    const box = sandbox();
+    t.after(box.restore);
+    const destination = path.join(box.data, 'cli');
+    const oldShell = path.join(destination, 'shared', 'shell');
+    fs.mkdirSync(oldShell, {recursive: true});
+    copyAppImageCli(path.join(import.meta.dirname, '..'), destination);
+    assert.equal(fs.existsSync(oldShell), false);
+    const status = execFileSync(process.execPath, [path.join(destination, 'cli.js'), 'setup', 'status'], {encoding: 'utf8'});
+    assert.deepEqual(JSON.parse(status).claude, {installed: false, connected: false});
+});
 
 test('a PowerShell profile that held only the hook is removed, with no backup', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'noti-setup-'));

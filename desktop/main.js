@@ -19,12 +19,13 @@ import {Agents} from './lib/agents.js';
 import {Herdr} from './lib/herdr.js';
 import {Multiplexer} from './lib/multiplexers.js';
 import {MULTIPLEXER_CHOICES, chosenMultiplexer, effectiveMultiplexerSetting, multiplexersFor} from './shared/core/multiplexers.js';
-import {currentShell, ghToken, shellInstalled} from './lib/setup.js';
+import {copyAppImageCli, currentShell, ghToken, shellInstalled} from './lib/setup.js';
 import {Model, PORT} from './lib/model.js';
 import {Server} from './lib/server.js';
 import {DEFAULT_SETTINGS, SHORTCUTS, Settings} from './lib/settings.js';
 import {PLACEMENT_SETTINGS, fetchText, pressTarget, run, sampleFlag, which, widgetBounds, widgetSize, writePrivate} from './lib/util.js';
 import {windowColors} from './lib/windowcolors.js';
+import {macUpdateScript} from './lib/update.js';
 import {brandColor, iconFor} from './shared/core/brands.js';
 import {CHROME_STORE_URL, DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
 import {HOOK_APPS, HOOK_APP_KEYS} from './shared/core/hooks.js';
@@ -1969,13 +1970,7 @@ class NotiApp {
         const gone = `[ -x "${binary}" ] || exit 0\n`;
         if (process.env.APPIMAGE) {
             const source = app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked') : here;
-            fs.mkdirSync(path.join(this.dir, 'cli'), {recursive: true});
-            fs.copyFileSync(path.join(source, 'cli.js'), this.cliScript());
-            fs.rmSync(path.join(this.dir, 'cli', 'shared'), {recursive: true, force: true});
-            fs.rmSync(path.join(this.dir, 'cli', 'lib'), {recursive: true, force: true});
-            for (const folder of [['shared', 'core'], ['shared', 'shell'], ['lib']])
-                fs.cpSync(path.join(source, ...folder), path.join(this.dir, 'cli', ...folder), {recursive: true});
-            fs.writeFileSync(path.join(this.dir, 'cli', 'package.json'), '{"type": "module"}\n');
+            copyAppImageCli(source, path.dirname(this.cliScript()));
             fs.writeFileSync(launcher, `#!/bin/sh\n${gone}ELECTRON_RUN_AS_NODE=1 exec ${startCommand({sandbox: false})} "${this.cliScript()}" "$@"\n`, {mode: 0o755});
         } else if (isWindows) {
             // A percent sign in a path would be read as a variable by cmd.
@@ -2158,12 +2153,7 @@ class NotiApp {
                 const fresh = path.join(folder, 'Noti.app');
                 if (!fs.existsSync(path.join(fresh, 'Contents', 'MacOS')))
                     throw new Error('the update does not contain Noti.app');
-                const q = p => `'${p.replace(/'/g, "'\\''")}'`;
-                // The old app is kept until the new one is in place, and put back if the move fails.
-                const script = `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done; ` +
-                    `if mv ${q(bundle)} ${q(`${bundle}.old`)} && mv ${q(fresh)} ${q(bundle)}; then open ${q(bundle)}; rm -rf ${q(`${bundle}.old`)}; ` +
-                    `else if [ -e ${q(`${bundle}.old`)} ]; then rm -rf ${q(bundle)}; mv ${q(`${bundle}.old`)} ${q(bundle)}; fi; open ${q(bundle)}; fi; rm -rf ${q(folder)}`;
-                spawn('/bin/sh', ['-c', script], {detached: true, stdio: 'ignore'}).unref();
+                spawn('/bin/sh', ['-c', macUpdateScript, 'noti-update', String(process.pid), bundle, fresh, folder], {detached: true, stdio: 'ignore'}).unref();
             }
             app.quit();
         } catch (e) {

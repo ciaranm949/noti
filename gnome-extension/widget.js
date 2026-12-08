@@ -156,6 +156,7 @@ const RING_PULSE_MS = 650;
 const CALL_QUIET_SECONDS = 5;
 // Rows that can ring, in the order a call is looked for.
 const CALL_KEYS = ['teams', 'whatsapp'];
+const BROWSER_WINDOW = /chrome|chromium|firefox/i;
 
 
 // Runs a command and returns its output. With a timeout, the process is
@@ -1735,7 +1736,7 @@ export default class NotiWidget {
     _raiseTeams(key = 'teams') {
         const raise = () => {
             const win = global.get_window_actors().map(a => a.meta_window).find(w =>
-                /chrome|chromium/i.test(w.get_wm_class() ?? '') && SOURCES[key].match.test(w.get_title() ?? ''));
+                BROWSER_WINDOW.test(w.get_wm_class() ?? '') && SOURCES[key].match.test(w.get_title() ?? ''));
             if (win)
                 Main.activateWindow(win);
             return GLib.SOURCE_REMOVE;
@@ -2858,13 +2859,19 @@ export default class NotiWidget {
     // shown twice.
     async _updateHooks() {
         for (const app of Object.keys(HOOK_PATHS)) {
+            if (this._cancellable.is_cancelled())
+                return;
             if (!this._hooksOutdated[app])
                 continue;
             try {
                 await run(this._cliArgv('connect', app), this._cancellable, 20);
+                if (this._cancellable.is_cancelled())
+                    return;
                 if (app === 'codex')
                     this._notify('Noti updated its Codex hook', 'Codex asks you to approve it the next time it starts.');
             } catch (e) {
+                if (this._cancellable.is_cancelled())
+                    return;
                 console.error(`noti: updating the ${app} hook: ${e.message}`);
             }
         }
@@ -2893,12 +2900,16 @@ export default class NotiWidget {
     async _connectHooks(app) {
         try {
             await run(this._cliArgv('connect', app), this._cancellable, 20);
+            if (this._cancellable.is_cancelled())
+                return;
             this._checkHooks();
             const name = HOOK_NAMES[app];
             this._notify(`${name} connected`, app === 'codex'
                 ? 'Codex asks you to approve the new hook the next time it starts. The ChatGPT app reports through the same hooks.'
                 : `New ${name} sessions report to Noti.`);
         } catch (e) {
+            if (this._cancellable.is_cancelled())
+                return;
             this._notify(`Could not connect ${HOOK_NAMES[app]}`, e.message);
         }
         this._refresh();
@@ -4774,7 +4785,7 @@ export default class NotiWidget {
         let chrome = false;
         for (const actor of global.get_window_actors()) {
             const win = actor.meta_window;
-            if (/chrome/i.test(win.get_wm_class() ?? ''))
+            if (BROWSER_WINDOW.test(win.get_wm_class() ?? ''))
                 chrome = true;
             const title = win.get_title() ?? '';
             const badge = title.match(/\((\d+)\)/);

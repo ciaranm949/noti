@@ -128,13 +128,14 @@
 
   <div class="panel" id="p-linux" role="tabpanel" aria-labelledby="t-linux">
     <div class="card">
-      <div class="field stack"><div class="label">In a terminal<small>x86_64 and arm64. It picks the right build for your desktop: the GNOME extension on GNOME, the app elsewhere.</small></div>
+      <div class="field stack"><div class="label">In a terminal<small>x86_64 and arm64. The installer tries the extension on GNOME Shell 46–50 and can fall back to the desktop app. Other desktops use the app.</small></div>
         <div class="cmd"><code id="c-linux">curl -fsSL https://ciaranm949.github.io/noti/install.sh | sh</code><button type="button" class="button primary" data-copy="c-linux">Copy</button></div></div>
       <div class="field"><div class="label">AppImage, x86_64<small class="fname">Noti-VERSION-linux-x86_64.AppImage</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-x86_64.AppImage">Download</a></div>
       <div class="field"><div class="label">AppImage, arm64<small class="fname">Noti-VERSION-linux-arm64.AppImage</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-arm64.AppImage">Download</a></div>
       <div class="field"><div class="label">Debian package, amd64<small class="fname">Noti-VERSION-linux-amd64.deb</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-amd64.deb">Download</a></div>
       <div class="field"><div class="label">Debian package, arm64<small class="fname">Noti-VERSION-linux-arm64.deb</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="-linux-arm64.deb">Download</a></div>
     </div>
+    <p>To install the GNOME extension by hand, follow the <a href="https://github.com/ciaranm949/noti#gnome-extension">manual installation steps</a>.</p>
   </div>
 
   <p class="release" data-release>Every build is on the <a href="https://github.com/ciaranm949/noti/releases/latest">releases page</a>, with a SHA256SUMS file.</p>
@@ -153,14 +154,14 @@
     <div class="card">
       <div class="field"><div class="label">Noti for Chrome<small class="fname">Chrome Web Store</small></div><span class="fsize"></span><a class="button" href="https://chromewebstore.google.com/detail/noti-for-chrome/ollnjdlhjbpblgkdhgmbcjlnglibhpnj">Add to Chrome</a></div>
     </div>
-    <p>The extension lets Noti read Teams, Outlook, Gmail, Slack, Discord, WhatsApp Web and Telegram Web in Chrome. Without it Noti still reads the Teams and Outlook desktop apps. It sends what it reads only to Noti on 127.0.0.1.</p>
+    <p>The extension lets Noti read Teams, Outlook, Gmail, Slack, Discord, WhatsApp Web and Telegram Web in Chrome. Noti can also read Teams and Outlook desktop badges on Windows and macOS. The GNOME extension can detect their desktop notifications. Chrome sends its readings only to Noti on this computer.</p>
   </div>
 
   <div class="panel" id="p-firefox" role="tabpanel" aria-labelledby="t-firefox">
     <div class="card">
-      <div class="field"><div class="label">Noti for Firefox<small class="fname">noti-firefox-extension.zip</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="noti-firefox-extension.zip">Download</a></div>
+      <div class="field"><div class="label">Noti for Firefox testing build<small class="fname">noti-firefox-extension.zip</small></div><span class="fsize"></span><a class="button" href="https://github.com/ciaranm949/noti/releases/latest" data-asset="noti-firefox-extension.zip">Download</a></div>
     </div>
-    <p>The Mozilla Add-ons listing is awaiting review, so for now this is a direct download from the latest release.</p>
+    <p>This unsigned ZIP requires Firefox 140 or later. To try it temporarily, open <code>about:debugging</code>, choose <strong>This Firefox</strong>, then <strong>Load Temporary Add-on</strong> and select the ZIP. Firefox removes it when you restart the browser.</p>
   </div>
   </div>
   </div>
@@ -249,11 +250,11 @@
       <ul class="cards">
       <li class="integration" data-category="chat" data-words="microsoft teams microsoft office 365 chat call mentions"><span class="tile"><span class="glyph" style="--icon:url(icons/teams.svg)"></span></span><span class="body"><span class="title"><span>Microsoft Teams</span></span><span class="about">Unread chats and mentions, and incoming calls with the caller's name.</span></span></li>
       <li class="integration" data-category="chat" data-words="outlook microsoft office 365 email mail inbox hotmail"><span class="tile"><span class="glyph" style="--icon:url(icons/outlook.svg)"></span></span><span class="body"><span class="title"><span>Outlook</span></span><span class="about">Unread mail in Outlook, and your Outlook calendar for meetings.</span></span></li>
-      <li class="integration" data-category="chat" data-words="gmail google email mail inbox"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-gmail.svg)"></span></span><span class="body"><span class="title"><span>Gmail</span></span><span class="about">Unread mail in a Gmail tab. Through the Chrome extension.</span></span></li>
-      <li class="integration" data-category="chat" data-words="slack chat messages channels"><span class="tile"><span class="glyph" style="--icon:url(icons/chat.svg)"></span></span><span class="body"><span class="title"><span>Slack</span></span><span class="about">Unread messages in a Slack tab. Through the Chrome extension.</span></span></li>
-      <li class="integration" data-category="chat" data-words="discord chat messages servers"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-discord.svg)"></span></span><span class="body"><span class="title"><span>Discord</span></span><span class="about">Unread messages in a Discord tab. Through the Chrome extension.</span></span></li>
-      <li class="integration" data-category="chat" data-words="whatsapp chat messages phone calls voice video"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-whatsapp.svg)"></span></span><span class="body"><span class="title"><span>WhatsApp</span></span><span class="about">Unread chats and incoming calls, from WhatsApp Web in Chrome or the WhatsApp app.</span></span></li>
-      <li class="integration" data-category="chat" data-words="telegram chat messages"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-telegram.svg)"></span></span><span class="body"><span class="title"><span>Telegram</span></span><span class="about">Unread chats in Telegram Web. Through the Chrome extension.</span></span></li>
+      <li class="integration" data-category="chat" data-words="gmail google email mail inbox"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-gmail.svg)"></span></span><span class="body"><span class="title"><span>Gmail</span></span><span class="about">Unread mail in a Gmail tab. Through the Chrome or Firefox add-on.</span></span></li>
+      <li class="integration" data-category="chat" data-words="slack chat messages channels"><span class="tile"><span class="glyph" style="--icon:url(icons/chat.svg)"></span></span><span class="body"><span class="title"><span>Slack</span></span><span class="about">Unread messages in a Slack tab. Through the Chrome or Firefox add-on.</span></span></li>
+      <li class="integration" data-category="chat" data-words="discord chat messages servers"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-discord.svg)"></span></span><span class="body"><span class="title"><span>Discord</span></span><span class="about">Unread messages in a Discord tab. Through the Chrome or Firefox add-on.</span></span></li>
+      <li class="integration" data-category="chat" data-words="whatsapp chat messages phone calls voice video"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-whatsapp.svg)"></span></span><span class="body"><span class="title"><span>WhatsApp</span></span><span class="about">Unread chats and incoming calls from WhatsApp Web in Chrome or Firefox, or from the WhatsApp app.</span></span></li>
+      <li class="integration" data-category="chat" data-words="telegram chat messages"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-telegram.svg)"></span></span><span class="body"><span class="title"><span>Telegram</span></span><span class="about">Unread chats in Telegram Web. Through the Chrome or Firefox add-on.</span></span></li>
       <li class="integration" data-category="chat" data-words="messages imessage sms texts apple chat"><span class="tile"><span class="glyph" style="--icon:url(icons/brand-imessage.svg)"></span></span><span class="body"><span class="title"><span>Messages</span><span class="pill">macOS</span></span><span class="about">Unread iMessages and texts, from the Messages app.</span></span></li>
       <li class="integration" data-category="chat" data-words="facetime calls phone video audio apple iphone"><span class="tile"><span class="glyph" style="--icon:url(icons/call.svg)"></span></span><span class="body"><span class="title"><span>FaceTime</span><span class="pill">macOS</span></span><span class="about">Incoming FaceTime and iPhone calls with the caller's name, and missed calls.</span></span></li>
       <li class="integration" data-category="chat" data-words="app badges signal dock taskbar badge notifications desktop apps"><span class="tile"><span class="glyph" style="--icon:url(icons/apps.svg)"></span></span><span class="body"><span class="title"><span>App badges</span><span class="pill">macOS, Windows, GNOME</span></span><span class="about">The unread badge of any other app, such as Signal or a mail app.</span></span></li>
@@ -334,7 +335,7 @@
     <h2 id="privacy-h">Privacy</h2>
   </div>
   <div class="guide wide">
-    <p>Noti runs on your computer and talks directly to the services you set up. The only other requests it makes are to Open-Meteo for the weather, with the place name you type and then its coordinates, and to GitHub to check for new releases of the desktop app, which needs a GitHub token. The Chrome extension sends what it reads only to Noti on 127.0.0.1. Tokens are kept in a file only you can read. There is no account, no analytics and no tracking.</p>
+    <p>Noti runs on your computer and talks directly to the services you set up. It uses Open-Meteo for weather and GitHub to check for updates. The Chrome and Firefox add-ons send their readings only to Noti on this computer. If you enable web Media, the add-on can fetch artwork from the media provider. Noti has no account, analytics or tracking.</p>
     <p><a href="privacy.html">Read the privacy policy</a></p>
   </div>
 </section>

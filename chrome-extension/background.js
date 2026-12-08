@@ -140,7 +140,7 @@ async function report() {
         // The widget is not running, or is too old to reply. Try again later.
         return;
     }
-    await runCommand(reply ?? {});
+    await runCommand(reply ?? {}).catch(() => {});
     await updateIfOutdated(reply?.version);
     connect();
 }
@@ -155,7 +155,7 @@ async function runCommand(command) {
         const {tab, command: action} = command.media;
         const reading = (await loadReadings())[tab]?.media;
         const current = await extensionApi.tabs.get(tab).catch(() => null);
-        if (reading?.url === current?.url && Date.now() - reading.at <= MEDIA_STALE_MS)
+        if (reading && current && reading.url === current.url && Date.now() - reading.at <= MEDIA_STALE_MS)
             await extensionApi.tabs.sendMessage(tab, {mediaCommand: action}).catch(() => {});
     }
     if (command.focusCall) {
@@ -208,21 +208,23 @@ let socket = null;
 function connect() {
     if (socket && socket.readyState <= WebSocket.OPEN)
         return;
+    let connection;
     try {
-        socket = new WebSocket(EVENTS);
+        connection = new WebSocket(EVENTS);
     } catch (_e) {
-        socket = null;
         return;
     }
-    socket.onmessage = event => {
+    socket = connection;
+    connection.onmessage = async event => {
         try {
-            runCommand(JSON.parse(event.data));
+            await runCommand(JSON.parse(event.data));
         } catch (_e) {
-            // Ignore anything that is not a command.
+            // A command can arrive after the target tab or window has closed.
         }
     };
-    socket.onclose = () => {
-        socket = null;
+    connection.onclose = () => {
+        if (socket === connection)
+            socket = null;
     };
 }
 

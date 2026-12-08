@@ -14,7 +14,7 @@ export const CATEGORIES = [
     {key: 'everyday', name: 'Everyday'},
 ];
 
-const CHROME = 'Through the Chrome extension.';
+const BROWSER_ADDON = 'Through the Chrome or Firefox add-on.';
 
 export const CATALOG = [
     {key: 'teams', page: 'teams', name: 'Microsoft Teams', icon: 'teams', category: 'chat',
@@ -22,15 +22,15 @@ export const CATALOG = [
     {key: 'outlook', page: 'outlook', name: 'Outlook', icon: 'outlook', category: 'chat',
         about: 'Unread mail in Outlook, and your Outlook calendar for meetings.', words: 'microsoft office 365 email mail inbox hotmail'},
     {key: 'gmail', page: 'gmail', name: 'Gmail', icon: 'mail', category: 'chat',
-        about: `Unread mail in a Gmail tab. ${CHROME}`, words: 'google email mail inbox'},
+        about: `Unread mail in a Gmail tab. ${BROWSER_ADDON}`, words: 'google email mail inbox'},
     {key: 'slack', page: 'slack', name: 'Slack', icon: 'chat', category: 'chat',
-        about: `Unread messages in a Slack tab. ${CHROME}`, words: 'chat messages channels'},
+        about: `Unread messages in a Slack tab. ${BROWSER_ADDON}`, words: 'chat messages channels'},
     {key: 'discord', page: 'discord', name: 'Discord', icon: 'chat', category: 'chat',
-        about: `Unread messages in a Discord tab. ${CHROME}`, words: 'chat messages servers'},
+        about: `Unread messages in a Discord tab. ${BROWSER_ADDON}`, words: 'chat messages servers'},
     {key: 'whatsapp', page: 'whatsapp', name: 'WhatsApp', icon: 'chat', category: 'chat',
-        about: 'Unread chats and incoming calls, from WhatsApp Web in Chrome or the WhatsApp app.', words: 'chat messages phone calls voice video'},
+        about: 'Unread chats and incoming calls from WhatsApp Web in Chrome or Firefox, or from the WhatsApp app.', words: 'chat messages phone calls voice video'},
     {key: 'telegram', page: 'telegram', name: 'Telegram', icon: 'chat', category: 'chat',
-        about: `Unread chats in Telegram Web. ${CHROME}`, words: 'chat messages'},
+        about: `Unread chats in Telegram Web. ${BROWSER_ADDON}`, words: 'chat messages'},
     {key: 'imessage', page: 'imessage', name: 'Messages', icon: 'chat', category: 'chat', platforms: ['darwin'],
         about: 'Unread iMessages and texts, from the Messages app.', words: 'imessage sms texts apple chat'},
     {key: 'facetime', page: 'facetime', name: 'FaceTime', icon: 'call', category: 'chat', platforms: ['darwin'],

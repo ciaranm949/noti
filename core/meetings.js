@@ -23,16 +23,23 @@ export function joinLink(event) {
 // Meetings still to come or in progress before `until`, without all day
 // events, cancelled ones and duplicates from several sources.
 export function upcomingMeetings(events, now, until) {
-    const seen = new Set();
+    const seen = new Map();
     const list = [];
     for (const e of [...events].sort((a, b) => a.start - b.start)) {
-        if (e.allDay || e.cancelled || e.end <= now || e.start >= until)
+        const ended = e.end === e.start ? e.end < now : e.end <= now;
+        if (e.allDay || e.cancelled || ended || e.start >= until)
             continue;
         const key = `${e.title.toLowerCase()}|${e.start}`;
-        if (seen.has(key))
+        const join = joinLink(e);
+        const existing = seen.get(key);
+        if (existing) {
+            if (!existing.join)
+                existing.join = join;
             continue;
-        seen.add(key);
-        list.push({...e, join: joinLink(e)});
+        }
+        const meeting = {...e, join};
+        seen.set(key, meeting);
+        list.push(meeting);
     }
     return list;
 }

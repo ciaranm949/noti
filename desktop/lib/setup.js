@@ -7,6 +7,18 @@ import path from 'node:path';
 import {documentsFolder, hasBlock, shellPlan, withBlock, withoutBlock} from '../shared/core/shellsetup.js';
 import {run, which} from './util.js';
 
+// AppImage files disappear when the mount closes. Keep the unpacked CLI and
+// its runtime modules together in the data directory.
+export function copyAppImageCli(source, destination) {
+    fs.mkdirSync(destination, {recursive: true});
+    fs.copyFileSync(path.join(source, 'cli.js'), path.join(destination, 'cli.js'));
+    for (const folder of ['shared', 'lib'])
+        fs.rmSync(path.join(destination, folder), {recursive: true, force: true});
+    for (const folder of [['shared', 'core'], ['lib']])
+        fs.cpSync(path.join(source, ...folder), path.join(destination, ...folder), {recursive: true});
+    fs.writeFileSync(path.join(destination, 'package.json'), '{"type": "module"}\n');
+}
+
 // The shell's startup file, or null for an unsupported shell.
 export function currentShell(home = os.homedir(), env = process.env, platform = process.platform) {
     // Documents may be redirected to OneDrive. PowerShell 7 keeps its profile

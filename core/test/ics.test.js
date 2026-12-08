@@ -122,6 +122,27 @@ test('upcoming meetings, join links and the badge', () => {
 
 const feed = (...lines) => ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:t', 'SUMMARY:T', ...lines, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
 const day = text => new Date(text).getTime();
+
+test('long recurring events are included when they start before the window', () => {
+    const text = feed('DTSTART:20260101T090000Z', 'DURATION:P7D', 'RRULE:FREQ=DAILY');
+    const events = eventsBetween(text, day('2026-12-10'), day('2026-12-11'));
+    assert.equal(events.length, 8);
+    assert.equal(iso(events[0].start), '2026-12-03T09:00:00.000Z');
+});
+
+test('instant events on the lower boundary appear and duplicate meetings retain their join link', () => {
+    const now = day('2026-12-10T09:00:00Z');
+    const until = day('2026-12-11');
+    const text = feed('DTSTART:20261210T090000Z');
+    const [event] = eventsBetween(text, now, until);
+    assert.equal(event.start, now);
+    assert.equal(event.end, now);
+    assert.deepEqual(eventsBetween(text, now + 1, until), []);
+    const joinUrl = 'https://meet.google.com/abc-defg-hij';
+    const meetings = upcomingMeetings([event, {...event, joinUrl}], now, until);
+    assert.equal(meetings.length, 1);
+    assert.equal(meetings[0].join, joinUrl);
+});
 // Local calendar date of a start time, for all day events, which start at local midnight.
 const localDate = t => `${new Date(t).getFullYear()}-${String(new Date(t).getMonth() + 1).padStart(2, '0')}-${String(new Date(t).getDate()).padStart(2, '0')}`;
 

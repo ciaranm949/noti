@@ -139,125 +139,8 @@ extensionApi.runtime.onMessage.addListener(message => {
         openSection(message.open);
 });
 
-// Upcoming meetings from Outlook on the web, for Noti's meeting row. This
-// asks Outlook's own service for today's and tomorrow's calendar, the way
-// the Outlook calendar page does, using the signed in session.
-const CALENDAR_EVERY_MS = 10 * 60 * 1000;
-let meetings = null;
-let meetingsText = 'null';
-// After this many failed fetches in a row, such as after signing out, the
-// old meetings are dropped rather than shown as if they were current.
-const CALENDAR_FAILURES = 3;
-let calendarFailures = 0;
-
-// Outlook's service answers 401 to cookies alone: it wants the bearer token
-// the page itself holds, kept in the page's sign-in cache (MSAL) in local
-// storage. This reads the longest-lived unexpired token that covers the
-// calendar. It stays in this function: it is never logged or sent to Noti.
-function outlookToken() {
-    let best = null;
-    for (const storage of [localStorage, sessionStorage]) {
-        for (let i = 0; i < storage.length; i++) {
-            const key = storage.key(i);
-            if (!/accesstoken/i.test(key))
-                continue;
-            let entry;
-            try {
-                entry = JSON.parse(storage.getItem(key));
-            } catch {
-                continue;
-            }
-            const expires = Number(entry?.expiresOn) * 1000;
-            if (!entry?.secret || !(expires > Date.now() + 60000))
-                continue;
-            if (!/outlook\.(office|office365)\.com\/Calendars\.(Read|ReadWrite)(\s|$)/i.test(String(entry.target)))
-                continue;
-            if (!best || expires > best.expires)
-                best = {secret: entry.secret, expires};
-        }
-    }
-    return best?.secret ?? null;
-}
-
-// The calendar view has no join field, but a Teams meeting's invite text is
-// in the preview. A link running to the end of the preview may be cut off.
-function previewJoinUrl(preview) {
-    const match = /https:\/\/teams\.(?:microsoft|live)\.com\/(?:meet|l\/meetup-join)\/[^\s<>"')\]]+(?=[\s<>"')\]])/.exec(String(preview ?? ''));
-    return match ? match[0] : '';
-}
-
-async function outlookMeetings() {
-    const canary = document.cookie.match(/(?:^|;\s*)X-OWA-CANARY=([^;]+)/i)?.[1];
-    const token = outlookToken();
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(start.getTime() + 2 * 24 * 3600 * 1000);
-    const iso = d => d.toISOString().replace('Z', '');
-    const body = {
-        __type: 'GetCalendarViewJsonRequest:#Exchange',
-        Header: {
-            __type: 'JsonRequestHeaders:#Exchange',
-            RequestServerVersion: 'V2018_01_08',
-            TimeZoneContext: {__type: 'TimeZoneContext:#Exchange', TimeZoneDefinition: {__type: 'TimeZoneDefinitionType:#Exchange', Id: 'UTC'}},
-        },
-        Body: {
-            __type: 'GetCalendarViewRequest:#Exchange',
-            CalendarId: {__type: 'TargetFolderId:#Exchange', BaseFolderId: {__type: 'DistinguishedFolderId:#Exchange', Id: 'calendar'}},
-            RangeStart: iso(start),
-            RangeEnd: iso(end),
-        },
-    };
-    const response = await fetch(`${location.origin}/owa/service.svc?action=GetCalendarView&app=Calendar`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-            'action': 'GetCalendarView',
-            'content-type': 'application/json; charset=utf-8',
-            'x-req-source': 'Calendar',
-            ...(token ? {authorization: `Bearer ${token}`} : {}),
-            ...(canary ? {'x-owa-canary': canary} : {}),
-        },
-        body: JSON.stringify(body),
-    });
-    if (!response.ok)
-        throw new Error(`Outlook answered ${response.status}${token ? '' : ' (no Outlook sign-in token found)'}`);
-    const data = await response.json();
-    const items = data?.Body?.Items ?? data?.Body?.ResponseMessages?.Items?.[0]?.Items ?? [];
-    const utc = text => (typeof text === 'string' && !/[zZ]|[+-]\d\d:\d\d$/.test(text) ? `${text}Z` : text);
-    return items.map(item => ({
-        title: item.Subject ?? '',
-        start: utc(item.Start),
-        end: utc(item.End),
-        location: item.Location?.DisplayName ?? '',
-        joinUrl: item.OnlineMeetingJoinUrl || item.SkypeTeamsMeetingUrl || previewJoinUrl(item.Preview),
-        allDay: item.IsAllDayEvent === true,
-        cancelled: item.IsCancelled === true,
-        declined: item.ResponseType === 'Decline',
-    }));
-}
-
-async function refreshMeetings() {
-    try {
-        meetings = await outlookMeetings();
-        calendarFailures = 0;
-        console.debug(`[noti] calendar: ${meetings.length} events today and tomorrow`);
-    } catch (e) {
-        console.debug(`[noti] calendar: ${e.message}`);
-        if (++calendarFailures >= CALENDAR_FAILURES)
-            meetings = null;
-    }
-    meetingsText = JSON.stringify(meetings);
-    tick();
-}
-
-if (app === 'outlook') {
-    setTimeout(refreshMeetings, 5000);
-    setInterval(refreshMeetings, CALENDAR_EVERY_MS);
-}
-
 let lastSent = null;
 let lastSections = '[]';
-let lastMeetings = 'null';
 let lastSentAt = 0;
 
 // Incoming Teams calls. Teams shows a popup with Accept and Decline buttons
@@ -370,12 +253,11 @@ function tick() {
     // Resend unchanged values now and then so the worker keeps a fresh
     // reading, every second while a call rings.
     const resendAfter = call === null ? 20000 : 1000;
-    if (count !== lastSent || sectionText !== lastSections || meetingsText !== lastMeetings || call !== lastCall ||
+    if (count !== lastSent || sectionText !== lastSections || call !== lastCall ||
         now - lastSentAt > resendAfter) {
-        report({app, count, call, sections, meetings});
+        report({app, count, call, sections});
         lastSent = count;
         lastSections = sectionText;
-        lastMeetings = meetingsText;
         lastCall = call;
         lastSentAt = now;
     }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     CHIP_ROWS, DEFAULT_CONFIG, SOURCES, byStatus, callerFrom, mergeConfig, newerThan, parseAgents,
-    parseSections, parseWebEntry, parseWebMeetings, rowIsEmpty, statusIcon,
+    parseSections, parseWebEntry, rowIsEmpty, statusIcon,
 } from '../common.js';
 
 test('every chip row and every source has a name and an icon', () => {
@@ -87,32 +87,6 @@ test('parseAgents still lists agents when the workspace list is broken, and thro
     assert.equal(parseAgents(list, '{}', null)[0].workspace, 'b');
     assert.deepEqual(parseAgents(JSON.stringify({result: {}}), '{}', null), []);
     assert.throws(() => parseAgents('nope', '{}', null));
-});
-
-test('parseWebMeetings keeps valid meetings and drops broken ones', () => {
-    const out = parseWebMeetings([
-        {title: 'Standup', start: '2026-01-01T09:00:00Z', end: '2026-01-01T09:15:00Z', joinUrl: 'https://teams.microsoft.com/l/x', location: 'Room'},
-        {title: 'No end', start: '2026-01-01T09:00:00Z'},
-        {title: 5, start: '2026-01-01T09:00:00Z', end: '2026-01-01T10:00:00Z'},
-        {title: '', start: '2026-01-01T09:00:00Z', end: '2026-01-01T10:00:00Z', joinUrl: 'http://insecure', declined: true, allDay: true},
-        null,
-        {start: '2026-01-01T09:00:00Z', end: '2026-01-01T10:00:00Z'},
-    ].filter(m => m !== null));
-    assert.equal(out.length, 2);
-    assert.equal(out[0].joinUrl, 'https://teams.microsoft.com/l/x');
-    assert.equal(out[0].location, 'Room');
-    assert.equal(out[1].title, 'Busy');
-    assert.equal(out[1].joinUrl, '');
-    assert.equal(out[1].cancelled, true);
-    assert.equal(out[1].allDay, true);
-});
-
-test('parseWebMeetings reads at most 50 meetings and trims long titles', () => {
-    const one = {title: 'x'.repeat(500), start: '2026-01-01T09:00:00Z', end: '2026-01-01T10:00:00Z', location: 'y'.repeat(500)};
-    const out = parseWebMeetings(Array.from({length: 80}, () => one));
-    assert.equal(out.length, 50);
-    assert.equal(out[0].title.length, 120);
-    assert.equal(out[0].location.length, 200);
 });
 
 test('parseSections keeps up to 12 named sections that have a count or a dot', () => {

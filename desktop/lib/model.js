@@ -9,7 +9,7 @@ import path from 'node:path';
 
 import {
     CHIP_ROWS, MAX_LIST_ITEMS, SOURCES, STATUS_WORDS, WEB_KEYS, byStatus, chatAppRow, mergeConfig, newerThan,
-    parseWebEntry, parseWebMeetings, ringingRow, rowIsEmpty, statusIcon, summaryRow, webAppRow,
+    parseWebEntry, ringingRow, rowIsEmpty, statusIcon, summaryRow, webAppRow,
 } from '../shared/core/common.js';
 import {
     GITHUB_API, actionsReposUrl, actionsRunsUrl, githubQuery, parseActionRepos, parseFailedRuns, parsePullRequests, withFailedRuns,
@@ -50,11 +50,10 @@ export const PORT = 47821;
 // Rows that can ring, in the order a call is looked for.
 const CALL_KEYS = ['teams', 'facetime', 'whatsapp'];
 const WEB_STALE_MS = 75 * 1000;
-const WEB_MEETINGS_STALE_MS = 3 * 3600 * 1000;
 const CALL_QUIET_MS = 5000;
 const RING_PULSE_MS = 650;
 const ARM_PULSE_MS = 8000;
-const POLLS = {github: 120, jenkins: 60, ticktick: 300, calendar: 900};
+const POLLS = {github: 120, jenkins: 60, ticktick: 300, calendar: 300};
 const UPDATE_CHECK_SECONDS = 6 * 3600;
 export const REPO = 'ciaranm949/noti';
 
@@ -120,8 +119,6 @@ export class Model extends EventEmitter {
         this.vpnDown = {};
         this.tasks = null;
         this.icsEvents = new Map();
-        this.webMeetings = [];
-        this.webMeetingsAt = 0;
         this.reminded = new Set();
         this.errors = {};
         this.busy = {};
@@ -376,10 +373,6 @@ export class Model extends EventEmitter {
             this.web[key] = parseWebEntry(data?.[key]);
         for (const key of Object.keys(WEB_APPS))
             this.web[key] = parseWebAppEntry(data?.[key]);
-        if (Array.isArray(data?.outlook?.meetings)) {
-            this.webMeetings = parseWebMeetings(data.outlook.meetings);
-            this.webMeetingsAt = Date.now();
-        }
         this.webSeen = Date.now();
         this.chromeVersion = typeof data?.version === 'string' ? data.version : null;
         if (!this.settings.get('browserExtSeen'))
@@ -928,7 +921,7 @@ export class Model extends EventEmitter {
     }
 
     // The calendars in Settings: links, and local files and folders. Links are
-    // read every 15 minutes; local ones every minute (pollLocalCalendars).
+    // read every 5 minutes; local ones every minute (pollLocalCalendars).
     pollCalendars() {
         return this.poll('calendar', () => this.readCalendars(true));
     }
@@ -975,8 +968,6 @@ export class Model extends EventEmitter {
 
     upcoming() {
         const events = [...this.icsEvents.values()].flat();
-        if (this.config.calendar.outlook !== false && Date.now() - this.webMeetingsAt < WEB_MEETINGS_STALE_MS)
-            events.push(...this.webMeetings);
         return upcomingMeetings(events, Date.now(), endOfToday());
     }
 
@@ -1733,8 +1724,6 @@ export class Model extends EventEmitter {
             const links = entries.filter(isIcsLink).length;
             const files = entries.filter(entry => localIcsPath(entry, os.homedir())).length;
             const parts = [];
-            if (this.config.calendar.outlook !== false)
-                parts.push('Outlook');
             if (links)
                 parts.push(`${links} link${links > 1 ? 's' : ''}`);
             if (files)

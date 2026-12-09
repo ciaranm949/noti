@@ -64,7 +64,7 @@ The GitHub row lists your pull requests with their checks, reviews asked of you 
 
 ### Meetings
 
-The next meeting counts down and turns orange ten minutes before it starts, with a reminder and a Join button for Teams, Zoom, Google Meet and Webex links. Meetings come from Outlook, or from calendar links (ICS) such as Google Calendar, or from `.ics` files and folders on your computer.
+The next meeting counts down and turns orange ten minutes before it starts, with a reminder and a Join button for Teams, Zoom, Google Meet and Webex links. Meetings come from calendar links (ICS), such as one published from Outlook or Google Calendar, or from `.ics` files and folders on your computer.
 
 <p align="center"><img src="docs/media/widget-list-meeting.png" alt="The meeting list, with a Join button" width="300"></p>
 
@@ -157,7 +157,7 @@ More detail is in [Install](docs/install.md) and [Linux](docs/linux.md).
 
 ### Noti for Chrome
 
-The extension reads Teams and Outlook on the web, and Gmail, Slack, Discord, WhatsApp Web and Telegram Web, and passes unread counts, calls and meetings to Noti. Without it, Noti still reads the Teams and Outlook desktop apps.
+The extension reads Teams and Outlook on the web, and Gmail, Slack, Discord, WhatsApp Web and Telegram Web, and passes unread counts and calls to Noti. Without it, Noti still reads the Teams and Outlook desktop apps.
 
 - **Chrome Web Store:** [Noti for Chrome](https://chromewebstore.google.com/detail/noti-for-chrome/ollnjdlhjbpblgkdhgmbcjlnglibhpnj). Choose **Add to Chrome**; Chrome keeps it up to date. In Noti, **Settings**, **Integrations**, the Chrome page, or **Set up Chrome extension** in the welcome window, opens the same page.
 - **Load it yourself:** download `noti-chrome-extension.zip` from the releases page, unzip it, open `chrome://extensions`, turn on **Developer mode** and choose **Load unpacked**. A copy loaded this way does not update by itself.
@@ -182,7 +182,7 @@ Checked against `core/catalog.js` by a test. Each one has its own page in Settin
 **Chat and mail**
 
 - Microsoft Teams: Unread chats and mentions, and incoming calls with the caller's name.
-- Outlook: Unread mail in Outlook, and your Outlook calendar for meetings.
+- Outlook: Unread mail in Outlook.
 - Gmail: Unread mail in a Gmail tab. Through the Chrome extension.
 - Slack: Unread messages in a Slack tab. Through the Chrome extension.
 - Discord: Unread messages in a Discord tab. Through the Chrome extension.

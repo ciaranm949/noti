@@ -1065,7 +1065,7 @@ export default class ShotsDriver extends Extension {
         GLib.file_set_contents(`${calDir}/folder/two.ics`, calendar('Folder meeting', Date.now() + 1200000));
         GLib.file_set_contents(`${calDir}/folder/notes.txt`, 'not a calendar');
         const calendarBefore = ext._config.calendar;
-        ext._config.calendar = {outlook: false, ics: [`${calDir}/one.ics`, `${calDir}/folder`, `${calDir}/missing.ics`]};
+        ext._config.calendar = {ics: [`${calDir}/one.ics`, `${calDir}/folder`, `${calDir}/missing.ics`]};
         // Read directly, so a poll already running cannot make this return early.
         let calendarError = '';
         try {

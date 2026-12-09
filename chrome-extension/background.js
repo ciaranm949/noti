@@ -96,7 +96,6 @@ async function report() {
         let count = null;
         let call = null;
         let sections = [];
-        let meetings = null;
         for (const tab of tabs) {
             const reading = readings[tab.id];
             if (!reading || reading.app !== app || Date.now() - reading.callAt > READING_STALE_MS)
@@ -105,14 +104,10 @@ async function report() {
                 sections = reading.sections ?? [];
             if (reading.count !== null)
                 count = Math.max(count ?? 0, reading.count);
-            if (Array.isArray(reading.meetings))
-                meetings = reading.meetings;
             if (typeof reading.call === 'string' && Date.now() - reading.callAt < CALL_STALE_MS && !call)
                 call = {caller: reading.call};
         }
         state[app] = {open: tabs.length > 0, count, call, sections};
-        if (meetings)
-            state[app].meetings = meetings;
     }
     await mediaReady;
     state.mediaClient = await mediaClient();
@@ -295,8 +290,7 @@ extensionApi.runtime.onMessage.addListener((message, sender) => {
     const count = message.count === null ? null : (Number.isInteger(message.count) && message.count > 0 ? message.count : 0);
     changeReadings(readings => {
         readings[sender.tab.id] = {...readings[sender.tab.id], app: message.app, count, call: message.call ?? null, callAt: Date.now(),
-            sections: Array.isArray(message.sections) ? message.sections.slice(0, 12) : [],
-            meetings: Array.isArray(message.meetings) ? message.meetings.slice(0, 50) : null};
+            sections: Array.isArray(message.sections) ? message.sections.slice(0, 12) : []};
     }).then(report);
 });
 

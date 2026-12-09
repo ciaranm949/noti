@@ -11,7 +11,7 @@ dashboard. The images in this folder come from `make media`
 
 **Short description** (132 characters at most, this one is 108):
 
-Shows Teams, Outlook and chat unread counts, calls and meetings in the Noti desktop widget on this computer.
+Shows Teams, Outlook and chat unread counts, and calls in the Noti desktop widget on this computer.
 
 **Category:** Productivity (Workflow & Planning is the alternative if the dashboard offers it under Productivity).
 
@@ -29,8 +29,7 @@ With the extension, the Noti widget shows:
 - incoming Teams and WhatsApp Web calls, with the caller's name, even when the
   widget is hidden; one click brings the call's tab forward
 - missed calls
-- unread Outlook mail, and your next meeting from Outlook on the web, with a
-  countdown and a Join button
+- unread Outlook mail
 - unread counts from Gmail, Slack, Discord, WhatsApp Web and Telegram Web tabs
 
 The extension reads the unread count shown in each page. It never reads
@@ -65,7 +64,7 @@ All names, counts and meetings in the images are sample data.
 
 ## Privacy practices
 
-**Single purpose:** Show the unread counts, incoming calls and next meeting
+**Single purpose:** Show the unread counts, incoming calls
 of Teams, Outlook and other web chat and mail apps in the Noti desktop widget
 on the same computer.
 
@@ -89,9 +88,7 @@ on the same computer.
   call is ringing and who is calling.
 - Host permissions `https://outlook.office.com/*`, `https://outlook.office365.com/*`,
   `https://outlook.live.com/*`, `https://outlook.cloud.microsoft/*`: a script on
-  these Outlook pages reads the inbox's unread count, and asks Outlook's own
-  calendar service (same origin, with your signed in session) for today's and
-  tomorrow's meetings.
+  these Outlook pages reads the inbox's unread count.
 - Host permission `https://mail.google.com/*`: a script on Gmail reads the unread
   count shown in the page.
 - Host permission `https://app.slack.com/*`: reads the unread count shown in Slack.
@@ -111,8 +108,7 @@ no code from a server.
 
 - What is collected and handled: *Website content*, meaning the unread counts
   shown by the supported sites, the names of Teams sections with something
-  new, meeting titles, times and locations from Outlook on the web, and the
-  names of callers on Teams and WhatsApp Web calls. Nothing else: no personal
+  new, and the names of callers on Teams and WhatsApp Web calls. Nothing else: no personal
   communications (message text), no authentication information, no browsing
   history, no location, no financial or health data.
 - Where it goes: only to the Noti app on the same computer, at 127.0.0.1.

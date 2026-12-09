@@ -1500,7 +1500,7 @@ class NotiApp {
                 return card(item, state === 'done' ? 'ready' : 'set up');
             }
             const [text] = this.model.integrationStatus(item.key);
-            // The calendar is off until Outlook or a link is chosen.
+            // The calendar is off until a link or file is added.
             if (item.key === 'calendar' && text === 'off')
                 return card(item, 'set up', 'todo');
             return card(item, text);

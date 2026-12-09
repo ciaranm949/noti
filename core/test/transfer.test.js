@@ -7,7 +7,7 @@ import {mergeConfig} from '../common.js';
 test('an export leaves credentials out', () => {
     const config = mergeConfig({
         github: {token: 'ghp_secret', drafts: false}, ticktick: {clientId: 'id', clientSecret: 'shh'},
-        calendar: {ics: ['https://secret/link.ics'], outlook: false}, sentry: {token: 't', organization: 'acme'},
+        calendar: {ics: ['https://secret/link.ics']}, sentry: {token: 't', organization: 'acme'},
     });
     const bundle = makeBundle({theme: 'nord', hiddenRows: ['jobs'], opacity: null, port: 1, size: 'huge'}, config, '2.7.0');
     const text = JSON.stringify(bundle);
@@ -15,7 +15,6 @@ test('an export leaves credentials out', () => {
         assert.ok(!text.includes(secret), secret);
     assert.deepEqual(bundle.settings, {theme: 'nord', hiddenRows: ['jobs'], opacity: null});
     assert.equal(bundle.config.github.drafts, false);
-    assert.equal(bundle.config.calendar.outlook, false);
     assert.equal(bundle.config.sentry.organization, 'acme');
     assert.equal(bundle.config.ticktick.clientId, 'id');
 });

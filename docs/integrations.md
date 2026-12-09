@@ -8,7 +8,7 @@ The settings are saved in `~/.config/noti/config.json` (on the desktop app, in t
 {
   "github": {"enabled": true},
   "jenkins": {"url": "http://jenkins.example:8080", "user": "me", "token": "API token", "jobs": ["team/app"]},
-  "calendar": {"outlook": true, "ics": ["https://outlook.office365.com/owa/calendar/.../calendar.ics"]},
+  "calendar": {"ics": ["https://outlook.office365.com/owa/calendar/.../calendar.ics"]},
   "ticktick": {"clientId": "", "clientSecret": ""},
   "appBadges": {"enabled": true, "ignore": ["org.example.App.desktop"]}
 }
@@ -127,9 +127,9 @@ noti clear --finished                     # every done and failed job
 
 ## Meetings
 
-Noti for Chrome reads today's meetings from Outlook on the web while an Outlook tab is open, with nothing to set up. You can also add calendar links (ICS), for example from Outlook (Settings, Calendar, Shared calendars, Publish a calendar) or Google Calendar (Settings, Integrate calendar, Secret address in iCal format). Repeating meetings, time zones and cancellations are handled. Teams, Zoom, Google Meet and Webex links become the Join button.
+Add calendar links (ICS) in Settings, Calendar, for example from Outlook (Settings, Calendar, Shared calendars, Publish a calendar) or Google Calendar (Settings, Integrate calendar, Secret address in iCal format). Repeating meetings, time zones and cancellations are handled. Teams, Zoom, Google Meet and Webex links become the Join button.
 
-You can also use calendar files kept on this computer. In Settings, Calendar, **Add file** takes an exported `.ics` file and **Add folder** takes every `.ics` file in a folder (up to 50, each up to 5 MB), for example a folder a sync tool such as vdirsyncer or a cloud drive keeps filled. They go in the same list as the links; a path or a `file://` address works by hand, and `~/` means your home folder. Files are read again every minute, so a saved change shows quickly; links are read every 15 minutes.
+You can also use calendar files kept on this computer. In Settings, Calendar, **Add file** takes an exported `.ics` file and **Add folder** takes every `.ics` file in a folder (up to 50, each up to 5 MB), for example a folder a sync tool such as vdirsyncer or a cloud drive keeps filled. They go in the same list as the links; a path or a `file://` address works by hand, and `~/` means your home folder. Files are read again every minute, so a saved change shows quickly; links are read every 5 minutes. A service that publishes its calendar slowly, as Outlook can, may still show a change later.
 
 ## GitHub and Jenkins
 

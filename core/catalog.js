@@ -20,7 +20,7 @@ export const CATALOG = [
     {key: 'teams', page: 'teams', name: 'Microsoft Teams', icon: 'teams', category: 'chat',
         about: 'Unread chats and mentions, and incoming calls with the caller\'s name.', words: 'microsoft office 365 chat call mentions'},
     {key: 'outlook', page: 'outlook', name: 'Outlook', icon: 'outlook', category: 'chat',
-        about: 'Unread mail in Outlook, and your Outlook calendar for meetings.', words: 'microsoft office 365 email mail inbox hotmail'},
+        about: 'Unread mail in Outlook.', words: 'microsoft office 365 email mail inbox hotmail'},
     {key: 'gmail', page: 'gmail', name: 'Gmail', icon: 'mail', category: 'chat',
         about: `Unread mail in a Gmail tab. ${BROWSER_ADDON}`, words: 'google email mail inbox'},
     {key: 'slack', page: 'slack', name: 'Slack', icon: 'chat', category: 'chat',

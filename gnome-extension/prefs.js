@@ -1604,14 +1604,10 @@ export default class NotiPreferences extends ExtensionPreferences {
     _calendarPage() {
         const page = this._page('calendar', 'Calendar', 'x-office-calendar-symbolic');
         this._guide(page, 'Set up', [
-            'Outlook on the web needs nothing more than the Chrome extension: it reads your calendar while an Outlook tab is open.',
-            'For any other calendar, find its secret iCal link. In Google Calendar: Settings, your calendar, <b>Secret address in iCal format</b>. In Outlook: Calendar, Share, Publish, then copy the <b>ICS</b> link.',
+            'Find the secret iCal link of your calendar. In Google Calendar: Settings, your calendar, <b>Secret address in iCal format</b>. In Outlook: Calendar, Share, Publish, then copy the <b>ICS</b> link.',
             'Or use calendar files: <b>Add file</b> takes an exported .ics file, <b>Add folder</b> takes every .ics file in a folder, for example one a sync tool fills. Noti reads them again every minute, so a saved change shows quickly.',
             'Paste links below, one per line, or add files and folders.',
         ]);
-        const group = new Adw.PreferencesGroup({title: 'Sources'});
-        this._configSwitch(group, 'calendar', 'outlook', 'Outlook on the web', 'Use the meetings the Chrome extension reads from Outlook.');
-        page.add(group);
         const view = this._lines(page, 'calendar', 'ics', 'Calendar links, files and folders', 'Treat links like passwords: anyone with one can read your calendar. A path is read from this computer.');
         const add = new Adw.PreferencesGroup({title: 'Add from this computer'});
         const row = new Adw.ActionRow({title: 'A calendar file, or a folder of them', subtitle: 'It is added to the list above.'});

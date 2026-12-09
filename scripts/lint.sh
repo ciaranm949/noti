@@ -55,6 +55,21 @@ python3 "$root/scripts/inline-core.py" "$root" "$tmp/prefs-built.js"
 cp "$tmp/prefs-built.js" "$tmp/prefs-built.mjs"
 node --check "$tmp/prefs-built.mjs"
 
+echo "Setup items match the self test"
+# The desktop self test checks the exact list of Setup items, but it runs only
+# in the slow app builds. This catches a new item missing from it right away.
+python3 - "$root" <<'PY'
+import re, sys
+root = sys.argv[1]
+main = open(f"{root}/desktop/main.js").read()
+body = main.split("setupItems() {", 1)[1].split("// One step, on or off.", 1)[0]
+# The Mac and AppImage steps are added to the self test's list separately.
+keys = [k for k in re.findall(r"\bitem\('([a-z]+)'", body) if k not in ("accessibility", "menu")]
+expected = "`" + ",".join(keys) + "${extra}`"
+if expected not in open(f"{root}/desktop/lib/selftest.js").read():
+    sys.exit("The Setup items in desktop/main.js are " + ",".join(keys) + ", which the setup test in desktop/lib/selftest.js does not expect. Update its list.")
+PY
+
 echo "Desktop app"
 node "$root/desktop/scripts/prepare.js" > /dev/null
 for file in "$root"/desktop/*.js "$root"/desktop/lib/*.js "$root"/desktop/lib/desktop/*.js "$root"/desktop/renderer/*.js "$root"/desktop/scripts/*.js; do

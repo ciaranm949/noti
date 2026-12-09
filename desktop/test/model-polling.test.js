@@ -543,7 +543,7 @@ const ICS = start => `BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nSUMMARY:Planning\nDT
 
 test('Calendar: one bad link does not freeze the others, but the error shows', async () => {
     const stamp = new Date(Date.now() + 3600000).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-    await withNet({config: {calendar: {outlook: false, ics: ['https://good/cal.ics', 'webcal://bad/cal.ics', 'ftp://ignored/x', 42]}}}, [
+    await withNet({config: {calendar: {ics: ['https://good/cal.ics', 'webcal://bad/cal.ics', 'ftp://ignored/x', 42]}}}, [
         [/good\/cal\.ics/, () => ({body: ICS(stamp)})],
         [/bad\/cal\.ics/, status(404)],
     ], async ({model, net}) => {
@@ -556,11 +556,11 @@ test('Calendar: one bad link does not freeze the others, but the error shows', a
     });
 });
 
-test('Calendar status line names Outlook and the number of links', () => {
-    const ctx = makeModel({config: {calendar: {outlook: true, ics: ['https://a/x.ics', 'https://b/x.ics']}}});
+test('Calendar status line names the number of links', () => {
+    const ctx = makeModel({config: {calendar: {ics: ['https://a/x.ics', 'https://b/x.ics']}}});
     try {
-        assert.equal(ctx.model.integrationStatus('calendar')[0], 'Outlook + 2 links');
-        ctx.model.config.calendar = {outlook: false, ics: []};
+        assert.equal(ctx.model.integrationStatus('calendar')[0], '2 links');
+        ctx.model.config.calendar = {ics: []};
         assert.equal(ctx.model.integrationStatus('calendar')[0], 'off');
     } finally {
         dispose(ctx.model);

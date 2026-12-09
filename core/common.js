@@ -72,7 +72,7 @@ export const DEFAULT_CONFIG = {
     _about: 'Noti integrations. See https://github.com/ciaranm949/noti#integrations',
     github: {...GITHUB_DEFAULTS},
     jenkins: {url: '', user: '', token: '', jobs: []},
-    calendar: {outlook: true, ics: []},
+    calendar: {ics: []},
     ticktick: {clientId: '', clientSecret: ''},
     appBadges: {enabled: true, ignore: []},
     media: {enabled: true},
@@ -148,24 +148,6 @@ export function parseAgents(agentOut, workspaceOut, machine) {
         workspace: labels.get(a.workspace_id) || (a.cwd ?? '').split(/[\\/]/).filter(Boolean).pop() || a.pane_id,
         cwd: String(a.cwd ?? ''),
     }));
-}
-
-// Meetings the Chrome extension read from Outlook on the web.
-export function parseWebMeetings(list) {
-    const out = [];
-    for (const m of list.slice(0, 50)) {
-        const start = Date.parse(m?.start);
-        const end = Date.parse(m?.end);
-        if (Number.isNaN(start) || Number.isNaN(end) || typeof m.title !== 'string')
-            continue;
-        const joinUrl = typeof m.joinUrl === 'string' && /^https:\/\//.test(m.joinUrl) ? m.joinUrl : '';
-        out.push({
-            title: m.title.slice(0, 120) || 'Busy', start, end, joinUrl,
-            location: typeof m.location === 'string' ? m.location.slice(0, 200) : '',
-            allDay: m.allDay === true, cancelled: m.cancelled === true || m.declined === true,
-        });
-    }
-    return out;
 }
 
 // Teams app bar sections with something new, as the Chrome extension reports them.

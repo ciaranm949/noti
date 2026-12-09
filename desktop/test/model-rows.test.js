@@ -803,24 +803,6 @@ test('a meeting with no join link opens the Outlook calendar', () => withModel({
 }));
 
 
-test('Outlook meetings from Chrome count only while recent, and can be turned off', atMiddayWith({}, ({model}) => {
-    const start = Date.now() + 60 * 60000;
-    model.onState({outlook: {open: true, count: 0, meetings: [{title: 'Review', start: new Date(start).toISOString(), end: new Date(start + 1800000).toISOString()}]}});
-    assert.equal(model.upcoming().length, 1);
-    model.config.calendar.outlook = false;
-    assert.equal(model.upcoming().length, 0);
-    model.config.calendar.outlook = true;
-    model.webMeetingsAt = Date.now() - 4 * 3600 * 1000;
-    assert.equal(model.upcoming().length, 0);
-}));
-
-test('the same meeting from Outlook and a calendar link is listed once', atMiddayWith({}, ({model}) => {
-    const start = Date.now() + 60 * 60000;
-    model.icsEvents = new Map([['x', [{title: 'Review', start, end: start + 1800000}]]]);
-    model.onState({outlook: {open: true, count: 0, meetings: [{title: 'review', start: new Date(start).toISOString(), end: new Date(start + 1800000).toISOString()}]}});
-    assert.equal(model.upcoming().length, 1);
-}));
-
 test('Media shows track text on the row, keeps playback controls in its list and routes to the current player', async () => {
     const calls = [];
     const {model, settings} = makeModel({config: {media: {enabled: true}}, readers: {

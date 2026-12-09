@@ -100,11 +100,9 @@ const REMOTE_TIMEOUT_SECONDS = 8;
 const GITHUB_POLL_SECONDS = 120;
 const JENKINS_POLL_SECONDS = 60;
 const TICKTICK_POLL_SECONDS = 300;
-const ICS_POLL_SECONDS = 900;
+const ICS_POLL_SECONDS = 300;
 // Calendar files on this computer are read more often than links.
 const ICS_LOCAL_POLL_SECONDS = 60;
-// Outlook meetings from the Chrome extension older than this are dropped.
-const WEB_MEETINGS_STALE_SECONDS = 3 * 3600;
 const HOOK_MARK = '127.0.0.1:47821/hook/';
 // Each agent's folder and hooks file under the home folder, as HOOK_APPS in
 // core/hooks.js has them. A test keeps the two in step.
@@ -381,7 +379,6 @@ export default class NotiWidget {
         this._vpnDown = {};
         this._tasks = null;
         this._icsEvents = new Map();
-        this._webMeetings = [];
         this._reminded = new Set();
         this._badges = new Map();
         this._ownNotifications = new Set();
@@ -3722,11 +3719,10 @@ export default class NotiWidget {
         });
     }
 
-    // Calendars: ICS links from the settings file, and Outlook on the web
-    // through the Chrome extension.
+    // Calendars: ICS links and files from the settings file.
 
     // The calendars in the settings: links, and local files and folders. Links
-    // are read every 15 minutes, local ones every minute.
+    // are read every 5 minutes, local ones every minute.
     _pollCalendars() {
         return this._poll('calendar', () => this._readCalendars(true));
     }
@@ -3815,9 +3811,6 @@ export default class NotiWidget {
 
     _upcoming() {
         const events = [...this._icsEvents.values()].flat();
-        const fresh = (GLib.get_monotonic_time() - (this._webMeetingsAt ?? 0)) / 1e6 < WEB_MEETINGS_STALE_SECONDS;
-        if (this._config.calendar.outlook !== false && fresh)
-            events.push(...this._webMeetings);
         return upcomingMeetings(events, Date.now(), this._endOfToday());
     }
 
@@ -4768,10 +4761,6 @@ export default class NotiWidget {
                 this._web[key] = parseWebEntry(data[key]);
             for (const key of WEB_APP_KEYS)
                 this._web[key] = parseWebAppEntry(data[key]);
-            if (Array.isArray(data.outlook?.meetings)) {
-                this._webMeetings = parseWebMeetings(data.outlook.meetings);
-                this._webMeetingsAt = GLib.get_monotonic_time();
-            }
             this._webSeen = GLib.get_monotonic_time();
             this._chromeVersion = typeof data.version === 'string' ? data.version : null;
             if (!this._settings.get_boolean('browser-ext-seen'))

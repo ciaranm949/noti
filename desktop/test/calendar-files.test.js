@@ -38,7 +38,7 @@ test('local calendars join the links in the Meetings row, are read again when th
     const ctx = makeModel({});
     const {model} = ctx;
     try {
-        model.config.calendar = {outlook: false, ics: [file, path.join(dir, 'missing'), '/nowhere/at/all.ics']};
+        model.config.calendar = {ics: [file, path.join(dir, 'missing'), '/nowhere/at/all.ics']};
         await model.pollCalendars();
         assert.deepEqual(model.upcoming().map(m => m.title), ['Standup']);
         // The missing ones are reported, but the file still shows.
@@ -49,7 +49,7 @@ test('local calendars join the links in the Meetings row, are read again when th
         await model.pollLocalCalendars();
         assert.deepEqual(model.upcoming().map(m => m.title), ['Standup', 'Review']);
         // Taking an entry out of the list drops its meetings.
-        model.config.calendar = {outlook: false, ics: []};
+        model.config.calendar = {ics: []};
         await model.pollCalendars();
         assert.deepEqual(model.upcoming(), []);
         assert.equal(model.errors.calendar, null);
@@ -66,8 +66,8 @@ test('the status counts files and links, and local reads leave a failed link rep
     const ctx = makeModel({});
     const {model} = ctx;
     try {
-        model.config.calendar = {outlook: true, ics: ['https://127.0.0.1:1/never.ics', dir]};
-        assert.equal(model.integrationStatus('calendar')[0], 'Outlook + 1 link + 1 file');
+        model.config.calendar = {ics: ['https://127.0.0.1:1/never.ics', dir]};
+        assert.equal(model.integrationStatus('calendar')[0], '1 link + 1 file');
         await model.pollCalendars();
         assert.ok(model.errors.calendar, 'the link failed');
         assert.deepEqual(model.upcoming().map(m => m.title), ['A']);

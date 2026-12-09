@@ -524,7 +524,7 @@ const SECTIONS = {
                 } else {
                     const result = el('span', {class: 'result'});
                     // Steps that open a window or ask the system for a permission end in an ellipsis.
-                    const opens = ['chrome', 'accessibility', 'command'].includes(item.key);
+                    const opens = ['chrome', 'firefox', 'accessibility', 'command'].includes(item.key);
                     control = el('div', {class: 'row-actions', style: 'padding:0'}, result,
                         el('button', {class: 'action primary', textContent: `${item.ask ? 'Allow' : 'Set up'}${opens ? '…' : ''}`, onclick: async () => {
                             if (takeSetupReply(await act('setup', {key: item.key, on: true}), result))
@@ -1122,6 +1122,11 @@ function addAppSections() {
                         step('Connect Noti for Chrome', 'Reads the tab, so you need no account or token. Opens it in the Chrome Web Store.', status.chrome,
                             el('button', {class: 'action primary', textContent: 'Set up…', onclick: async () => {
                                 await act('chrome');
+                                refreshLater();
+                            }})),
+                        step('Or connect Noti for Firefox', 'The same reading in Firefox. Opens it in Firefox Add-ons.', status.chrome,
+                            el('button', {class: 'action', textContent: 'Set up…', onclick: async () => {
+                                await act('firefox');
                                 refreshLater();
                             }})),
                         step(`Open ${item.name} in Chrome`, desktop ? `Used when the ${spec.app} app is closed.` : null, status.tab,

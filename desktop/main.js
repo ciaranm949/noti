@@ -27,7 +27,7 @@ import {PLACEMENT_SETTINGS, fetchText, pressTarget, run, sampleFlag, which, widg
 import {windowColors} from './lib/windowcolors.js';
 import {macUpdateScript} from './lib/update.js';
 import {brandColor, iconFor} from './shared/core/brands.js';
-import {CHROME_STORE_URL, DEFAULT_CONFIG, SOURCES} from './shared/core/common.js';
+import {CHROME_STORE_URL, DEFAULT_CONFIG, FIREFOX_STORE_URL, SOURCES} from './shared/core/common.js';
 import {HOOK_APPS, HOOK_APP_KEYS} from './shared/core/hooks.js';
 import {PROVIDER_LIST} from './shared/core/providers.js';
 import {
@@ -1748,6 +1748,9 @@ class NotiApp {
         case 'chrome':
             this.setUpChrome();
             return null;
+        case 'firefox':
+            this.setUpFirefox();
+            return null;
         case 'open-url':
             if (typeof arg === 'string' && /^https:\/\/[\w.-]+(\/|$)/.test(arg))
                 shell.openExternal(arg);
@@ -1866,6 +1869,7 @@ class NotiApp {
                 this.model.config.github.token ? 'done' : (which('gh') ? 'todo' : 'unavailable'),
                 'Install the GitHub CLI and run gh auth login, or add a token on the GitHub page.'),
             item('chrome', 'Chrome extension', 'Teams, Outlook, mail and chat tabs. Opens the Chrome Web Store.', this.model.webLive() ? 'done' : 'todo'),
+            item('firefox', 'Firefox add-on', 'The same tabs in Firefox. Opens Firefox Add-ons.', this.model.webLive() ? 'done' : 'todo'),
             item('login', 'Start at login', 'Noti starts with your computer.', openAtLogin() ? 'done' : 'todo'),
             ...(isMac ? [item('accessibility', 'Teams and Outlook counts', 'Noti reads their badges from the Dock, which macOS allows only once you turn Noti on under Accessibility.',
                 this.accessibilityTrusted() ? 'done' : 'todo', '', true)] : []),
@@ -1905,6 +1909,9 @@ class NotiApp {
         }
         case 'chrome':
             this.setUpChrome();
+            return '';
+        case 'firefox':
+            this.setUpFirefox();
             return '';
         case 'login':
             this.setOpenAtLogin(on);
@@ -1979,6 +1986,11 @@ class NotiApp {
     // Noti for Chrome comes from the Chrome Web Store, which keeps it up to date.
     setUpChrome() {
         shell.openExternal(CHROME_STORE_URL);
+    }
+
+    // Noti for Firefox comes from Firefox Add-ons, which keeps it up to date.
+    setUpFirefox() {
+        shell.openExternal(FIREFOX_STORE_URL);
     }
 
     // The noti command. Noti runs cli.js with its own Node, so nothing else

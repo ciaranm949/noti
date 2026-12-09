@@ -38,7 +38,7 @@ function setupSections() {
     const rows = todo.map(item => {
         const result = el('span', {class: 'result'});
         const control = el('div', {class: 'row-actions', style: 'padding:0'}, result,
-            button(`${item.ask ? 'Allow' : 'Set up'}${['chrome', 'accessibility', 'command'].includes(item.key) ? '…' : ''}`, async event => {
+            button(`${item.ask ? 'Allow' : 'Set up'}${['chrome', 'firefox', 'accessibility', 'command'].includes(item.key) ? '…' : ''}`, async event => {
                 event.target.disabled = true;
                 const reply = await act('setup', {key: item.key, on: true});
                 if (reply.error) {

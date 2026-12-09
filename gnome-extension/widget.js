@@ -2926,6 +2926,7 @@ export default class NotiWidget {
                 this._config.github.token ? 'done' : (status.gh?.available ? 'todo' : 'unavailable')),
             item('chrome', 'Chrome extension', 'Teams, Outlook, mail and chat tabs. Chrome takes it from a system policy, so this asks for your password.',
                 this._webMode() === 'live' ? 'done' : 'todo', true),
+            item('firefox', 'Firefox add-on', 'The same tabs in Firefox. Opens Firefox Add-ons.', this._webMode() === 'live' ? 'done' : 'todo'),
         ].filter(i => i.state !== 'unavailable');
     }
 
@@ -2938,6 +2939,8 @@ export default class NotiWidget {
                 await run(this._cliArgv('setup', 'github'), this._cancellable, 20);
             else if (key === 'chrome')
                 await this._installChrome();
+            else if (key === 'firefox')
+                this._installFirefox();
         } catch (e) {
             this._welcomeError = `Could not set that up: ${e.message}`;
         }
@@ -3547,6 +3550,8 @@ export default class NotiWidget {
             this._installHerdr();
         else if (request === 'chrome')
             this._installChrome();
+        else if (request === 'firefox')
+            this._installFirefox();
     }
 
     async _mstodoSignIn() {
@@ -4045,6 +4050,15 @@ export default class NotiWidget {
             Gio.AppInfo.launch_default_for_uri(CHROME_STORE_URL, global.create_app_launch_context(0, -1));
         } catch (e) {
             Main.notify('Noti', `Could not open the Chrome Web Store: ${e.message}`);
+        }
+    }
+
+    // Noti for Firefox comes from Firefox Add-ons, which keeps it up to date.
+    _installFirefox() {
+        try {
+            Gio.AppInfo.launch_default_for_uri(FIREFOX_STORE_URL, global.create_app_launch_context(0, -1));
+        } catch (e) {
+            Main.notify('Noti', `Could not open Firefox Add-ons: ${e.message}`);
         }
     }
 

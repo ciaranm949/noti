@@ -65,6 +65,7 @@ export const WEB_APP_KEYS = Object.keys(WEB_APPS);
 // Noti for Chrome in the Chrome Web Store, which Chrome updates by itself.
 export const CHROME_EXTENSION_ID = 'ollnjdlhjbpblgkdhgmbcjlnglibhpnj';
 export const CHROME_STORE_URL = `https://chromewebstore.google.com/detail/noti-for-chrome/${CHROME_EXTENSION_ID}`;
+export const FIREFOX_STORE_URL = 'https://addons.mozilla.org/en-US/firefox/addon/noti-for-firefox/';
 
 // Integration settings, in config.json. The settings window writes it, so
 // nobody needs to edit it by hand.

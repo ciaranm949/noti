@@ -50,6 +50,13 @@ if [ "$state" != SUCCESS ]; then
 fi
 echo "Uploaded Noti for Chrome $version."
 
-publish="$(curl -sS --fail-with-body -X POST -H "Authorization: Bearer $token" -H 'x-goog-api-version: 2' -H 'Content-Length: 0' \
+# Without --fail, the store's explanation of a refusal stays in the output.
+publish="$(curl -sS -w '\n%{http_code}' -X POST -H "Authorization: Bearer $token" -H 'x-goog-api-version: 2' -H 'Content-Length: 0' \
     "$api/chromewebstore/v1.1/items/$CWS_EXTENSION_ID/publish")"
+code="${publish##*$'\n'}"
+publish="${publish%$'\n'*}"
+if [ "$code" != 200 ]; then
+    echo "The Chrome Web Store refused to submit it for review (HTTP $code): $publish" >&2
+    exit 1
+fi
 echo "Submitted for review: $(echo "$publish" | jq -c '.status')"

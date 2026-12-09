@@ -82,6 +82,17 @@ on the same computer.
 - `storage`: keeps each open tab's latest reading in session storage while
   Chrome suspends the service worker, and one value in local storage (the Noti
   version it last tried to update for, so it does not reload repeatedly).
+- `scripting`: runs the extension's own packaged scripts in the pages it
+  supports. When the extension is installed or updated it runs its reading
+  scripts in tabs already open on the supported sites (Teams, Outlook, Gmail,
+  Slack, Discord, WhatsApp Web, Telegram Web), so the widget works without
+  reloading them. It also registers the packaged media script for a site only
+  after the user clicks the toolbar button and grants access to that site, so
+  the widget can show what is playing there. Only files in the package are run.
+- Optional host permissions `http://*/*` and `https://*/*`: off by default.
+  Noti asks for one site at a time, only when the user clicks the toolbar
+  button on that site, so the widget can show its Media Session (what is
+  playing). Nothing is read from a site the user has not approved.
 - Host permissions `https://teams.microsoft.com/*`, `https://teams.cloud.microsoft/*`,
   `https://teams.live.com/*`: a script on these Microsoft Teams pages reads the
   unread counts, the names of the sections with something new, and whether a

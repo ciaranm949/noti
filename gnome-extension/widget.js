@@ -698,10 +698,14 @@ export default class NotiWidget {
         this._mini = new St.BoxLayout({style_class: 'noti-mini'});
         this._full = new St.BoxLayout({style_class: 'noti-full', vertical: true});
         this._dropdown = new St.BoxLayout({style_class: 'noti-dropdown', vertical: true});
+        this._dropdownScroll = new St.ScrollView({overlay_scrollbars: true});
+        this._dropdownScroll.set_policy(St.PolicyType.NEVER, St.PolicyType.NEVER);
+        this._dropdownScroll.set_child(this._dropdown);
         this._actor.add_child(this._mini);
         this._actor.add_child(this._full);
-        this._actor.add_child(this._dropdown);
+        this._actor.add_child(this._dropdownScroll);
         this._dropdown.hide();
+        this._dropdownScroll.hide();
 
         for (const [key, source] of Object.entries(SOURCES)) {
             const row = new St.BoxLayout({style_class: 'noti-row'});
@@ -982,14 +986,15 @@ export default class NotiWidget {
             }];
         }
         case 'meeting': {
-            const meetings = this._upcoming();
+            const now = Date.now();
+            const meetings = todaysEvents([...this._icsEvents.values()].flat(), now);
             if (meetings.length === 0)
                 return null;
-            const now = Date.now();
             return [{
                 title: 'Today',
-                items: meetings.map(m => item(`${m.title}|${m.start}`, m.title,
-                    m.start <= now ? 'now' : this._clock(m.start), m.start - now <= MEETING_SOON_MINUTES * 60000 ? 'waiting' : 'idle',
+                items: meetings.map(m => item(m.allDay ? `${m.title}|${m.start}|all-day` : `${m.title}|${m.start}`, m.title,
+                    calendarEventNote(m, now, t => this._clock(t)), !m.allDay && (m.end > now || m.start === now) &&
+                        m.start - now <= MEETING_SOON_MINUTES * 60000 ? 'waiting' : 'idle',
                     () => this._joinMeeting(m), 'meeting')),
             }];
         }
@@ -1047,6 +1052,9 @@ export default class NotiWidget {
             [g.title, g.items.map(i => [i.id, i.text, i.note, i.status, i.icon, i.turn, i.media?.sampledAt, i.artwork?.version])])]);
         if (signature === this._dropdownSignature)
             return;
+        const calendar = this._openList === 'meeting';
+        const adjustment = this._dropdownScroll.vadjustment ?? this._dropdownScroll.get_vscroll_bar().get_adjustment();
+        const scrolled = calendar && this._dropdownScroll.visible ? adjustment.value : 0;
         this._dropdownSignature = signature;
         const t = this._palette();
         this._clearDropdown();
@@ -1067,7 +1075,7 @@ export default class NotiWidget {
                 }));
             }
             for (const entry of group.items) {
-                if (!visible.has(entry)) {
+                if (!calendar && !visible.has(entry)) {
                     hidden++;
                     continue;
                 }
@@ -1079,6 +1087,7 @@ export default class NotiWidget {
                 style_class: 'noti-agent-machine', text: `AND ${hidden} MORE`, style: `color: ${t.faint};`,
             }));
         }
+        adjustment.value = scrolled;
     }
 
     _clearDropdown() {
@@ -1302,6 +1311,7 @@ export default class NotiWidget {
         }
         const hidden = this._settings.get_boolean('hidden');
         const ghost = this._settings.get_boolean('ghost');
+        this._dropdownScroll.reactive = !ghost;
         // An incoming call shows the widget even when it is hidden.
         // A fullscreen video or game on the widget's monitor hides it; a call still shows it.
         // So does sitting above a window of an app the user listed.
@@ -1779,7 +1789,12 @@ export default class NotiWidget {
             this._openList = null;
         if (this._openList)
             this._rebuildDropdown();
-        this._dropdown.visible = Boolean(this._openList);
+        this._dropdownScroll.visible = this._dropdown.visible = Boolean(this._openList);
+        const monitor = this._monitor();
+        const maxHeight = this._openList === 'meeting' && monitor ? Math.floor(this._area(monitor).height / 2) : -1;
+        const scroll = maxHeight > 0 && this._dropdown.get_preferred_height(-1)[1] > maxHeight;
+        this._dropdownScroll.set_policy(St.PolicyType.NEVER, scroll ? St.PolicyType.EXTERNAL : St.PolicyType.NEVER);
+        this._dropdownScroll.height = scroll ? maxHeight : -1;
         this._watchCollapse();
 
         this._syncDetailTimer();
@@ -2025,6 +2040,14 @@ export default class NotiWidget {
 
     // Goes to what a row is about: its first item, or the row's own action.
     _jumpTo(key) {
+        if (key === 'meeting') {
+            const [next] = this._upcoming();
+            if (next)
+                this._joinMeeting(next);
+            else
+                this._onRowClick(key);
+            return;
+        }
         const first = this._listFor(key)?.flatMap(g => g.items).find(i => i.id !== 'open');
         if (first)
             first.action?.();
@@ -3823,7 +3846,7 @@ export default class NotiWidget {
     _meetingRow() {
         const [next] = this._upcoming();
         if (!next)
-            return {available: false, count: 0, kind: 'idle'};
+            return {available: todaysEvents([...this._icsEvents.values()].flat(), Date.now()).length > 0, count: 0, kind: 'idle'};
         const now = Date.now();
         const minutes = (next.start - now) / 60000;
         const key = `${next.title}|${next.start}`;

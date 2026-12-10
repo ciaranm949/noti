@@ -23,13 +23,24 @@ export function joinLink(event) {
 // Meetings still to come or in progress before `until`, without all day
 // events, cancelled ones and duplicates from several sources.
 export function upcomingMeetings(events, now, until) {
+    return calendarMeetings(events.filter(e => !e.allDay), now, until);
+}
+
+export function todaysEvents(events, now) {
+    const date = new Date(now);
+    const start = date.setHours(0, 0, 0, 0);
+    const end = date.setHours(24, 0, 0, 0);
+    return calendarMeetings(events, start, end);
+}
+
+function calendarMeetings(events, from, until) {
     const seen = new Map();
     const list = [];
     for (const e of [...events].sort((a, b) => a.start - b.start)) {
-        const ended = e.end === e.start ? e.end < now : e.end <= now;
-        if (e.allDay || e.cancelled || ended || e.start >= until)
+        const ended = e.end === e.start ? e.end < from : e.end <= from;
+        if (e.cancelled || ended || e.start >= until)
             continue;
-        const key = `${e.title.toLowerCase()}|${e.start}`;
+        const key = `${e.title.toLowerCase()}|${e.start}|${Boolean(e.allDay)}`;
         const join = joinLink(e);
         const existing = seen.get(key);
         if (existing) {
@@ -42,6 +53,14 @@ export function upcomingMeetings(events, now, until) {
         list.push(meeting);
     }
     return list;
+}
+
+export function calendarEventNote(event, now, formatTime) {
+    if (event.allDay)
+        return 'all day';
+    if (event.start <= now && (now < event.end || now === event.start))
+        return 'now';
+    return formatTime(event.start);
 }
 
 // What the row badge says: "now", "in 5m", or a clock time for later.

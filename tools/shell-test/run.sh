@@ -17,6 +17,23 @@ extensions="$home/.local/share/gnome-shell/extensions"
 mkdir -p "$extensions/noti@ciaranm949.github.io" "$home/.local/bin" "$work/runtime" "$work/shots"
 chmod 700 "$work/runtime"
 unzip -q "$root/dist/noti@ciaranm949.github.io.shell-extension.zip" -d "$extensions/noti@ciaranm949.github.io"
+python3 - "$root/dist/noti@ciaranm949.github.io.shell-extension.zip" "$work/shots/update.zip" <<'PY'
+import json
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2], 'w', zipfile.ZIP_DEFLATED) as update:
+    for entry in source.namelist():
+        data = source.read(entry)
+        if entry == 'metadata.json':
+            metadata = json.loads(data)
+            metadata['version'] += 1
+            metadata['version-name'] = '9.9.9'
+            data = json.dumps(metadata).encode()
+        elif entry == 'widget.js':
+            data += b'\nglobalThis.notiReloadMarker = true;\n'
+        update.writestr(entry, data)
+PY
 cp -r "$here/driver" "$extensions/noti-test@dev"
 cp "$here/fake-herdr" "$home/.local/bin/herdr"
 cp "$here/fake-hc" "$home/.local/bin/hc"

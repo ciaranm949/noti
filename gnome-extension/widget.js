@@ -4053,16 +4053,33 @@ export default class NotiWidget {
                 }
             }
         }
-        Main.notify('Noti updated', `Version ${latest} is installed and running.`);
-        // Reloading builds a new loader, which imports the new widget code.
-        // Done from an idle callback because it tears down this object.
-        const uuid = this.uuid;
-        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-            const extension = Main.extensionManager.lookup(uuid);
-            if (extension)
-                Main.extensionManager.reloadExtension(extension);
-            return GLib.SOURCE_REMOVE;
-        });
+        const loader = this._extension;
+        // Keep the extension registered with GNOME. Unloading it makes GNOME
+        // reject the new metadata version because extension.js is cached.
+        if (loader._impl !== this)
+            return;
+        try {
+            loader.disable();
+            loader.enable();
+            await new Promise((resolve, reject) => {
+                let attempts = 0;
+                GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
+                    if (loader._impl?._metadata['version-name'] === latest) {
+                        resolve();
+                        return GLib.SOURCE_REMOVE;
+                    }
+                    if (++attempts >= 50) {
+                        reject(new Error(`version ${latest} did not start`));
+                        return GLib.SOURCE_REMOVE;
+                    }
+                    return GLib.SOURCE_CONTINUE;
+                });
+            });
+            Main.notify('Noti updated', `Version ${latest} is installed and running.`);
+        } catch (e) {
+            console.error(`noti: update installed but could not restart: ${e.message}`);
+            Main.notify('Noti update needs a restart', `Version ${latest} is installed. Turn Noti off and on in GNOME Extensions to start it.`);
+        }
     }
 
     // Setup

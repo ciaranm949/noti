@@ -1221,23 +1221,27 @@ export default class ShotsDriver extends Extension {
         }
     }
 
-    // Changes widget.js on disk, reloads the extension the way an update does,
-    // and checks the new code is running without restarting the shell.
+    // Install an archive with a different GNOME metadata version through the
+    // tray updater, and check that the new widget starts in the same shell.
     async _reloadTest() {
-        const before = Main.extensionManager.lookup(TARGET).stateObj.widgetPath;
-        const file = Main.extensionManager.lookup(TARGET).dir.get_child('widget.js');
-        const [, bytes] = file.load_contents(null);
-        const text = `${new TextDecoder().decode(bytes)}\nglobalThis.notiReloadMarker = true;\n`;
-        file.replace_contents(new TextEncoder().encode(text), null, false, Gio.FileCreateFlags.NONE, null);
-
-        Main.extensionManager.reloadExtension(Main.extensionManager.lookup(TARGET));
-        let loader = null;
-        for (let i = 0; i < 40 && !loader?._impl?._actor; i++) {
-            await sleep(100);
-            loader = Main.extensionManager.lookup(TARGET)?.stateObj;
-        }
+        const registered = Main.extensionManager.lookup(TARGET);
+        const loader = registered.stateObj;
+        const before = loader.widgetPath;
+        const original = loader._impl;
+        const name = `${TARGET}.shell-extension.zip`;
+        const [, bytes] = GLib.file_get_contents(`${OUT}/update.zip`);
+        const digest = GLib.compute_checksum_for_data(GLib.ChecksumType.SHA256, bytes);
+        original._fetchAsset = (_release, asset, folder) => {
+            const path = `${folder}/${asset}`;
+            GLib.file_set_contents(path, asset === name ? bytes : `${digest}  ${name}\n`);
+            return path;
+        };
+        original._setUpdate('available', {latest: '9.9.9', release: {tag: 'v9.9.9', assets: [{name}, {name: 'SHA256SUMS'}]}});
+        await original._installUpdate();
         const widget = loader?._impl;
-        const reloaded = loader?.widgetPath !== before && globalThis.notiReloadMarker === true;
-        report(`reload test: ${reloaded && widget?._actor ? 'PASS' : 'FAIL'} (new module=${reloaded}, widget running=${Boolean(widget?._actor)})`);
+        const sameLoader = Main.extensionManager.lookup(TARGET) === registered;
+        const reloaded = loader.widgetPath !== before && globalThis.notiReloadMarker === true &&
+            widget?._metadata['version-name'] === '9.9.9';
+        report(`reload test: ${sameLoader && reloaded && widget?._actor ? 'PASS' : 'FAIL'} (same loader=${sameLoader}, new module=${reloaded}, widget running=${Boolean(widget?._actor)})`);
     }
 }

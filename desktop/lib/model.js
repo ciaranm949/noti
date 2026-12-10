@@ -23,7 +23,7 @@ import {jenkinsUrls, parseJenkins} from '../shared/core/jenkins.js';
 import {WEB_APPS, parseWebAppEntry} from '../shared/core/webapps.js';
 import {PROVIDER_LIST, PROVIDERS, parseProvider, providerConfigured, providerError, runProvider} from '../shared/core/providers.js';
 import {clearFinishedJobs, dropAutoJobs, expireJobs, reportJob, seeJob, summarizeJobs} from '../shared/core/jobs.js';
-import {MEETING_REMIND_MINUTES, MEETING_SOON_MINUTES, meetingWhen, upcomingMeetings} from '../shared/core/meetings.js';
+import {MEETING_REMIND_MINUTES, MEETING_SOON_MINUTES, calendarEventNote, meetingWhen, todaysEvents, upcomingMeetings} from '../shared/core/meetings.js';
 import {HOOK_ROUTES, SESSION_APPS, applyHookEvent, forgetOldSessions, herdrPanes, hookApp, hookPane, linkSessionsToHerdr, markSessionSeen, muxPanes, resolveCodexApp, seeSessionsInHerdr, summarizeApp} from '../shared/core/sessions.js';
 import {
     digestDue, digestText, dndActive, isSnoozed, mayAlert, mostUrgent, orderRows, pruneSnoozed, quietActive, snoozeEnd, waitingRows,
@@ -974,7 +974,7 @@ export class Model extends EventEmitter {
     meetingRow() {
         const [next] = this.upcoming();
         if (!next)
-            return {available: false, count: 0, kind: 'idle'};
+            return {available: todaysEvents([...this.icsEvents.values()].flat(), Date.now()).length > 0, count: 0, kind: 'idle'};
         const now = Date.now();
         const minutes = (next.start - now) / 60000;
         const key = `${next.title}|${next.start}`;
@@ -1233,14 +1233,15 @@ export class Model extends EventEmitter {
             }];
         }
         case 'meeting': {
-            const meetings = this.upcoming();
+            const now = Date.now();
+            const meetings = todaysEvents([...this.icsEvents.values()].flat(), now);
             if (meetings.length === 0)
                 return null;
-            const now = Date.now();
             return [{
                 title: 'Today',
-                items: meetings.map(m => item(`${m.title}|${m.start}`, m.title,
-                    m.start <= now ? 'now' : clock(m.start), m.start - now <= MEETING_SOON_MINUTES * 60000 ? 'waiting' : 'idle',
+                items: meetings.map(m => item(m.allDay ? `${m.title}|${m.start}|all-day` : `${m.title}|${m.start}`, m.title,
+                    calendarEventNote(m, now, clock), !m.allDay && (m.end > now || m.start === now) &&
+                        m.start - now <= MEETING_SOON_MINUTES * 60000 ? 'waiting' : 'idle',
                     () => this.joinMeeting(m), 'meeting')),
             }];
         }
@@ -1454,7 +1455,7 @@ export class Model extends EventEmitter {
                 for (let entry of group.items) {
                     // Agents that need you stay reachable even when earlier groups filled the limit.
                     const urgent = this.openList === 'agents' && ['blocked', 'waiting', 'done'].includes(entry.status);
-                    if (shown >= MAX_LIST_ITEMS && !urgent) {
+                    if (shown >= MAX_LIST_ITEMS && !urgent && this.openList !== 'meeting') {
                         hidden++;
                         continue;
                     }
@@ -1538,6 +1539,15 @@ export class Model extends EventEmitter {
             return;
         }
         this.openList = null;
+        if (key === 'meeting') {
+            const [next] = this.upcoming();
+            if (next)
+                this.joinMeeting(next);
+            else
+                this.clickRow(key);
+            this.refresh();
+            return;
+        }
         const first = this.listFor(key)?.flatMap(g => g.items).find(i => i.id !== 'open');
         if (first)
             first.action?.();

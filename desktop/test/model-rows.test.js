@@ -797,6 +797,30 @@ test('the meeting list shows today and joins a call on click', atMiddayWith({}, 
     assert.match(uris[0], /meet\.google\.com/);
 }));
 
+test('the calendar dropdown shows every event overlapping today, even after the last meeting', atMiddayWith({}, ({model}) => {
+    const midnight = new Date();
+    midnight.setHours(0, 0, 0, 0);
+    const start = midnight.getTime();
+    const tomorrow = midnight.setHours(24, 0, 0, 0);
+    const allDay = {title: 'Holiday', start, end: tomorrow, allDay: true};
+    const past = Array.from({length: MAX_LIST_ITEMS + 1}, (_, i) => ({
+        title: `Event ${i + 1}`, start: start + (i + 1) * 60000, end: start + (i + 2) * 60000,
+    }));
+    model.icsEvents = new Map([['x', [
+        ...[...past].reverse(), allDay, {...allDay, title: 'Yesterday', start: start - 86400000, end: start},
+        {...allDay, title: 'Tomorrow', start: tomorrow, end: tomorrow + 86400000},
+        {...past[0], title: 'Cancelled', cancelled: true},
+    ]]]);
+    model.refresh();
+    assert.equal(model.rows.meeting.kind, 'idle');
+    assert.equal(model.rows.meeting.badge, undefined);
+    model.clickRow('meeting');
+    const {groups: [group], more} = model.view().list;
+    assert.deepEqual(group.items.map(i => i.text), [allDay.title, ...past.map(e => e.title)]);
+    assert.deepEqual(group.items.slice(0, 2).map(i => i.note), ['all day', '00:01']);
+    assert.equal(more, 0);
+}));
+
 test('a meeting with no join link opens the Outlook calendar', () => withModel({}, ({model, uris}) => {
     model.joinMeeting({title: 'x', join: ''});
     assert.deepEqual(uris, ['https://outlook.office.com/calendar']);

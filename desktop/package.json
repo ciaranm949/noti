@@ -18,7 +18,7 @@
     "dist": "node scripts/prepare.js && electron-builder --publish never"
   },
   "dependencies": {
-    "ws": "^8.18.0"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "electron": "^45.6.1",
